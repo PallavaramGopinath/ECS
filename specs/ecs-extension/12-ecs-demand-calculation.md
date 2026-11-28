@@ -74,7 +74,7 @@ All `loan_trn` / `deposit_trn` / `termdeposit_trn` / `mem_trn` aggregates count 
 `voc_status = 'V'`, the branch's `brcode`, and `trn_date` **before the due date**. Arrears are recomputed from the
 ledgers every month — never carried over from the previous `mem_demand`.
 
-### 4.1 Loans (`L`) — `Loan_Type 1`, open loans with principal outstanding
+### 4.1 Loans (`L`) — `Loan_Type 1`, open loans with principal or booked interest/penal outstanding
 
 | Figure | Rule |
 |---|---|
@@ -271,8 +271,8 @@ uploads, the day-end hook (§14).
   pointed at `loan-sanction`), or inserts them where missing. Per branch, ECS only, idempotent.
 - **Principal arrear is capped at the principal outstanding.** Migrated loans carry Σ `Prl_Dem` above the amount
   disbursed (opening `I` rows with `prl_dem`); TSIS capped too.
-- **Loans with principal fully repaid** are excluded from demand, including any residual interest or penal balance.
-  This also covers accounts whose `IsAccountClosed` flag was not set on closure.
+- **Open loans with principal fully repaid** still carry unpaid booked interest or penal into demand. A
+  fully repaid principal balance does not settle those ledger heads. Closed or deleted loans remain excluded.
 - **Post recalculates first.** Posting recomputes the demand and refuses if any current figure differs from the
   saved one (e.g. a recovery moved `IntCalc_Date` after the calculation), so a period is never accrued twice.
   Only lines with a current amount produce a ledger row.
@@ -302,3 +302,13 @@ the 15 interest-only loans above; loan 1003834 closed and 1004075 opened by an E
 calculated; penal current ₹31 in TSIS vs 0 (ECS schemes have `pi_application` 0/1). Save → post → delete posted →
 delete calculation → recalculate (same totals), both refusal guards and the Day End step were exercised on a copy.
 The page itself was not driven (needs a login).
+
+**Reconciled (28-11-2026, local DB, due 01-12-2026).** Demands `14290000094` and `14290000095` are
+deleted calculations; `14290000096` is the current unposted calculation. Demand 96 omitted 13 open loans
+with no principal outstanding but ₹4,844 of booked interest/penal still unpaid. Restoring those candidates
+gives a read-only preview of 601 loan lines and ₹45,16,186, matching demand 95's loan total. Demand 94
+is ₹20 higher because two loans have ₹24 of current penal there, while a separate ₹4 penal arrear is
+present in demand 95 and the current preview. Deposit `deposit_total` in demand 94 is ₹6,74,589, but
+two Family Welfare rows each store ₹602 despite components and `total_demand` of ₹601. The current
+calculation consistently produces ₹6,74,587; RD remains ₹3,03,400. The corrected preview grand total
+is ₹54,94,173. No saved demand was changed by this read-only reconciliation.
