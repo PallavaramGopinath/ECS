@@ -1,5 +1,7 @@
 ﻿using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
+using Infin8.Coapp.UI.Controllers;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.VisualBasic;
@@ -16,6 +18,27 @@ namespace Infin8.Coapp.API.Controllers
         {
             _calendarHandler = calendarHandler;
             _stagingBalanceHandler = stagingBalanceHandler;
+        }
+        [Authorize(Roles = "Admin")]
+        [HttpGet("calendar-year/{startYear:int}")]
+        public async Task<ActionResult<CalendarYearVM>> GetCalendarYear(int startYear)
+        {
+            if (startYear < 1900 || startYear > 9998) return BadRequest("Invalid financial year.");
+            var user = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode)) return Unauthorized();
+            return Ok(await _calendarHandler.GetCalendarYearAsync(user.BrCode, new DateTime(startYear, 4, 1)));
+        }
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost("calendar-year/{startYear:int}")]
+        public async Task<ActionResult<CalendarYearVM>> CreateCalendarYear(int startYear)
+        {
+            if (startYear < 1900 || startYear > 9998) return BadRequest("Invalid financial year.");
+            var user = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode) || user.UserId == 0) return Unauthorized();
+            var result = await _calendarHandler.CreateCalendarYearAsync(user.BrCode, new DateTime(startYear, 4, 1), user.UserId);
+            if (!result.Created) return Conflict(result);
+            return Ok(result);
         }
         [HttpGet]
         [Route("VerifyDate/{brCode}")]

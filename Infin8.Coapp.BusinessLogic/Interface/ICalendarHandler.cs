@@ -9,6 +9,8 @@ namespace Infin8.Coapp.BusinessLogic
 {
     public interface ICalendarHandler
     {
+        Task<CalendarYearVM> GetCalendarYearAsync(string brCode, DateTime fromDate);
+        Task<CalendarYearVM> CreateCalendarYearAsync(string brCode, DateTime fromDate, decimal createdBy);
         Task<bool> VerifyDayBegin(string brCode);
         Task<DateTime> GetCurrentDate(string brCode);
         Task<int> UpdateCalendarStatus(DateTime currentDate, string brCode, string newStatus);

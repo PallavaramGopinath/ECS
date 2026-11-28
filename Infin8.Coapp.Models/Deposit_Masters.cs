@@ -9,7 +9,7 @@ namespace Infin8.Coapp.Models
         public string? Deposit_Name { get; set; }
         public decimal Led_Id { get; set; }
         public decimal Interest_Led_id { get; set; }
-        public decimal PI_Led_Id { get; set; }
+        public decimal? PI_Led_Id { get; set; }
         public double Percentage { get; set; }
         public double Maximum_Amount { get; set; }
         public double Fixed_Amount { get; set; }

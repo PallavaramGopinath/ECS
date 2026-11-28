@@ -711,9 +711,10 @@ namespace Infin8.Coapp.BusinessLogic
             // ----- loans (§4.1, §4.2) -----
             var loans = await repo.GetOpenLoansAsync(brCode);
             var sums = (await repo.GetLoanSumsAsync(brCode, due)).ToDictionary(s => s.LoanId);
+            // A fully repaid loan can retain small uncollected interest or penal entries in the ledger.
+            // Do not carry those balances into a new demand, even if its closure flag was not set.
             var candidates = loans.Where(l => build.Members.ContainsKey(l.MemId) && sums.TryGetValue(l.LoanId, out var s)
-                                              && (s.Disb - s.PrlColl > Tolerance || s.IntCalc - s.IntColl > Tolerance
-                                                  || s.PICalc - s.PIColl > Tolerance)).ToList();
+                                              && s.Disb - s.PrlColl > Tolerance).ToList();
             int orphanLoans = loans.Count(l => !build.Members.ContainsKey(l.MemId) && sums.TryGetValue(l.LoanId, out var s)
                                                && s.Disb - s.PrlColl > Tolerance);
             if (orphanLoans > 0)
@@ -770,15 +771,19 @@ namespace Infin8.Coapp.BusinessLogic
                 foreach (var dm in masters)
                 {
                     build.Labels[$"D:{dm.Deposit_Id}"] = dm.Deposit_Name ?? $"Deposit {dm.Deposit_Id}";
-                    double penalRate = rates.Where(r => r.Deposit_Id == dm.Deposit_Id && r.Wef.HasValue && r.Wef.Value <= dueOnly)
-                                            .OrderBy(r => r.Wef).LastOrDefault()?.Penal_Interest_Rate ?? 0;
+                    bool hasPenalLedger = dm.PI_Led_Id is > 0;
+                    double penalRate = hasPenalLedger
+                        ? rates.Where(r => r.Deposit_Id == dm.Deposit_Id && r.Wef.HasValue && r.Wef.Value <= dueOnly)
+                               .OrderBy(r => r.Wef).LastOrDefault()?.Penal_Interest_Rate ?? 0
+                        : 0;
                     foreach (var m in active)
                     {
                         depSums.TryGetValue((m.MemId, dm.Deposit_Id), out var s);
                         double? option = options.TryGetValue((m.MemId, dm.Deposit_Id), out var o) ? o : null;
                         var input = new EcsDemandDeposit(dm.Deposit_Id, dm.Percentage, dm.Fixed_Amount, dm.Maximum_Amount,
                             dm.Frequency, dm.Demand_Month, dm.Is_Arrear_Demand_Applicable, option, penalRate,
-                            s?.Demand ?? 0, s?.Receipt ?? 0, s?.PiCalc ?? 0, s?.PiReceived ?? 0);
+                            s?.Demand ?? 0, s?.Receipt ?? 0,
+                            hasPenalLedger ? s?.PiCalc ?? 0 : 0, hasPenalLedger ? s?.PiReceived ?? 0 : 0);
                         var f = EcsDemandCalculator.Deposit(input, m.BasicPay, due);
                         if (f.Total <= 0) continue;
 

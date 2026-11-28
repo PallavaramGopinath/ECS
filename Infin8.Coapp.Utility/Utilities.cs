@@ -836,15 +836,16 @@ namespace Infin8.Coapp.Utility
                     //var roles = user.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value).ToList();
                     //var isAuthenticated = user.Identity.IsAuthenticated;
 
-                    var allClaims = user.Claims.ToDictionary(c => c.Type, c => c.Value, StringComparer.OrdinalIgnoreCase);
                     var userIdClaim = user.Claims.FirstOrDefault(c => c.Type == ClaimTypes.NameIdentifier);
                     var usernameClaim = user.Claims.FirstOrDefault(c => c.Type == ClaimTypes.Name);
-                    var brCodeClaim = allClaims.GetValueOrDefault("BrCode", "");
-                    var yrIdClaim = allClaims.GetValueOrDefault("YrId", "");
-                    var yrBeginningDateClaim = allClaims.GetValueOrDefault("YrBeginningDate", "");
-                    var yrEndDateClaim = allClaims.GetValueOrDefault("YrEndDate", "");
-                    var currentDateClaim = allClaims.GetValueOrDefault("CurrentDate", "");
-                    var societyTypeClaim = allClaims.GetValueOrDefault("SocietyType", "0");
+                    // Role claims can occur more than once. Read single-value claims directly
+                    // instead of building a dictionary that throws for multi-role users.
+                    var brCodeClaim = user.FindFirst("BrCode")?.Value ?? "";
+                    var yrIdClaim = user.FindFirst("YrId")?.Value ?? "";
+                    var yrBeginningDateClaim = user.FindFirst("YrBeginningDate")?.Value ?? "";
+                    var yrEndDateClaim = user.FindFirst("YrEndDate")?.Value ?? "";
+                    var currentDateClaim = user.FindFirst("CurrentDate")?.Value ?? "";
+                    var societyTypeClaim = user.FindFirst("SocietyType")?.Value ?? "0";
                     var roles = user.Claims.Where(c => c.Type == ClaimTypes.Role).Select(c => c.Value).ToList();
                     var isAuthenticated = user.Identity.IsAuthenticated;
 

@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics.Internal;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Globalization;
@@ -28,6 +29,67 @@ namespace Infin8.Coapp.Repository
         public CalendarRepository(DbContext context) : base(context)
         {
         }
+        public async Task<CalendarYearVM> GetCalendarYearAsync(string brCode, DateTime fromDate)
+        {
+            if (fromDate.Month != 4 || fromDate.Day != 1)
+                throw new ArgumentException("A financial year must start on 1 April.");
+
+            var toDate = fromDate.AddYears(1).AddDays(-1);
+            var year = await CSISContext.Fin_Yr_Master.AsNoTracking()
+                .Where(x => x.BrCode == brCode && x.From_Date == fromDate && x.To_Date == toDate)
+                .Select(x => (decimal?)x.Yr_Id).FirstOrDefaultAsync();
+            var count = await CSISContext.Business_Day.AsNoTracking()
+                .CountAsync(x => x.BrCode == brCode && x.Calendar_Date >= fromDate && x.Calendar_Date <= toDate);
+
+            return new CalendarYearVM
+            {
+                BrCode = brCode,
+                FromDate = fromDate,
+                ToDate = toDate,
+                YrId = year,
+                ExistingDays = count,
+                ExpectedDays = (toDate - fromDate).Days + 1,
+                Message = year == null ? "Create the matching financial year before generating its calendar."
+                    : count > 0 ? $"{count} calendar dates already exist for this branch and year."
+                    : "Ready to create the calendar."
+            };
+        }
+
+        public async Task<CalendarYearVM> CreateCalendarYearAsync(string brCode, DateTime fromDate, decimal createdBy)
+        {
+            await using var transaction = await CSISContext.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var state = await GetCalendarYearAsync(brCode, fromDate);
+            if (state.YrId == null || state.ExistingDays != 0)
+                return state;
+
+            var nextId = await CSISContext.Business_Day
+                .Where(x => x.BrCode == brCode)
+                .MaxAsync(x => (decimal?)x.Calendar_Id) ?? 0;
+            if (nextId == 0 && !decimal.TryParse(brCode + "0000001", out nextId))
+                throw new InvalidOperationException("The branch code cannot be used to allocate calendar IDs.");
+            var days = new List<Business_Day>(state.ExpectedDays);
+            for (var date = state.FromDate; date <= state.ToDate; date = date.AddDays(1))
+            {
+                days.Add(new Business_Day
+                {
+                    Calendar_Id = ++nextId,
+                    Calendar_Date = date,
+                    Calendar_Status = date.DayOfWeek == DayOfWeek.Sunday || IsSecondOrFourthSaturdays(date) ? "H" : "N",
+                    Calendar_Delete = false,
+                    Usr_Id = createdBy,
+                    Yr_Id = state.YrId.Value,
+                    BrCode = brCode
+                });
+            }
+            await CSISContext.Business_Day.AddRangeAsync(days);
+            await CSISContext.SaveChangesAsync();
+            await transaction.CommitAsync();
+            state.ExistingDays = days.Count;
+            state.Created = true;
+            state.Message = $"Created {days.Count} calendar dates.";
+            return state;
+        }
+
         public async Task<bool> VerifyDayBegin(string brCode)
         {
             bool result = false;
@@ -39,20 +101,14 @@ namespace Infin8.Coapp.Repository
         }
         public async Task<DateTime> GetCurrentDate(string brCode)
         {
-            DateTime currentDate;
-            try
-            {
-                currentDate = await CSISContext.Business_Day
-                    .Where(c => c.Calendar_Status == "N" && c.BrCode == brCode)
-                    .OrderBy(c => c.Calendar_Id)
-                    .Select(c => c.Calendar_Date)
-                    .FirstOrDefaultAsync();
-            }
-            catch (Exception)
-            {
-                throw;
-            }
-            return currentDate;
+            var currentDate = await CSISContext.Business_Day
+                .Where(c => c.BrCode == brCode && !c.Calendar_Delete &&
+                    (c.Calendar_Status == "B" || c.Calendar_Status == "N"))
+                .OrderBy(c => c.Calendar_Status == "B" ? 0 : 1)
+                .ThenBy(c => c.Calendar_Date)
+                .Select(c => (DateTime?)c.Calendar_Date)
+                .FirstOrDefaultAsync();
+            return currentDate ?? throw new InvalidOperationException($"No open or next business day exists for branch {brCode}.");
         }
         public async Task<int> UpdateCalendarStatus(DateTime currentDate, string brCode, string newStatus)
         {
@@ -65,7 +121,7 @@ namespace Infin8.Coapp.Repository
             bool result = true;
             try
             {
-                var query = await CSISContext.Business_Day.Where(x => x.Calendar_Status == "B").CountAsync();
+                var query = await CSISContext.Business_Day.Where(x => x.Calendar_Status == "B" && x.BrCode == brCode && !x.Calendar_Delete).CountAsync();
                 if (query > 0) result = false; else result = true;
             }
             catch (Exception ex)
@@ -369,6 +425,12 @@ namespace Infin8.Coapp.Repository
             DateTime beginDate = default;
             try
             {
+                var openDate = await CSISContext.Business_Day
+                    .Where(x => x.BrCode == brCode && x.Calendar_Status == "B" && !x.Calendar_Delete)
+                    .OrderBy(x => x.Calendar_Date)
+                    .Select(x => (DateTime?)x.Calendar_Date)
+                    .FirstOrDefaultAsync();
+                if (openDate.HasValue) return openDate.Value;
                 var beginStatus = await CanBeginDay(brCode);
                 if (!beginStatus)
                 {
@@ -405,9 +467,10 @@ namespace Infin8.Coapp.Repository
             catch (Exception ex)
             {
                 Console.WriteLine(ex.Message);
-                //result = false;
+                throw;
             }
-            return beginDate;
+            return beginDate != default ? beginDate
+                : throw new InvalidOperationException($"No day is available to begin for branch {brCode}.");
         }
         public  async Task<List<decimal>> GetFixedDepositIdForInterestCalculation(string tdSchemeType, DateTime toDate, string brCode)
         {

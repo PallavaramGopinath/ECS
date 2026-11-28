@@ -10,6 +10,8 @@ namespace Infin8.Coapp.Repository
 {
     public interface ICalendarRepository
     {
+        Task<Infin8.Coapp.Dto.CalendarYearVM> GetCalendarYearAsync(string brCode, DateTime fromDate);
+        Task<Infin8.Coapp.Dto.CalendarYearVM> CreateCalendarYearAsync(string brCode, DateTime fromDate, decimal createdBy);
         Task<bool> CreateNewCalendar(DateTime lastDate, decimal yrId, decimal createdBy, string brCode);
         Task<bool> VerifyDayBegin(string brCode);
         Task<DateTime> GetCurrentDate(string brCode);

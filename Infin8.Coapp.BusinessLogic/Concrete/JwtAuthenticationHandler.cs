@@ -28,7 +28,6 @@ namespace Infin8.Coapp.BusinessLogic
         public async Task<AuthenticationResponse> AuthenticateAsync(string username, string password)
         {
             var user = _unitOfWork.UserRepository.GetUserByUsername(username);
-            var daybeginInfo = await _unitOfWork.FinYearMaster.GetDayBeginInfo(user?.BrCode ?? "");
             if (user == null || !VerifyPassword(password, user.Password_Hash, user.Password_Salt))
             {
                 throw new UnauthorizedAccessException("Invalid credentials.");
@@ -36,6 +35,8 @@ namespace Infin8.Coapp.BusinessLogic
             if (!user.Is_Active || user.Is_Account_Closed || user.Is_Locked
                 || (user.Must_Change_Password && user.Invitation_Expires_At <= DateTime.UtcNow))
                 throw new UnauthorizedAccessException("This account is unavailable. Contact the platform administrator.");
+
+            var daybeginInfo = await _unitOfWork.FinYearMaster.GetDayBeginInfo(user.BrCode ?? "");
             
             var accessToken = _jwtService.GenerateAccessToken(user.Id,user.Username!, user.Role!,user.BrCode!,daybeginInfo.YearId,daybeginInfo.YearBeginningDate,daybeginInfo.YearEndDate,daybeginInfo.CurrentDate,daybeginInfo.CalendarStatus!, user.Security_Stamp);
             var refreshToken = _jwtService.GenerateRefreshToken();

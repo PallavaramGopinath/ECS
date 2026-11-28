@@ -235,7 +235,7 @@ namespace Infin8.Coapp.Repository
             var rows = await (from d in CSISContext.Deposit_Masters
                               where d.BrCode == brCode
                               select new { d.Deposit_Id, d.Led_Id, d.PI_Led_Id }).ToListAsync();
-            return rows.GroupBy(r => r.Deposit_Id).ToDictionary(g => g.Key, g => (g.First().Led_Id, g.First().PI_Led_Id));
+            return rows.GroupBy(r => r.Deposit_Id).ToDictionary(g => g.Key, g => (g.First().Led_Id, g.First().PI_Led_Id ?? 0));
         }
 
         public async Task<Dictionary<decimal, decimal>> GetRdLedgersAsync(IEnumerable<decimal> tdIds, string brCode)

@@ -74,7 +74,7 @@ All `loan_trn` / `deposit_trn` / `termdeposit_trn` / `mem_trn` aggregates count 
 `voc_status = 'V'`, the branch's `brcode`, and `trn_date` **before the due date**. Arrears are recomputed from the
 ledgers every month — never carried over from the previous `mem_demand`.
 
-### 4.1 Loans (`L`) — `Loan_Type 1`, open loans with principal or interest outstanding
+### 4.1 Loans (`L`) — `Loan_Type 1`, open loans with principal outstanding
 
 | Figure | Rule |
 |---|---|
@@ -123,7 +123,8 @@ Then, in order:
 Reuse `EcsLoanSanctionRepository.GetCurrentDepositDemandAsync`'s rule (it already filters `BrCode`), per deposit.
 Today's masters: Thrift 1,600 (with options), Family Welfare Fund 100, Surety Relief Fund 20 — monthly.
 
-### 4.4 Recurring deposits (`R`) — open RDs (`termdeposit_schemes.tdschemetype = 'R'`, nothing withdrawn)
+### 4.4 Recurring deposits (`R`) — open RDs (`termdeposit_schemes.tdschemetype = 'R'`,
+`termdeposit_master.status = 'D'`, `ValueDate` on or before the due date, nothing withdrawn)
 
 Instalments due = months from `ValueDate` to the end of the due month, + 1, capped at `PeriodInMonths`.
 Demand = instalments due × instalment − Σ received. Penal on each missed instalment at `PenalRateForRD`
@@ -270,8 +271,8 @@ uploads, the day-end hook (§14).
   pointed at `loan-sanction`), or inserts them where missing. Per branch, ECS only, idempotent.
 - **Principal arrear is capped at the principal outstanding.** Migrated loans carry Σ `Prl_Dem` above the amount
   disbursed (opening `I` rows with `prl_dem`); TSIS capped too.
-- **Loans with only interest/penal arrears** (principal fully repaid, account not closed) are demanded, per §4.1
-  ("principal or interest outstanding"). TSIS skipped them — 15 such loans in branch `11005`, ₹1–₹1,992 each.
+- **Loans with principal fully repaid** are excluded from demand, including any residual interest or penal balance.
+  This also covers accounts whose `IsAccountClosed` flag was not set on closure.
 - **Post recalculates first.** Posting recomputes the demand and refuses if any current figure differs from the
   saved one (e.g. a recovery moved `IntCalc_Date` after the calculation), so a period is never accrued twice.
   Only lines with a current amount produce a ledger row.
@@ -283,6 +284,17 @@ uploads, the day-end hook (§14).
   (the last two are NOT NULL).
 - **`deposit_options.voc_id` does not exist** and `deposit_roi_templates` ids overflow `int`; the repository projects
   those two queries instead of loading the entities.
+- **Deposit penal ledger is optional.** `deposit_masters.pi_led_id` is null for Thrift Deposit and Surety Relief Fund;
+  only Family Welfare Deposit uses penal interest. A deposit without a penal ledger still receives its normal demand,
+  but contributes no penal arrear or current penal amount. The Calculate and Save results appear in both the page
+  alert and a dismissible popup so the status is visible near the action.
+- **RD eligibility:** only `termdeposit_master.status = 'D'` is demanded. An RD whose value date is the due date
+  qualifies, including one with no first-instalment receipt; its first instalment is raised as demand.
+  For the reported 01-12-2026 case, RD `14290000632` has status `N` and is excluded; RDs `14290000851`,
+  `14290000852`, and `14290000853` have status `D` and qualify.
+- **Deposit total:** the four rounded deposit heads are added when calculating each line. Recalculating replaces
+  inconsistent saved totals such as 400 + 200 + 0 + 1 recorded as 602 with 601.
+- **Calculated-demand delete:** the unposted calculation's delete action sits next to Save calculation.
 
 **Verified (14-11-2026, local DB and a copy of it).** Preview of 01-11-2026 against TSIS demand 155: deposits identical (2,199
 lines); all 517 common loans identical on principal current and arrears, interest current within ₹1. Differences:

@@ -92,9 +92,6 @@ else
                         </button>
                         @if (!cur.IsPosted)
                         {
-                            <button class="btn btn-sm btn-outline-danger" disabled="@(busy || !state.IsOpenBusinessDay)" @onclick="() => DeleteCalculationAsync(cur)">
-                                <i class="bi bi-trash me-1"></i>Delete calculation
-                            </button>
                             <button class="btn btn-sm btn-success" disabled="@(busy || !state.IsOpenBusinessDay)" @onclick="() => PostAsync(cur)">
                                 @if (busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
                                 <i class="bi bi-journal-check me-1"></i>Post to ledgers
@@ -145,7 +142,9 @@ else
                         <input type="text" class="form-control" value="@currentDate.ToString("dd-MM-yyyy")" readonly />
                     </div>
                     <div class="col-auto">
-                        <button class="btn btn-outline-primary" disabled="@busy" @onclick="PreviewAsync">
+                        <button class="btn btn-outline-primary" disabled="@(busy || HasSavedUnpostedDemand)"
+                                title="@(HasSavedUnpostedDemand ? "Post or delete the saved demand before calculating again." : "")"
+                                @onclick="PreviewAsync">
                             @if (busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
                             <i class="bi bi-calculator me-1"></i>Calculate
                         </button>
@@ -155,6 +154,15 @@ else
                             <i class="bi bi-save me-1"></i>Save calculation
                         </button>
                     </div>
+                    @if (state.Current is { IsPosted: false } savedCalculation)
+                    {
+                        <div class="col-auto">
+                            <button class="btn btn-outline-danger" disabled="@(busy || !state.IsOpenBusinessDay)"
+                                    @onclick="() => DeleteCalculationAsync(savedCalculation)">
+                                <i class="bi bi-trash me-1"></i>Delete calculation
+                            </button>
+                        </div>
+                    }
                 </div>
                 @if (!state.CanCalculate && !string.IsNullOrEmpty(state.CalculateBlockedReason))
                 {
@@ -362,6 +370,39 @@ else
             </div>
         </div>
     }
+
+    @if (showResultPopup)
+    {
+        <div class="modal d-block" role="alertdialog" aria-modal="true" aria-labelledby="demandResultTitle" style="background:rgba(0,0,0,.4)">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header @(alertSuccess ? "bg-success-subtle" : "bg-danger-subtle")">
+                        <h5 class="modal-title" id="demandResultTitle">@(alertSuccess ? "Demand calculation status" : "Demand calculation error")</h5>
+                        <button type="button" class="btn-close" aria-label="Close" @onclick="CloseResultPopup"></button>
+                    </div>
+                    <div class="modal-body">
+                        @if (alertReasons.Count > 1)
+                        {
+                            <div class="fw-semibold">@alertReasons[0]</div>
+                            <ul class="mb-0">
+                                @foreach (var reason in alertReasons.Skip(1))
+                                {
+                                    <li>@reason</li>
+                                }
+                            </ul>
+                        }
+                        else
+                        {
+                            @alertMessage
+                        }
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-primary" @onclick="CloseResultPopup">OK</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
 }
 
 @code {
@@ -377,6 +418,7 @@ else
 
     private EcsDemandSummaryVM? preview;
     private DateTime? previewDueDate;
+    private bool HasSavedUnpostedDemand => state?.Current is { IsPosted: false };
     private bool CanSave => preview is { CanSave: true } && state is { IsOpenBusinessDay: true }
                             && previewDueDate != null && previewDueDate == dueDate?.Date;
 
@@ -389,6 +431,7 @@ else
     private string? alertMessage;
     private bool alertSuccess;
     private List<string> alertReasons = new();
+    private bool showResultPopup;
 
     private static readonly CultureInfo IndianCulture = CreateIndianCulture();
 
@@ -397,9 +440,7 @@ else
         try
         {
             var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-            Console.WriteLine($"User info: {userInfoDto}");
             institution = userInfoDto.SocietyType.ToInstitutionType();
-            Console.WriteLine($"Institution type: {institution}");
             if (userInfoDto.CurrentDate > DateTime.MinValue) currentDate = userInfoDto.CurrentDate.Date;
             if (institution == InstitutionType.ECS) await LoadStateAsync(resetDueDate: true);
         }
@@ -425,6 +466,7 @@ else
             }
             state = await response.Content.ReadFromJsonAsync<EcsDemandStateVM>();
             if (resetDueDate && state != null) dueDate = state.NextDueDate.Date;
+            Console.WriteLine($"Loaded ECS demand state: {state?.Current?.State} (due {state?.Current?.DueDate:dd-MM-yyyy})");
         }
         catch (Exception ex)
         {
@@ -458,6 +500,12 @@ else
             }
             preview = await response.Content.ReadFromJsonAsync<EcsDemandSummaryVM>();
             previewDueDate = preview?.CanSave == true ? due : null;
+            if (preview == null)
+                ShowAlert(false, "Calculation returned no result.");
+            else if (preview.Messages.Count > 0)
+                ShowAlert(false, new List<string> { $"Demand for {D(due)} cannot be saved." }.Concat(preview.Messages).ToList());
+            else
+                ShowAlert(true, $"Demand calculated for {D(due)}: {preview.MemberCount} members, {preview.LineCount} lines, total {F(preview.GrandTotal)}. Review the preview, then save the calculation.");
         }
         catch (Exception ex)
         {
@@ -684,7 +732,10 @@ else
         alertSuccess = success;
         alertReasons = reasons;
         alertMessage = string.Join(" ", reasons);
+        showResultPopup = true;
     }
+
+    private void CloseResultPopup() => showResultPopup = false;
 
     private static CultureInfo CreateIndianCulture()
     {

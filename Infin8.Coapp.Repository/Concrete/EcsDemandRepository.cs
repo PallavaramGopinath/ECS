@@ -179,8 +179,8 @@ namespace Infin8.Coapp.Repository
             var due = dueDate.Date;
             var rds = await (from m in CSISContext.TermDeposit_Master
                              join s in CSISContext.TermDeposit_Schemes on m.TDScheme_Id equals s.TDScheme_Id
-                             where s.TDSchemeType == "R" && !m.TD_Delete && !m.AccountClosed && m.Voc_Status == "V"
-                                   && m.ValueDate < due && m.BrCode == brCode && s.BrCode == brCode
+                             where s.TDSchemeType == "R" && m.Status == "D" && !m.TD_Delete && !m.AccountClosed && m.Voc_Status == "V"
+                                   && m.ValueDate <= due && m.BrCode == brCode && s.BrCode == brCode
                              select new EcsDemandRdRow
                              {
                                  TdId = m.TD_Id,

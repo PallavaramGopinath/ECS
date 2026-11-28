@@ -36,6 +36,12 @@ namespace Infin8.Coapp.BusinessLogic
             _stagingHistoryHandler = stagingHistoryHandler;
             _stagingBalanceHandler = stagingBalanceHandler;
         }
+        public Task<CalendarYearVM> GetCalendarYearAsync(string brCode, DateTime fromDate) =>
+            _unitOfWork.Calendars.GetCalendarYearAsync(brCode, fromDate);
+
+        public Task<CalendarYearVM> CreateCalendarYearAsync(string brCode, DateTime fromDate, decimal createdBy) =>
+            _unitOfWork.Calendars.CreateCalendarYearAsync(brCode, fromDate, createdBy);
+
         public async Task<bool> VerifyDayBegin(string brCode)
         {
             return await _unitOfWork.Calendars.VerifyDayBegin(brCode);

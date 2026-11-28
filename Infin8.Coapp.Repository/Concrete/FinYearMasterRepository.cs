@@ -50,35 +50,32 @@ namespace Infin8.Coapp.Repository
 
         public async Task<DayBeginInfo> GetDayBeginInfo(string brCode)
         {
-            DayBeginInfo dayBeginInfo = new DayBeginInfo();
-            try
+            var calendar = await CSISContext.Business_Day.AsNoTracking()
+                .Where(c => c.BrCode == brCode && !c.Calendar_Delete &&
+                    (c.Calendar_Status == "B" || c.Calendar_Status == "N"))
+                .OrderBy(c => c.Calendar_Status == "B" ? 0 : 1)
+                .ThenBy(c => c.Calendar_Date)
+                .Select(c => new { c.Calendar_Date, c.Calendar_Status })
+                .FirstOrDefaultAsync();
+            if (calendar == null)
+                throw new InvalidOperationException($"No open or next business day exists for branch {brCode}.");
+
+            var year = await CSISContext.Fin_Yr_Master.AsNoTracking()
+                .Where(x => x.BrCode == brCode && !x.Yr_closed &&
+                    x.From_Date <= calendar.Calendar_Date && x.To_Date >= calendar.Calendar_Date)
+                .OrderByDescending(x => x.From_Date)
+                .FirstOrDefaultAsync();
+            if (year == null || year.From_Date == null || year.To_Date == null)
+                throw new InvalidOperationException($"No financial year covers {calendar.Calendar_Date:yyyy-MM-dd} for branch {brCode}.");
+
+            return new DayBeginInfo
             {
-                var result = await CSISContext.Fin_Yr_Master
-                    .Where(x => x.BrCode == brCode && !x.Yr_closed)
-                    .FirstOrDefaultAsync();
-                var currentDate = await CSISContext.Business_Day
-                    .Where(c => c.Calendar_Status == "N" && c.BrCode == brCode)
-                    .OrderBy(c => c.Calendar_Id)
-                    .Select(c => c.Calendar_Date)
-                    .FirstOrDefaultAsync();
-                if (result != null)
-                {
-                    dayBeginInfo = new DayBeginInfo
-                    {
-                        YearId = result!.Yr_Id,
-                        YearBeginningDate = (DateTime)result.From_Date!,
-                        YearEndDate = (DateTime)result.To_Date!,
-                        CurrentDate = currentDate,
-                        CalendarStatus = "N",
-                    };
-                }
-            }
-            catch (Exception)
-            {
-                // Handle exception as needed
-                dayBeginInfo = new DayBeginInfo();
-            }
-            return dayBeginInfo;
+                YearId = year.Yr_Id,
+                YearBeginningDate = year.From_Date.Value,
+                YearEndDate = year.To_Date.Value,
+                CurrentDate = calendar.Calendar_Date,
+                CalendarStatus = calendar.Calendar_Status
+            };
         }
 
         public async Task<List<Fin_Yr_Master>> GetFinancialYearList(string brCode)
