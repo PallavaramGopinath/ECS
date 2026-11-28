@@ -83,6 +83,9 @@ namespace Infin8.Coapp.API.Controllers
         [HttpGet("State")]
         public Task<ActionResult> State() => Run(ctx => _demandHandler.GetStateAsync(ctx));
 
+        [HttpGet("ReportHistory")]
+        public Task<ActionResult> ReportHistory() => Run(ctx => _demandHandler.GetReportHistoryAsync(ctx));
+
         [HttpPost("Preview")]
         public Task<ActionResult> Preview([FromBody] EcsDemandRequestVM request) =>
             Run(ctx => _demandHandler.PreviewAsync(request.DueDate, ctx));
@@ -95,6 +98,8 @@ namespace Infin8.Coapp.API.Controllers
             try
             {
                 var summary = await _demandHandler.GetSavedSummaryAsync(demandId, ctx.BrCode);
+                if (summary != null)
+                    summary.SocietyName = (await _generalHandler.GetSocietyData(ctx.BrCode))?.Bank_Name;
                 return summary == null ? NotFound() : Ok(summary);
             }
             catch (Exception ex)

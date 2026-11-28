@@ -6,6 +6,7 @@ namespace Infin8.Coapp.BusinessLogic
     public interface IEcsDemandHandler
     {
         Task<EcsDemandStateVM> GetStateAsync(EcsUserContextVM ctx);
+        Task<List<EcsDemandMasterVM>> GetReportHistoryAsync(EcsUserContextVM ctx);
         /// <summary>Calculates in memory only; nothing is written.</summary>
         Task<EcsDemandSummaryVM> PreviewAsync(DateTime dueDate, EcsUserContextVM ctx);
         /// <summary>A saved demand with its per-member lines, or null when it does not exist.</summary>

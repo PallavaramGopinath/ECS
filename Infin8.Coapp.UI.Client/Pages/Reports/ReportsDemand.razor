@@ -1,0 +1,431 @@
+@page "/reports-demand"
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.Utility
+@using Infin8.Coapp.Utility.Enums
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@rendermode InteractiveWebAssembly
+@attribute [Authorize(Roles = "Admin,Maker,Checker")]
+@inject HttpClient Http
+@inject IJSRuntime JS
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>ECS Demand Reports</PageTitle>
+
+<div class="demand-report">
+    <div class="report-controls card shadow-sm mb-3">
+        <div class="card-body">
+            <h4 class="mb-3">ECS Demand Reports</h4>
+            @if (!ready)
+            {
+                <p>Loading…</p>
+            }
+            else if (institution != InstitutionType.ECS)
+            {
+                <div class="alert alert-warning mb-0">Demand reports are available only for ECS societies.</div>
+            }
+            else
+            {
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label" for="reportType">Report</label>
+                        <select id="reportType" class="form-select" @bind="reportId" @bind:after="LoadReportAsync">
+                            <option value="22">Demand vertical</option>
+                            <option value="23">Demand horizontal</option>
+                            <option value="24">Demand member-wise abstract</option>
+                            <option value="25">Demand ledger-wise abstract</option>
+                            <option value="26">Demand list for recovery</option>
+                            <option value="27">Stop demand</option>
+                        </select>
+                    </div>
+                    @if (reportId == 27)
+                    {
+                        <div class="col-md-3">
+                            <label class="form-label" for="stopDate">Due date</label>
+                            <input id="stopDate" type="date" class="form-control" @bind="stopDate" @bind:after="LoadReportAsync" />
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="col-md-4">
+                            <label class="form-label" for="demandId">Saved demand</label>
+                            <select id="demandId" class="form-select" @bind="demandId" @bind:after="LoadReportAsync">
+                                @foreach (var demand in history)
+                                {
+                                    <option value="@demand.DemandId">@demand.DueDate.ToString("dd-MM-yyyy") — @demand.State</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                    <div class="col-auto">
+                        <button class="btn btn-primary" disabled="@(loading || !HasRows)" @onclick="PrintAsync">
+                            <i class="bi bi-printer me-1"></i>Print
+                        </button>
+                    </div>
+                </div>
+                @if (reportId != 27 && summary?.Offices.Count > 0)
+                {
+                    <div class="office-picker mt-3">
+                        <div class="form-label mb-1">Pay offices</div>
+                        <details class="office-dropdown">
+                            <summary class="form-select">
+                                @(selectedOffices.Count == summary.Offices.Count ? $"All {summary.Offices.Count} pay offices" : $"{selectedOffices.Count} of {summary.Offices.Count} pay offices selected")
+                            </summary>
+                            <div class="office-dropdown-panel border rounded shadow-sm bg-white p-2">
+                                <label class="visually-hidden" for="officeSearch">Search pay offices</label>
+                                <input id="officeSearch" class="form-control form-control-sm mb-2" type="search"
+                                       placeholder="Search pay offices" @bind="officeSearch" @bind:event="oninput" />
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="small text-muted">@FilteredOffices.Count shown</span>
+                                    <div class="btn-group btn-group-sm" role="group" aria-label="Pay office selection">
+                                        <button type="button" class="btn btn-outline-secondary" @onclick="SelectAllOffices">Select all</button>
+                                        <button type="button" class="btn btn-outline-secondary" @onclick="ClearAllOffices">Clear all</button>
+                                    </div>
+                                </div>
+                                <div class="office-options" role="group" aria-label="Pay offices">
+                                    @foreach (var office in FilteredOffices)
+                                    {
+                                        <label class="office-option">
+                                            <input class="form-check-input me-2" type="checkbox"
+                                                   checked="@selectedOffices.Contains(office.OfficeId)"
+                                                   @onchange="e => ToggleOffice(office.OfficeId, e.Value is true)" />
+                                            <span>@office.OfficeName</span>
+                                        </label>
+                                    }
+                                    @if (FilteredOffices.Count == 0)
+                                    {
+                                        <div class="small text-muted p-2">No pay offices match the search.</div>
+                                    }
+                                </div>
+                            </div>
+                        </details>
+                    </div>
+                }
+            }
+        </div>
+    </div>
+
+    @if (loading)
+    {
+        <div class="text-muted">Loading report…</div>
+    }
+    @if (error != null)
+    {
+        <div class="alert alert-danger report-error">@error</div>
+    }
+
+    @if (ready && institution == InstitutionType.ECS && !loading && error == null)
+    {
+        <section class="print-sheet @(reportId == 22 ? "vertical-sheet" : "")">
+            @if (reportId != 22)
+            {
+                <header class="text-center mb-3">
+                    <h4 class="mb-1">@ReportTitle</h4>
+                    <div>Due date: @SelectedDate.ToString("dd-MM-yyyy")</div>
+                    @if (reportId != 27 && summary != null)
+                    {
+                        <small>Demand @summary.DemandId · calculated @summary.CalculationDate.ToString("dd-MM-yyyy")</small>
+                    }
+                </header>
+            }
+            @if (!HasRows)
+            {
+                <p class="text-muted">No rows for the selected demand and pay offices.</p>
+            }
+            else if (reportId == 27)
+            {
+                <table class="table table-sm table-bordered">
+                    <thead><tr><th>Pay office</th><th>Member no.</th><th>Member name</th><th>Status</th></tr></thead>
+                    <tbody>
+                        @foreach (var member in stopList!.Members.OrderBy(x => x.OfficeName).ThenBy(x => x.MemberNo))
+                        {
+                            <tr><td>@member.OfficeName</td><td>@member.MemberNo</td><td>@member.MemberName</td><td>@(member.IsInactive ? "Inactive" : "Stopped")</td></tr>
+                        }
+                    </tbody>
+                    <tfoot><tr><th colspan="3">Members</th><th>@stopList.Members.Count</th></tr></tfoot>
+                </table>
+            }
+            else if (reportId == 22)
+            {
+                <div class="vertical-report-title">@(summary?.SocietyName ?? "ECS Society") - Demand List for Due Date: @SelectedDate.ToString("dd/MM/yyyy") - Demand Month: @SelectedDate.AddMonths(-1).ToString("MMMM yyyy")</div>
+                <table class="vertical-table">
+                    <colgroup>
+                        <col style="width:2%" /><col style="width:5%" /><col style="width:5%" />
+                        <col style="width:12%" /><col style="width:15%" /><col style="width:6%" />
+                        <col style="width:4%" /><col style="width:5%" /><col style="width:7%" />
+                        <col style="width:7%" /><col style="width:7%" /><col style="width:6%" />
+                        <col style="width:5%" /><col style="width:5%" /><col style="width:9%" />
+                    </colgroup>
+                    <thead>
+                        <tr class="vertical-groups"><th colspan="8"></th><th colspan="2">Loan Account</th><th>Deposit<br />Account</th><th>Due to<br />Account</th><th>R.D.</th><th>SC / GI</th><th>Total<br />Demand</th></tr>
+                        <tr class="vertical-headings">
+                            <th>Sl.No</th><th>Mem No</th><th>Per No</th><th>Name</th><th>Ledger Name</th>
+                            <th>O/S</th><th>ROI</th><th>Prl OD</th><th>Interest / PI</th><th>Principal</th>
+                            <th>Deposit</th><th>Due to</th><th>R.D.</th><th>SC / GI</th><th>Total</th>
+                        </tr>
+                    </thead>
+                    @{ var serial = 0; }
+                    @foreach (var office in VerticalOffices)
+                    {
+                        <tbody>
+                            <tr class="office-heading"><td colspan="15">@office.Key.OfficeName</td></tr>
+                            @foreach (var member in office)
+                            {
+                                @for (var lineIndex = 0; lineIndex < member.Lines.Count; lineIndex++)
+                                {
+                                    var line = member.Lines[lineIndex];
+                                    <tr class="demand-line">
+                                        <td></td><td>@(lineIndex == 0 ? member.MemberNo : null)</td><td>@(lineIndex == 0 ? member.PerNo : null)</td><td>@(lineIndex == 0 ? member.MemberName : null)</td><td>@(line.LedgerName ?? line.Account)</td>
+                                        <td class="num">@(line.Type == "L" ? VerticalMoney(line.LoanOutstanding) : "")</td>
+                                        <td class="num">@(line.Type == "L" ? line.LoanRoi.ToString("0.##") : "")</td>
+                                        <td class="num">@(line.Type == "L" ? VerticalMoney(line.PrincipalOverdue) : "")</td>
+                                        <td class="num">@VerticalMoney(VerticalAmount(line, "interest"))</td><td class="num">@VerticalMoney(VerticalAmount(line, "principal"))</td>
+                                        <td class="num">@VerticalMoney(VerticalAmount(line, "deposit"))</td><td class="num">@VerticalMoney(VerticalAmount(line, "dueTo"))</td>
+                                        <td class="num">@VerticalMoney(VerticalAmount(line, "rd"))</td><td class="num">@VerticalMoney(VerticalAmount(line, "sc"))</td>
+                                        <td class="num">@VerticalMoney(line.Total)</td>
+                                    </tr>
+                                }
+                                <tr class="member-total">
+                                    <td>@(++serial)</td><td></td><td></td><td>Total</td><td></td><td></td><td></td><td></td>
+                                    @foreach (var column in VerticalColumns)
+                                    {
+                                        <td class="num">@VerticalMoney(MemberAmount(member, column))</td>
+                                    }
+                                    <td class="num">@VerticalMoney(member.Total)</td>
+                                </tr>
+                            }
+                            <tr class="office-total">
+                                <td colspan="4">Factory total · @office.Key.OfficeName (@office.Count() members)</td><td colspan="4"></td>
+                                @foreach (var column in VerticalColumns)
+                                {
+                                    <td class="num">@VerticalMoney(office.Sum(member => MemberAmount(member, column)))</td>
+                                }
+                                <td class="num">@VerticalMoney(office.Sum(member => member.Total))</td>
+                            </tr>
+                        </tbody>
+                    }
+                    <tfoot>
+                        <tr class="grand-total">
+                            <td colspan="4">Grand Total · @VerticalMembers.Count members</td><td colspan="4"></td>
+                            @foreach (var column in VerticalColumns)
+                            {
+                                <td class="num">@VerticalMoney(VerticalMembers.Sum(member => MemberAmount(member, column)))</td>
+                            }
+                            <td class="num">@VerticalMoney(VerticalMembers.Sum(member => member.Total))</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            }
+            else if (reportId == 25)
+            {
+                <table class="table table-sm table-bordered">
+                    <thead><tr><th>Demand head / account</th><th class="text-end">Members</th><th class="text-end">Arrear</th><th class="text-end">Current</th><th class="text-end">Interest</th><th class="text-end">Penal</th><th class="text-end">Total</th></tr></thead>
+                    <tbody>
+                        @foreach (var row in LedgerRows)
+                        {
+                            <tr><td>@row.Account</td><td class="text-end">@row.Members</td><td class="text-end">@Money(row.Arrear)</td><td class="text-end">@Money(row.Current)</td><td class="text-end">@Money(row.Interest)</td><td class="text-end">@Money(row.Penal)</td><td class="text-end">@Money(row.Total)</td></tr>
+                        }
+                    </tbody>
+                    <tfoot><tr><th>Total</th><th class="text-end">@Members.Count</th><th></th><th></th><th></th><th></th><th class="text-end">@Money(Members.Sum(m => m.Total))</th></tr></tfoot>
+                </table>
+            }
+            else if (reportId == 26)
+            {
+                <table class="table table-sm table-bordered">
+                    <thead><tr><th>Pay office</th><th>Member no.</th><th>Member name</th><th class="text-end">Recover from salary</th></tr></thead>
+                    <tbody>
+                        @foreach (var member in RecoveryMembers)
+                        {
+                            <tr><td>@member.OfficeName</td><td>@member.MemberNo</td><td>@member.MemberName</td><td class="text-end">@Money(member.Total)</td></tr>
+                        }
+                    </tbody>
+                    <tfoot><tr><th colspan="3">Total · @RecoveryMembers.Count members</th><th class="text-end">@Money(RecoveryMembers.Sum(m => m.Total))</th></tr></tfoot>
+                </table>
+            }
+            else if (reportId == 23)
+            {
+                <table class="table table-sm table-bordered">
+                    <thead><tr><th>Pay office</th><th>Member</th><th class="text-end">Loan principal</th><th class="text-end">Loan interest</th><th class="text-end">Loan penal</th><th class="text-end">Deposits</th><th class="text-end">RD / other</th><th class="text-end">Total</th></tr></thead>
+                    <tbody>
+                        @foreach (var member in Members)
+                        {
+                            <tr><td>@member.OfficeName</td><td>@member.MemberNo @member.MemberName @(member.Stopped ? "(stopped)" : "")</td>
+                                <td class="text-end">@Money(member.Lines.Where(x => x.Type == "L").Sum(x => x.PrincipalArrear + x.PrincipalCurrent))</td>
+                                <td class="text-end">@Money(member.Lines.Where(x => x.Type == "L").Sum(x => x.InterestArrear + x.InterestCurrent))</td>
+                                <td class="text-end">@Money(member.Lines.Where(x => x.Type == "L").Sum(x => x.PenalArrear + x.PenalCurrent))</td>
+                                <td class="text-end">@Money(TypeTotal(member, "D"))</td>
+                                <td class="text-end">@Money(TypeTotal(member, "R") + TypeTotal(member, "S"))</td>
+                                <td class="text-end">@Money(member.Total)</td></tr>
+                        }
+                    </tbody>
+                    <tfoot><tr><th colspan="7">Total · @Members.Count members</th><th class="text-end">@Money(Members.Sum(m => m.Total))</th></tr></tfoot>
+                </table>
+            }
+            else
+            {
+                <table class="table table-sm table-bordered">
+                    <thead><tr><th>Pay office</th><th>Member no.</th><th>Member name</th><th class="text-end">Loans</th><th class="text-end">Deposits</th><th class="text-end">Other</th><th class="text-end">Total</th></tr></thead>
+                    <tbody>
+                        @foreach (var member in Members)
+                        {
+                            <tr><td>@member.OfficeName</td><td>@member.MemberNo</td><td>@member.MemberName @(member.Stopped ? "(stopped)" : "")</td>
+                                <td class="text-end">@Money(TypeTotal(member, "L"))</td><td class="text-end">@Money(TypeTotal(member, "D"))</td>
+                                <td class="text-end">@Money(member.Total - TypeTotal(member, "L") - TypeTotal(member, "D"))</td><td class="text-end">@Money(member.Total)</td></tr>
+                        }
+                    </tbody>
+                    <tfoot><tr><th colspan="6">Total · @Members.Count members</th><th class="text-end">@Money(Members.Sum(m => m.Total))</th></tr></tfoot>
+                </table>
+            }
+        </section>
+    }
+</div>
+
+<style>
+    .office-picker { max-width: 380px; }
+    .office-dropdown { position: relative; }
+    .office-dropdown > summary { cursor: pointer; list-style: none; padding-right: 2.25rem; }
+    .office-dropdown > summary::-webkit-details-marker { display: none; }
+    .office-dropdown-panel { position: absolute; z-index: 30; top: calc(100% + 3px); left: 0; width: min(380px, 90vw); }
+    .office-options { max-height: 280px; overflow-y: auto; border-top: 1px solid #dee2e6; }
+    .office-option { display: flex; align-items: center; padding: .35rem .5rem; cursor: pointer; }
+    .office-option:hover { background: #f6f7f8; }
+    .print-sheet { overflow-x: auto; }
+    .print-sheet table { font-size: .85rem; }
+    .vertical-table { width: 100%; min-width: 1420px; border-collapse: collapse; table-layout: fixed; font-size: 9px !important; }
+    .vertical-table th, .vertical-table td { padding: 3px 2px; overflow-wrap: anywhere; vertical-align: top; }
+    .vertical-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .vertical-table thead { border-bottom: 1px solid #333; }
+    .vertical-table thead th { font-weight: 600; }
+    .vertical-report-title { text-align: center; padding: 8px 0 12px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .vertical-groups th { text-align: center; border-bottom: 1px solid #555; }
+    .vertical-headings th { text-align: left; }
+    .vertical-table .office-heading td { font-weight: 700; padding-top: 8px; }
+    .vertical-table .demand-line td { border-bottom: 1px dotted #bbb; }
+    .vertical-table .member-total td { border-bottom: 1px dotted #555; font-weight: 600; }
+    .vertical-table .office-total td, .vertical-table .grand-total td { border-top: 1px solid #333; font-weight: 700; padding-top: 5px; }
+    @@media print {
+        nav, aside, .shell-nav, .nav-burger, .topbar, .skip-link, .report-controls, .report-error { display: none !important; }
+        .page, .shell-main, .content { display: block !important; width: 100% !important; margin: 0 !important; padding: 0 !important; }
+        .demand-report { margin: 0; }
+        .print-sheet { overflow: visible; }
+        .print-sheet table { font-size: 9pt; width: 100%; }
+        .print-sheet .vertical-table { min-width: 0; font-size: 7pt !important; }
+        .print-sheet .vertical-report-title { font-size: 8pt; }
+        .print-sheet .vertical-table th, .print-sheet .vertical-table td { padding: 2pt 1pt; }
+        .print-sheet thead { display: table-header-group; }
+        .print-sheet tfoot { display: table-row-group; }
+        .print-sheet tr { break-inside: avoid; }
+        @@page { size: legal landscape; margin: 12mm; }
+    }
+</style>
+
+@code {
+    private bool ready;
+    private bool loading;
+    private InstitutionType institution = InstitutionType.Unknown;
+    private List<EcsDemandMasterVM> history = new();
+    private EcsDemandSummaryVM? summary;
+    private EcsStopDemandListVM? stopList;
+    private HashSet<decimal> selectedOffices = new();
+    private string officeSearch = "";
+    private int reportId = 22;
+    private decimal demandId;
+    private DateTime stopDate;
+    private string? error;
+
+    private DateTime SelectedDate => reportId == 27 ? stopDate : summary?.DueDate ?? history.FirstOrDefault(x => x.DemandId == demandId)?.DueDate ?? stopDate;
+    private string ReportTitle => reportId switch { 22 => "Demand vertical", 23 => "Demand horizontal", 24 => "Demand member-wise abstract", 25 => "Demand ledger-wise abstract", 26 => "Demand list for recovery", _ => "Stop demand list" };
+    private List<EcsDemandMemberVM> Members => summary?.Members.Where(m => selectedOffices.Contains(m.OfficeId)).OrderBy(m => m.OfficeName).ThenBy(m => m.MemberNo).ToList() ?? new();
+    private List<EcsDemandOfficeTotalVM> FilteredOffices => summary?.Offices
+        .Where(o => string.IsNullOrWhiteSpace(officeSearch)
+            || (o.OfficeName?.Contains(officeSearch.Trim(), StringComparison.OrdinalIgnoreCase) ?? false))
+        .ToList() ?? new();
+    private List<EcsDemandMemberVM> RecoveryMembers => Members.Where(m => !m.Stopped && m.Total > 0).ToList();
+    private List<EcsDemandMemberVM> VerticalMembers => Members.Where(m => !m.Stopped).ToList();
+    private IEnumerable<IGrouping<(decimal OfficeId, string? OfficeName), EcsDemandMemberVM>> VerticalOffices =>
+        VerticalMembers.GroupBy(m => (m.OfficeId, m.OfficeName));
+    private static readonly string[] VerticalColumns = ["interest", "principal", "deposit", "dueTo", "rd", "sc"];
+    private bool HasRows => reportId == 27 ? stopList?.Members.Count > 0 : reportId == 26 ? RecoveryMembers.Count > 0 : reportId == 22 ? VerticalMembers.Count > 0 : Members.Count > 0;
+    private IEnumerable<(string Account, int Members, double Arrear, double Current, double Interest, double Penal, double Total)> LedgerRows =>
+        Members.SelectMany(m => m.Lines.Select(l => new { m.MemId, Line = l }))
+            .GroupBy(x => new
+            {
+                x.Line.Type,
+                AccountId = x.Line.Type is "L" or "R" ? 0 : x.Line.AccountId,
+                Account = x.Line.Type switch { "L" => "Loans", "R" => "Recurring deposits", _ => x.Line.Account }
+            })
+            .OrderBy(g => g.Key.Type).ThenBy(g => g.Key.Account)
+            .Select(g => (g.Key.Account ?? $"{g.Key.Type} {g.Key.AccountId}", g.Select(x => x.MemId).Distinct().Count(),
+                g.Sum(x => x.Line.PrincipalArrear), g.Sum(x => x.Line.PrincipalCurrent),
+                g.Sum(x => x.Line.InterestArrear + x.Line.InterestCurrent),
+                g.Sum(x => x.Line.PenalArrear + x.Line.PenalCurrent), g.Sum(x => x.Line.Total)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var user = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            institution = user.SocietyType.ToInstitutionType();
+            stopDate = user.CurrentDate.Date;
+            if (institution == InstitutionType.ECS)
+            {
+                history = await Http.GetFromJsonAsync<List<EcsDemandMasterVM>>("api/ecsdemand/ReportHistory") ?? new();
+                demandId = history.FirstOrDefault()?.DemandId ?? 0;
+                if (demandId != 0) stopDate = history[0].DueDate;
+                await LoadReportAsync();
+            }
+        }
+        catch (Exception ex) { error = $"Could not load demand reports: {ex.Message}"; }
+        finally { ready = true; }
+    }
+
+    private async Task LoadReportAsync()
+    {
+        loading = true;
+        error = null;
+        try
+        {
+            if (reportId == 27)
+            {
+                stopList = await Http.GetFromJsonAsync<EcsStopDemandListVM>($"api/ecsdemand/StopList?dueDate={stopDate:yyyy-MM-dd}");
+            }
+            else if (demandId != 0)
+            {
+                summary = await Http.GetFromJsonAsync<EcsDemandSummaryVM>($"api/ecsdemand/Lines/{demandId}");
+                selectedOffices = summary?.Offices.Select(x => x.OfficeId).ToHashSet() ?? new();
+                officeSearch = "";
+            }
+        }
+        catch (Exception ex) { error = $"Could not load the report: {ex.Message}"; }
+        finally { loading = false; }
+    }
+
+    private void ToggleOffice(decimal id, bool selected)
+    {
+        if (selected) selectedOffices.Add(id); else selectedOffices.Remove(id);
+    }
+
+    private void SelectAllOffices()
+    {
+        if (summary == null) return;
+        selectedOffices = summary.Offices.Select(o => o.OfficeId).ToHashSet();
+    }
+
+    private void ClearAllOffices() => selectedOffices.Clear();
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("print");
+    private static string Money(double value) => value.ToString("N2");
+    private static string VerticalMoney(double value) => value.ToString("0.##");
+    private static double MemberAmount(EcsDemandMemberVM member, string column) => member.Lines.Sum(line => VerticalAmount(line, column));
+    private static double VerticalAmount(EcsDemandLineVM line, string column) => column switch
+    {
+        "interest" when line.Type == "L" => line.InterestArrear + line.InterestCurrent + line.PenalArrear + line.PenalCurrent,
+        "principal" when line.Type == "L" => line.PrincipalArrear + line.PrincipalCurrent,
+        "deposit" when line.Type == "D" => line.Total,
+        "dueTo" when line.Type == "S" => line.Total,
+        "rd" when line.Type == "R" => line.Total,
+        "sc" when line.Type is "A" or "C" => line.Total,
+        _ => 0
+    };
+    private static double TypeTotal(EcsDemandMemberVM member, string type) => member.Lines.Where(x => x.Type == type).Sum(x => x.Total);
+}

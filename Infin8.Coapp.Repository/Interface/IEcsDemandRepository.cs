@@ -26,6 +26,8 @@ namespace Infin8.Coapp.Repository
         Task<List<Mem_Demand_Master>> GetLiveMastersAsync(string brCode, int take);
         Task<Mem_Demand_Master?> GetMasterForUpdateAsync(decimal demandId, string brCode);
         Task<List<Mem_Demand>> GetLinesAsync(decimal demandId, string brCode, bool forUpdate);
+        Task<List<EcsDemandMemberRow>> GetReportMembersAsync(IEnumerable<decimal> memberIds, string brCode);
+        Task<List<EcsDemandLoanReportRow>> GetReportLoanDetailsAsync(IEnumerable<decimal> loanIds, string brCode);
         Task<List<Mem_Demand_Status>> GetStatusRowsForUpdateAsync(decimal demandId, string brCode);
         Task<List<EcsDemandTotalRow>> GetTotalsAsync(IEnumerable<decimal> demandIds, string brCode);
         Task<Dictionary<string, string>> GetAccountLabelsAsync(IEnumerable<Mem_Demand> lines, string brCode);
@@ -72,11 +74,19 @@ namespace Infin8.Coapp.Repository
         public decimal MemId { get; set; }
         public string? MemberNo { get; set; }
         public string? MemberName { get; set; }
+        public string? PerNo { get; set; }
         public decimal OfficeId { get; set; }
         public int MemberStatus { get; set; }
         public double BasicPay { get; set; }
         public bool IsExpired { get; set; }
         public DateTime? ExpiredDate { get; set; }
+    }
+
+    public class EcsDemandLoanReportRow
+    {
+        public decimal LoanId { get; set; }
+        public double Roi { get; set; }
+        public string? SchemeName { get; set; }
     }
 
     public class EcsExpiredLoanRow

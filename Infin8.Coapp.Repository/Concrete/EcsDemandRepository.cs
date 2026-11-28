@@ -30,6 +30,7 @@ namespace Infin8.Coapp.Repository
                               MemId = m.mem_id,
                               MemberNo = m.memberno,
                               MemberName = m.membername,
+                              PerNo = m.perno,
                               OfficeId = m.office_id,
                               MemberStatus = m.memberstatus,
                               BasicPay = m.basicpay,
@@ -276,6 +277,36 @@ namespace Infin8.Coapp.Repository
                     orderby d.Mem_Id, d.Demand_Type, d.Id
                     select d;
             return forUpdate ? await q.ToListAsync() : await q.AsNoTracking().ToListAsync();
+        }
+
+        public async Task<List<EcsDemandMemberRow>> GetReportMembersAsync(IEnumerable<decimal> memberIds, string brCode)
+        {
+            var ids = memberIds.Distinct().ToList();
+            return await (from m in CSISContext.mem_master
+                          where ids.Contains(m.mem_id) && m.brcode == brCode
+                          select new EcsDemandMemberRow
+                          {
+                              MemId = m.mem_id,
+                              MemberNo = m.memberno,
+                              MemberName = m.membername,
+                              PerNo = m.perno,
+                              OfficeId = m.office_id,
+                              MemberStatus = m.memberstatus
+                          }).AsNoTracking().ToListAsync();
+        }
+
+        public async Task<List<EcsDemandLoanReportRow>> GetReportLoanDetailsAsync(IEnumerable<decimal> loanIds, string brCode)
+        {
+            var ids = loanIds.Distinct().ToList();
+            return await (from l in CSISContext.Loan_Master
+                          join s in CSISContext.Loan_Schemes on l.Scheme_Id equals s.Scheme_Id
+                          where ids.Contains(l.Loan_Id) && l.BrCode == brCode && s.BrCode == brCode
+                          select new EcsDemandLoanReportRow
+                          {
+                              LoanId = l.Loan_Id,
+                              Roi = l.Roi,
+                              SchemeName = s.Scheme_Name
+                          }).AsNoTracking().ToListAsync();
         }
 
         public async Task<List<Mem_Demand_Status>> GetStatusRowsForUpdateAsync(decimal demandId, string brCode)

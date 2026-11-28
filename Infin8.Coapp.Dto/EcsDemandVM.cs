@@ -53,6 +53,7 @@ namespace Infin8.Coapp.Dto
     /// <summary>A calculated demand — a preview or a saved one — summarised for the page.</summary>
     public class EcsDemandSummaryVM
     {
+        public string? SocietyName { get; set; }
         public decimal DemandId { get; set; }
         public DateTime DueDate { get; set; }
         public DateTime CalculationDate { get; set; }
@@ -106,6 +107,7 @@ namespace Infin8.Coapp.Dto
         public decimal MemId { get; set; }
         public string? MemberNo { get; set; }
         public string? MemberName { get; set; }
+        public string? PerNo { get; set; }
         public decimal OfficeId { get; set; }
         public string? OfficeName { get; set; }
         public bool Stopped { get; set; }
@@ -118,6 +120,7 @@ namespace Infin8.Coapp.Dto
         public string Type { get; set; } = "";
         public decimal AccountId { get; set; }
         public string? Account { get; set; }
+        public string? LedgerName { get; set; }
         public double PrincipalArrear { get; set; }
         public double PrincipalCurrent { get; set; }
         public double InterestArrear { get; set; }
@@ -126,6 +129,8 @@ namespace Infin8.Coapp.Dto
         public double PenalCurrent { get; set; }
         public double Total { get; set; }
         public double LoanOutstanding { get; set; }
+        public double LoanRoi { get; set; }
+        public double PrincipalOverdue { get; set; }
     }
 
     // ECS Stop Demand — members excluded from one due date's demand (mem_demand_stop).

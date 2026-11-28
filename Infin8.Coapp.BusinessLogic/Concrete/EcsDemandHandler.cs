@@ -26,6 +26,14 @@ namespace Infin8.Coapp.BusinessLogic
         // State / preview
         // =====================================================================
 
+        public async Task<List<EcsDemandMasterVM>> GetReportHistoryAsync(EcsUserContextVM ctx)
+        {
+            var masters = (await _unitOfWork.EcsDemand.GetLiveMastersAsync(ctx.BrCode, 1000))
+                .Where(m => m.Yr_Id == ctx.YrId).ToList();
+            var totals = await _unitOfWork.EcsDemand.GetTotalsAsync(masters.Select(m => m.Demand_Id), ctx.BrCode);
+            return masters.Select(m => ToMasterVM(m, totals)).ToList();
+        }
+
         public async Task<EcsDemandStateVM> GetStateAsync(EcsUserContextVM ctx)
         {
             var state = new EcsDemandStateVM { BusinessDay = ctx.CurrentDate.Date };
@@ -84,11 +92,28 @@ namespace Infin8.Coapp.BusinessLogic
             var master = (await _unitOfWork.EcsDemand.GetLiveMastersAsync(brCode, 1000)).FirstOrDefault(m => m.Demand_Id == demandId);
             if (master == null) return null;
             var lines = await _unitOfWork.EcsDemand.GetLinesAsync(demandId, brCode, forUpdate: false);
-            var members = (await _unitOfWork.EcsDemand.GetMembersAsync(brCode)).ToDictionary(m => m.MemId);
+            var members = (await _unitOfWork.EcsDemand.GetReportMembersAsync(lines.Select(l => l.Mem_Id), brCode)).ToDictionary(m => m.MemId);
             var labels = withMembers ? await _unitOfWork.EcsDemand.GetAccountLabelsAsync(lines, brCode) : new();
 
             var officeNames = await _unitOfWork.EcsRecovery.GetOfficeNamesAsync(brCode);
             var summary = Summarise(lines, members, labels, officeNames, withMembers);
+            if (withMembers)
+            {
+                var details = await _unitOfWork.EcsDemand.GetReportLoanDetailsAsync(
+                    lines.Where(l => l.Demand_Type == "L").Select(l => l.Loan_Id), brCode);
+                var loanDetails = details.ToDictionary(l => l.LoanId);
+                var rates = details.ToDictionary(l => l.LoanId, l => l.Roi);
+                var effectiveRates = await _unitOfWork.EcsDemand.GetRoiRowsAsync(
+                    rates.Keys, brCode, master.DemandDate ?? DateTime.MaxValue);
+                foreach (var group in effectiveRates.GroupBy(r => r.Loan_Id))
+                    rates[group.Key] = group.OrderBy(r => r.Roi_Wef).Last().Roi;
+                foreach (var member in summary.Members)
+                    foreach (var line in member.Lines.Where(l => l.Type == "L"))
+                    {
+                        if (rates.TryGetValue(line.AccountId, out var roi)) line.LoanRoi = roi;
+                        if (loanDetails.TryGetValue(line.AccountId, out var detail)) line.LedgerName = detail.SchemeName;
+                    }
+            }
             summary.DemandId = demandId;
             summary.DueDate = master.DemandDate?.Date ?? DateTime.MinValue;
             summary.CalculationDate = master.DemandCalculationDate?.Date ?? DateTime.MinValue;
@@ -973,6 +998,7 @@ namespace Infin8.Coapp.BusinessLogic
         {
             var vm = new EcsDemandLineVM { Type = l.Demand_Type ?? "", AccountId = AccountId(l), Total = l.Total_Demand };
             vm.Account = labels.TryGetValue($"{vm.Type}:{vm.AccountId}", out var lbl) ? lbl : null;
+            vm.LedgerName = vm.Account;
             switch (l.Demand_Type)
             {
                 case "L":
@@ -980,6 +1006,7 @@ namespace Infin8.Coapp.BusinessLogic
                     vm.InterestArrear = l.Loan_Int_Arrear; vm.InterestCurrent = l.Loan_Int_Current;
                     vm.PenalArrear = l.Loan_PI_Arrear; vm.PenalCurrent = l.Loan_PI_Current;
                     vm.LoanOutstanding = l.Loan_Oustanding;
+                    vm.PrincipalOverdue = l.Loan_Prl_Arrear;
                     break;
                 case "D":
                     vm.PrincipalArrear = l.Deposit_Arrear; vm.PrincipalCurrent = l.Deposit_Current;
@@ -1058,6 +1085,7 @@ namespace Infin8.Coapp.BusinessLogic
                         MemId = g.Key,
                         MemberNo = m?.MemberNo ?? g.Key.ToString(),
                         MemberName = m?.MemberName,
+                        PerNo = m?.PerNo,
                         OfficeId = m?.OfficeId ?? 0,
                         OfficeName = OfficeName(m?.OfficeId ?? 0),
                         Stopped = g.Any(x => x.Line.Stop_Demand),
