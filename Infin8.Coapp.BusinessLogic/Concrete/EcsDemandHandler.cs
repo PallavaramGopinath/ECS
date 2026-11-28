@@ -711,12 +711,14 @@ namespace Infin8.Coapp.BusinessLogic
             // ----- loans (§4.1, §4.2) -----
             var loans = await repo.GetOpenLoansAsync(brCode);
             var sums = (await repo.GetLoanSumsAsync(brCode, due)).ToDictionary(s => s.LoanId);
-            // A fully repaid loan can retain small uncollected interest or penal entries in the ledger.
-            // Do not carry those balances into a new demand, even if its closure flag was not set.
+            // An open loan can have unpaid booked interest or penal after its principal is repaid.
+            // Keep those ledger balances in demand until they are collected or the loan is closed.
             var candidates = loans.Where(l => build.Members.ContainsKey(l.MemId) && sums.TryGetValue(l.LoanId, out var s)
-                                              && s.Disb - s.PrlColl > Tolerance).ToList();
+                                              && (s.Disb - s.PrlColl > Tolerance || s.IntCalc - s.IntColl > Tolerance
+                                                  || s.PICalc - s.PIColl > Tolerance)).ToList();
             int orphanLoans = loans.Count(l => !build.Members.ContainsKey(l.MemId) && sums.TryGetValue(l.LoanId, out var s)
-                                               && s.Disb - s.PrlColl > Tolerance);
+                                               && (s.Disb - s.PrlColl > Tolerance || s.IntCalc - s.IntColl > Tolerance
+                                                   || s.PICalc - s.PIColl > Tolerance));
             if (orphanLoans > 0)
                 build.Warnings.Add($"{orphanLoans} open loan(s) with a balance belong to closed or deleted members and are not demanded.");
 
