@@ -51,6 +51,10 @@ namespace Infin8.Coapp.Repository
                     allowedRoles.UnionWith(inheritedRoles);
                 else if (userRole == "PlatformOnboarding")
                     allowedRoles.UnionWith(new[] { "PlatformOnboarding", "All" });
+                else if (userRole is "SupportAgent" or "SupportLead")
+                    allowedRoles.UnionWith(userRole == "SupportLead"
+                        ? new[] { "SupportLead", "SupportAgent", "All" }
+                        : new[] { "SupportAgent", "All" });
             }
             var menuStructure = new List<MenuMain>();
             try

@@ -187,7 +187,7 @@ public sealed class UserManagementController(CSISContext context, IUserHandler u
     private string? Validate(ManagedUserRequest request, bool creating)
     {
         var allowed = User.IsInRole("PlatformOnboarding")
-            ? new[] { "PlatformOnboarding", "Admin", "Maker", "Checker" }
+            ? new[] { "PlatformOnboarding", "Admin", "Maker", "Checker", "SupportAgent", "SupportLead" }
             : new[] { "Admin", "Maker", "Checker" };
         if (request is null || !allowed.Contains(request.Role)) return "Select an allowed role.";
         if (string.IsNullOrWhiteSpace(request.Username) || !Utilities.IsValidUsername(request.Username.Trim()))

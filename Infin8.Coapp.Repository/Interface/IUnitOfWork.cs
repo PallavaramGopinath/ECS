@@ -176,6 +176,7 @@ namespace Infin8.Coapp.Repository
         #endregion 
 
         ITransactionsRepository TransactionsRepository { get; }
+        ISupportTicketRepository SupportTickets { get; }
         IMaxId MaxId { get; }
         int Complete();
         Task<int> CompleteAsync();

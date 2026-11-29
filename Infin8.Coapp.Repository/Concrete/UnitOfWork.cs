@@ -13,6 +13,8 @@ namespace Infin8.Coapp.Repository
         private bool _disposed;
 
         private readonly CSISContext _context = context;
+        private SupportTicketRepository? _supportTicketRepository;
+        public ISupportTicketRepository SupportTickets => _supportTicketRepository ??= new SupportTicketRepository(_context);
 
         
 
@@ -403,6 +405,14 @@ namespace Infin8.Coapp.Repository
             try
             {
                 return  await _context.SaveChangesAsync();
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+            {
+                throw;
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException)
+            {
+                throw;
             }
             catch (Exception dbEx)
             {

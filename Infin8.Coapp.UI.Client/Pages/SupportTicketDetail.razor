@@ -1,0 +1,161 @@
+@page "/support-tickets/{Id:decimal}"
+@page "/support/tickets/{Id:decimal}"
+@using System.Net.Http.Json
+@using Infin8.Coapp.Dto
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@rendermode InteractiveWebAssembly
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>Support ticket</PageTitle>
+<div class="container-fluid py-4">
+    <a href="@(supportView ? "/support/queue" : "/support-tickets")">← Back to tickets</a>
+    @if (error is not null) { <div class="alert alert-danger mt-3" role="alert">@error</div> }
+    @if (message is not null) { <div class="alert alert-success mt-3" role="status">@message</div> }
+    @if (detail is null) { <p class="mt-3">Loading ticket…</p> }
+    else
+    {
+        <div class="d-flex flex-wrap gap-2 align-items-center mt-3 mb-2">
+            <h1 class="h3 mb-0">@detail.Ticket.Reference — @detail.Ticket.Subject</h1>
+            <span class="badge bg-secondary">@detail.Ticket.Status</span><span class="badge bg-info text-dark">@detail.Ticket.Priority</span>
+        </div>
+        <p class="text-muted">@detail.Ticket.Module · @detail.Ticket.Category · @detail.Ticket.BrCode · reported by @detail.Ticket.Reporter · updated @Local(detail.Ticket.UpdatedAt) IST</p>
+        <section class="card mb-3"><div class="card-body">
+            <h2 class="h5">Problem</h2><p style="white-space: pre-wrap">@detail.Description</p>
+            @if (!string.IsNullOrWhiteSpace(detail.Steps)) { <h3 class="h6">Steps to reproduce</h3><p style="white-space: pre-wrap">@detail.Steps</p> }
+            @if (!string.IsNullOrWhiteSpace(detail.ExpectedResult)) { <h3 class="h6">Expected</h3><p>@detail.ExpectedResult</p> }
+            @if (!string.IsNullOrWhiteSpace(detail.ActualResult)) { <h3 class="h6">Actual</h3><p>@detail.ActualResult</p> }
+            @if (!string.IsNullOrWhiteSpace(detail.Impact)) { <h3 class="h6">Impact</h3><p>@detail.Impact</p> }
+            @if (!string.IsNullOrWhiteSpace(detail.RecordReference)) { <p><strong>Screen/reference:</strong> @detail.RecordReference</p> }
+        </div></section>
+        @if (detail.ResolutionSummary is not null)
+        {
+            <section class="alert alert-success"><h2 class="h5">Resolution</h2><p style="white-space: pre-wrap">@detail.ResolutionSummary</p><small>@(detail.ResolutionAt is null ? "" : Local(detail.ResolutionAt.Value) + " IST")</small></section>
+        }
+        @if (detail.DuplicateOfTicketId is not null) { <p>Linked to primary ticket TKT-@detail.DuplicateOfTicketId.Value.ToString("00000000"). @if (detail.CanSupport) { <a href="@($"/support/tickets/{detail.DuplicateOfTicketId}")">Open primary ticket</a> }</p> }
+        @if (detail.Notifications.Count > 0)
+        {
+            <section class="card mb-3"><div class="card-body"><h2 class="h5">Notifications</h2>
+                @foreach (var notice in detail.Notifications.Take(10))
+                { <div class="border-top py-1">@notice.Kind · @Local(notice.CreatedAt) IST · @(notice.IsRead ? "Read in-app" : "Available in-app") @if (detail.CanSupport) { <span>· recipient @notice.RecipientUserId · email @notice.EmailStatus</span> }</div> }
+            </div></section>
+        }
+        <section class="card mb-3"><div class="card-body">
+            <h2 class="h5">Conversation</h2>
+            @foreach (var item in detail.Messages.Where(x => x.Visibility == "Public"))
+            {
+                <article class="border-top py-2"><strong>@item.Author</strong> <small class="text-muted">@Local(item.CreatedAt) IST</small><p class="mb-0" style="white-space: pre-wrap">@item.Body</p></article>
+            }
+            @if (!detail.Messages.Any(x => x.Visibility == "Public")) { <p class="text-muted">No replies yet.</p> }
+        </div></section>
+        @if (detail.CanSupport)
+        {
+            <section class="card border-warning mb-3"><div class="card-body">
+                <h2 class="h5">Private support notes</h2><p class="small text-muted">Only support users with this branch grant can see these notes.</p>
+                @foreach (var item in detail.Messages.Where(x => x.Visibility == "Internal"))
+                { <article class="border-top py-2"><strong>@item.Author</strong> <small>@Local(item.CreatedAt) IST</small><p class="mb-0" style="white-space: pre-wrap">@item.Body</p></article> }
+            </div></section>
+            <section class="card mb-3"><div class="card-body">
+                <h2 class="h5">History</h2>
+                @foreach (var item in detail.Events)
+                { <div class="border-top py-1"><strong>@item.Type</strong> · @item.Actor · @Local(item.OccurredAt) IST @if (item.OldValue != item.NewValue) { <span>(@item.OldValue → @item.NewValue)</span> }</div> }
+            </div></section>
+        }
+        @if (detail.Ticket.Status != "Closed" && (!detail.CanSupport || detail.CanWork))
+        {
+            <section class="card mb-3"><div class="card-body">
+                <h2 class="h5">Add a public reply</h2><textarea class="form-control mb-2" rows="4" maxlength="5000" @bind="body"></textarea>
+                <button class="btn btn-primary" disabled="@busy" @onclick='() => ActAsync("reply")'>Send reply</button>
+            </div></section>
+        }
+        @if (detail.CanAcknowledge || detail.CanReopen || detail.CanWithdraw)
+        {
+            <section class="card mb-3"><div class="card-body">
+                <h2 class="h5">Your response</h2>
+                @if (detail.CanAcknowledge) { <button class="btn btn-success me-2" disabled="@busy" @onclick='() => ActAsync("acknowledge")'>Issue fixed — close</button> }
+                @if (detail.CanReopen) { <button class="btn btn-outline-warning me-2" disabled="@busy" @onclick='() => ActAsync("reopen")'>Still having trouble — use reply text above as reason</button> }
+                @if (detail.CanWithdraw) { <button class="btn btn-outline-danger" disabled="@busy" @onclick='() => ActAsync("withdraw")'>Withdraw — use reply text above as reason</button> }
+            </div></section>
+        }
+        @if (detail.CanSupport)
+        {
+            <section class="card mb-3"><div class="card-body">
+                <h2 class="h5">Support actions</h2>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    @if (detail.CanClaim) { <button class="btn btn-outline-primary" disabled="@busy" @onclick='() => ActAsync("claim")'>Claim ticket</button> }
+                    @if (detail.CanWork)
+                    {
+                        <button class="btn btn-outline-primary" disabled="@busy" @onclick='() => ActAsync("progress")'>In progress</button>
+                        <button class="btn btn-outline-secondary" disabled="@busy" @onclick='() => ActAsync("waiting-employee")'>Ask employee — send reply text</button>
+                        <button class="btn btn-outline-secondary" disabled="@busy" @onclick='() => ActAsync("waiting-vendor")'>Waiting for vendor — send reason</button>
+                    }
+                </div>
+                @if (detail.CanLead)
+                {
+                    <h3 class="h6">Assign to support user</h3>
+                    <div class="d-flex gap-2 mb-3"><select class="form-select w-auto" aria-label="Support assignee" @bind="assigneeUserId"><option value="">Select assignee</option>@foreach (var person in assignees) { <option value="@person.Id">@person.Name (@person.Id)</option> }</select><button class="btn btn-outline-primary" disabled="@(busy || assigneeUserId is null)" @onclick='() => ActAsync("assign")'>Assign</button></div>
+                    @if (detail.Ticket.Status is "Resolved" or "Closed") { <button class="btn btn-outline-warning mb-3" disabled="@busy" @onclick='() => ActAsync("reopen")'>Lead reopen — use reply text as reason</button> }
+                }
+                @if (detail.CanWork)
+                {
+                <h3 class="h6">Triage</h3>
+                <div class="d-flex flex-wrap gap-2 mb-3"><select class="form-select w-auto" @bind="priority">@foreach (var item in Priorities) { <option value="@item">@item</option> }</select><select class="form-select w-auto" @bind="category">@foreach (var item in Categories) { <option value="@item">@item</option> }</select><button class="btn btn-outline-primary" disabled="@busy" @onclick='() => ActAsync("triage")'>Save triage</button></div>
+                <h3 class="h6">Private note</h3><textarea class="form-control mb-2" rows="3" maxlength="5000" @bind="note"></textarea><button class="btn btn-outline-warning mb-3" disabled="@busy" @onclick='() => ActAsync("note")'>Save private note</button>
+                <h3 class="h6">Resolve</h3><p class="small text-muted">Explain what was wrong, what changed or was advised, any action needed, and how you checked it. This exact text is shown to the employee.</p><textarea class="form-control mb-2" rows="5" maxlength="5000" @bind="resolution"></textarea>
+                @if (!string.IsNullOrWhiteSpace(resolution)) { <div class="alert alert-info"><strong>Employee preview</strong><p class="mb-0" style="white-space: pre-wrap">@resolution</p></div> }
+                <button class="btn btn-success" disabled="@busy" @onclick='() => ActAsync("resolve")'>Publish resolution</button>
+                <hr /><h3 class="h6">Close with explanation</h3><div class="d-flex gap-2"><select class="form-select w-auto" @bind="closeReason"><option>Duplicate</option><option>Not reproducible</option><option>Withdrawn</option></select><input type="number" class="form-control w-auto" placeholder="Primary ticket ID" @bind="primaryTicketId" /><button class="btn btn-outline-danger" disabled="@busy" @onclick='() => ActAsync("close")'>Close — use reply text</button></div>
+                }
+            </div></section>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public decimal Id { get; set; }
+    private SupportTicketDetailDto? detail;
+    private bool supportView, busy;
+    private string? error, message;
+    private string body = "", note = "", resolution = "", priority = "P3", category = "General/how-to", closeReason = "Duplicate";
+    private decimal? primaryTicketId, assigneeUserId;
+    private List<SupportAssigneeDto> assignees = [];
+    private static readonly string[] Priorities = ["P1", "P2", "P3", "P4"];
+    private static readonly string[] Categories = ["Login/access", "Member/account", "Loan/deposit", "Transaction/day process", "Reports", "Payroll/PF", "General/how-to"];
+    private static string Local(DateTime value) => value.AddHours(5.5).ToString("dd MMM yyyy, HH:mm");
+    protected override async Task OnParametersSetAsync()
+    {
+        supportView = new Uri(Navigation.Uri).AbsolutePath.StartsWith("/support/tickets/", StringComparison.OrdinalIgnoreCase);
+        await LoadAsync();
+    }
+    private async Task LoadAsync()
+    {
+        try
+        {
+            detail = await Http.GetFromJsonAsync<SupportTicketDetailDto>($"api/support/tickets/{Id}?supportView={supportView.ToString().ToLowerInvariant()}");
+            if (detail is not null) { priority = detail.Ticket.Priority; category = detail.Ticket.Category; }
+            if (detail?.CanLead == true)
+                assignees = await Http.GetFromJsonAsync<List<SupportAssigneeDto>>($"api/support/assignees?branch={Uri.EscapeDataString(detail.Ticket.BrCode)}") ?? [];
+        }
+        catch { error = "Unable to load this ticket or access is denied."; }
+    }
+    private async Task ActAsync(string action)
+    {
+        if (detail is null) return;
+        busy = true; error = null; message = null;
+        try
+        {
+            var request = new SupportTicketAction { Version = detail.Ticket.Version,
+                Body = action == "note" ? note : action == "resolve" ? resolution : body,
+                Priority = priority, Category = category, Status = closeReason,
+                DuplicateOfTicketId = primaryTicketId, AssigneeUserId = assigneeUserId };
+            var response = await Http.PostAsJsonAsync($"api/support/tickets/{Id}/{action}", request);
+            if (!response.IsSuccessStatusCode) { error = await response.Content.ReadAsStringAsync(); await LoadAsync(); return; }
+            detail = await response.Content.ReadFromJsonAsync<SupportTicketDetailDto>();
+            body = note = resolution = "";
+            message = "Ticket updated.";
+        }
+        catch { error = "Unable to update ticket."; }
+        finally { busy = false; }
+    }
+}

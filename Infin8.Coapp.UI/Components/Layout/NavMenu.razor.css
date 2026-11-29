@@ -78,7 +78,15 @@
     padding-top: 0.5rem;
     width: 100%;
     display: flex;
-    justify-content: center;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.rail-help-mark {
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1;
 }
 
 .rail ::deep .rail-item {

@@ -120,6 +120,10 @@
     color: var(--fg-brand);
 }
 
+.ts-report-issue {
+    color: var(--fg-brand);
+}
+
 .content {
     flex: 1;
     min-width: 0;
@@ -155,6 +159,7 @@
     .ts-user .ts-value { max-width: 9rem; }
     .ts-role .ts-value { max-width: 7rem; }
     .ts-link-text { display: none; }
+    .ts-report-issue .ts-link-text { display: inline; }
 }
 
 /* Phone: the burger takes the left corner; keep date and branch only. */
@@ -164,6 +169,7 @@
     .topbar-brand { display: none; }
     .ts-user, .ts-role, .ts-sep { display: none; }
     .ts-value { font-size: 0.75rem; }
+    .ts-report-issue .ts-link-text { display: none; }
     .content { padding: 1rem; }
 }
 

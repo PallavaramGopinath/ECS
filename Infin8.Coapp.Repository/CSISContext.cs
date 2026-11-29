@@ -18,6 +18,13 @@ namespace Infin8.Coapp.Repository
         {
             base.OnModelCreating(builder);
 
+            builder.Entity<Support_Ticket>().Property(x => x.Id).HasDefaultValueSql("nextval('support_ticket_id_seq')").ValueGeneratedOnAdd();
+            builder.Entity<Support_Ticket>().Property(x => x.Version).IsConcurrencyToken();
+            builder.Entity<Support_Message>().Property(x => x.Id).HasDefaultValueSql("nextval('support_message_id_seq')").ValueGeneratedOnAdd();
+            builder.Entity<Support_Event>().Property(x => x.Id).HasDefaultValueSql("nextval('support_event_id_seq')").ValueGeneratedOnAdd();
+            builder.Entity<Support_Notification>().Property(x => x.Id).HasDefaultValueSql("nextval('support_notification_id_seq')").ValueGeneratedOnAdd();
+            builder.Entity<Support_Agent_Scope>().HasKey(x => new { x.User_Id, x.BrCode, x.Granted_At });
+
             if (Database.IsNpgsql()) // Check if the database is PostgreSQL
             {
                 builder.UseLowerCaseTableAndColumnNames();
@@ -70,6 +77,11 @@ namespace Infin8.Coapp.Repository
         public virtual DbSet<Refer_District> Refer_District { get; set; }
         public virtual DbSet<Bank_Master> Bank_Master { get; set; }
         public virtual DbSet<Users> Users { get; set; }
+        public virtual DbSet<Support_Ticket> Support_Ticket { get; set; }
+        public virtual DbSet<Support_Message> Support_Message { get; set; }
+        public virtual DbSet<Support_Event> Support_Event { get; set; }
+        public virtual DbSet<Support_Notification> Support_Notification { get; set; }
+        public virtual DbSet<Support_Agent_Scope> Support_Agent_Scope { get; set; }
         public virtual DbSet<Society_Admin_Onboarding> Society_Admin_Onboarding { get; set; }
         public virtual DbSet<Society_Admin_Invitation_Audit> Society_Admin_Invitation_Audit { get; set; }
         public virtual DbSet<Refer_Constituency> Refer_Constituency { get; set; }

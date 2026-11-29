@@ -109,7 +109,7 @@
     {
         var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
         ownBranch = state.User.FindFirst("BrCode")?.Value ?? "";
-        roles = state.User.IsInRole("PlatformOnboarding") ? ["Maker", "Checker", "Admin", "PlatformOnboarding"] : ["Maker", "Checker", "Admin"];
+        roles = state.User.IsInRole("PlatformOnboarding") ? ["Maker", "Checker", "Admin", "PlatformOnboarding", "SupportAgent", "SupportLead"] : ["Maker", "Checker", "Admin"];
         try
         {
             branches = await Http.GetFromJsonAsync<List<ManagedBranchDto>>("api/user-management/branches") ?? new();

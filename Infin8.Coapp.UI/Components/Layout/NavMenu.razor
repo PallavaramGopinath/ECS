@@ -46,6 +46,12 @@
         </div>
 
         <div class="rail-footer">
+            @if (!string.IsNullOrWhiteSpace(Role))
+            {
+                <NavLink class="rail-item rail-help" href="/support-tickets" title="Help &amp; Support" aria-label="Help and Support">
+                    <span class="rail-help-mark" aria-hidden="true">?</span>
+                </NavLink>
+            }
             <a href="logout" class="rail-item" title="Logout" aria-label="Logout">
                 <span class="bi bi-box-arrow-right" aria-hidden="true"></span>
             </a>

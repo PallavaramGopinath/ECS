@@ -118,6 +118,8 @@ builder.Services.AddSingleton<AppState>();
 #endregion 
 
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+builder.Services.AddScoped<ISupportTicketHandler, SupportTicketHandler>();
+builder.Services.AddHostedService<Infin8.Coapp.UI.Services.SupportTicketAutoCloseService>();
 builder.Services.AddScoped<IDashboardMemberHandler, DashboardMemberHandler>();
 builder.Services.AddScoped<IGeneralHandler, GeneralHandler>();
 builder.Services.AddScoped<IAuthenticationHandler, JwtAuthenticationHandler>();
