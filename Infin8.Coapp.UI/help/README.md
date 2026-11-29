@@ -16,3 +16,9 @@ The generator expects eleven numbered `##` chapters. It builds the chapter pages
 home page, and local search index. Commit the generated files with source changes.
 The host serves `/help/index.html` as a static page; the application top bar opens
 it in a separate tab. No customer or branch records are used in the guide or index.
+
+Before treating the draft as final for a society, review role wording and account
+names with operators, walk through the procedures in a development database,
+verify menu rows and reports, and mark unavailable report choices. Redact any
+screenshots added later. The text is based on `CLAUDE.md`, the routed UI pages,
+and the later ECS decisions and departures in `specs/ecs-extension/`.

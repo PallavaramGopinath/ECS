@@ -1,18 +1,11 @@
 # PCARDB / ECS — Help & User Guide for Society Operators
 
-**Review draft · 29 November 2026**  
-**Audience:** Society Maker, Checker and Admin  
-**Purpose:** Proposed content for a help site that opens in a separate browser window from the banking application. This file is for content review only; it does not create HTML pages or change the application.
+**Operator guide draft · 29 November 2026**
+**Audience:** Society Maker, Checker and Admin
 
-> **Review note:** This guide describes the screens and workflows found in the current repository. Menu visibility depends on the society, role, branch data and installed database menu rows. Some reports and older screens need a live pilot before their instructions can be treated as final. The screenshot supplied with the request is a layout reference from another application; its product name and features are not part of this system.
-
-## Proposed help-site layout
-
-- Open **Help & User Guide** in a new browser window or tab, keeping the active banking screen available.
-- Top navigation: **Home · Getting started · Your role · Members · Loans · Deposits · Transactions · Demand & recovery · Accounts · Payroll · Reports · Administration · Support · Reference**.
-- Left navigation: module pages and tasks. Main content: short, numbered procedures. Right side: a table of contents. Provide search, a visible page title, a last-reviewed date and a link back to the application.
-- Give each procedure a **Before you start**, **Steps**, **What to check**, and **If it is refused** section. Put the relevant role and screen name at the top. Use screen labels as shown in the app.
-- Do not put customer records, real account numbers, passwords, or financial data in screenshots or search indexes.
+The guide describes workflows found in the current repository. Available screens
+depend on society type, role, branch setup and installed menu rows. Some reports and
+older screens still need verification in a pilot database.
 
 ## 1. Getting started
 
@@ -183,12 +176,3 @@ Do not include passwords, full account numbers, Aadhaar numbers, member balances
 | **Penal** | Additional amount calculated under the relevant product's rules. |
 | **Lien** | Restriction on a deposit used as loan security. |
 | **Excess recovery** | Amount held in the excess ledger pending its separate disposition. |
-
-### Before publishing the HTML guide
-
-1. Review role wording, local approval policy and society-specific account names with a Maker, Checker and Admin.
-2. Walk through each procedure in a suitable development database, including a rejected/stale case. Capture redacted screenshots only after the wording matches the live labels.
-3. Verify database menu rows and report availability for each society type. Mark unavailable features clearly.
-4. Decide the help window's title, language needs (English/Tamil), search terms and support link. Then split this approved Markdown into module HTML pages and connect the application's Help & User Guide entry.
-
-**Source basis for this draft:** `CLAUDE.md`, routed pages under `Infin8.Coapp.UI.Client/Pages`, and the later decisions/departures in `specs/ecs-extension/` (especially specifications 11–19 and 27–29). Where a section says “Review needed,” the repository does not provide enough evidence to promise an exact live procedure.

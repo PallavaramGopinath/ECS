@@ -4,7 +4,7 @@ Run from the repository root: python3 Infin8.Coapp.UI/help/build.py
 Requires the Python-Markdown package with the tables extension.
 """
 
-from html import escape
+from html import escape, unescape
 import json
 from pathlib import Path
 import re
@@ -95,8 +95,6 @@ def page(title, active, content, toc):
 
 search = []
 for (filename, short_title), section in zip(CHAPTERS, parts):
-    section = re.sub(r"\n### Before publishing the HTML guide[\s\S]*", "", section)
-    section = re.sub(r"\n\*\*Source basis for this draft:[\s\S]*", "", section)
     heading = re.search(r"^## \d+\. (.+)$", section, re.MULTILINE)
     title = heading.group(1)
     section = section.replace(heading.group(0), f"# {title}", 1)
@@ -110,7 +108,7 @@ for (filename, short_title), section in zip(CHAPTERS, parts):
         html,
     )
     (OUT / f"{filename}.html").write_text(page(title, filename, html, toc), encoding="utf-8")
-    plain = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+    plain = unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))).strip()
     search.append({"title": short_title, "url": f"{filename}.html", "text": plain})
     subsections = re.split(r"(?=^### )", section, flags=re.MULTILINE)[1:]
     for subsection in subsections:
