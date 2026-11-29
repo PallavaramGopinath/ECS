@@ -155,15 +155,14 @@ else
                             <i class="bi bi-save me-1"></i>Save calculation
                         </button>
                     </div>
-                    @if (state.Current is { IsPosted: false } savedCalculation)
-                    {
-                        <div class="col-auto">
-                            <button class="btn btn-outline-danger" disabled="@(busy || !state.IsOpenBusinessDay)"
-                                    @onclick="() => DeleteCalculationAsync(savedCalculation)">
-                                <i class="bi bi-trash me-1"></i>Delete calculation
+                    <div class="col-auto">
+                        <span title="@DeleteCalculationTitle">
+                            <button class="btn btn-outline-danger" disabled="@(busy || !CanDeleteCalculation)"
+                                    @onclick="DeleteCurrentCalculationAsync">
+                                <i class="bi bi-trash me-1"></i>Delete calculated demand
                             </button>
-                        </div>
-                    }
+                        </span>
+                    </div>
                 </div>
                 @if (!state.CanCalculate && !string.IsNullOrEmpty(state.CalculateBlockedReason))
                 {
@@ -420,6 +419,14 @@ else
     private EcsDemandSummaryVM? preview;
     private DateTime? previewDueDate;
     private bool HasSavedUnpostedDemand => state?.Current is { IsPosted: false };
+    private bool CanDeleteCalculation => state is { IsOpenBusinessDay: true, Current: { IsPosted: false } };
+    private string DeleteCalculationTitle => state?.Current switch
+    {
+        null => "No saved calculation to delete.",
+        { IsPosted: true } => "Delete the posted demand first. The calculation can then be deleted.",
+        _ when state?.IsOpenBusinessDay == true => "Delete the saved calculation so it can be calculated again.",
+        _ => "Available only on the open business day."
+    };
     private bool CanSave => preview is { CanSave: true } && state is { IsOpenBusinessDay: true }
                             && previewDueDate != null && previewDueDate == dueDate?.Date;
 
@@ -532,6 +539,12 @@ else
         var prompt = $"Post the demand for {m.DueDate:dd-MM-yyyy} to the loan, deposit and RD ledgers?\n\nTotal demand {F(m.Total)} on {m.Lines} lines.";
         if (!await JSRuntime.InvokeAsync<bool>("confirm", prompt)) return;
         await WriteAsync($"api/ecsdemand/Post/{m.DemandId}", null, clearPreview: false);
+    }
+
+    private async Task DeleteCurrentCalculationAsync()
+    {
+        if (!CanDeleteCalculation || busy || state?.Current is not { IsPosted: false } current) return;
+        await DeleteCalculationAsync(current);
     }
 
     private async Task DeleteCalculationAsync(EcsDemandMasterVM m)
