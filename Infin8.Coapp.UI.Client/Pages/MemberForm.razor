@@ -14,8 +14,32 @@
 
 
 <div class="container-fluid p-4">
-    <EditForm Model="@member" method="post" OnValidSubmit="@HandleValidSubmit" FormName="member-create">
+    <EditForm EditContext="@editContext" method="post" OnValidSubmit="@HandleValidSubmit" OnInvalidSubmit="@HandleInvalidSubmit" FormName="member-create">
         <DataAnnotationsValidator />
+
+        <div class="mb-4">
+            <h3>Member Admission</h3>
+            <p class="text-muted mb-3">Complete each tab before submitting the registration.</p>
+            <ul class="nav nav-tabs flex-nowrap overflow-auto" role="tablist" aria-label="Member registration sections">
+                @foreach (var tab in tabs)
+                {
+                    <li class="nav-item" role="presentation">
+                        <button type="button" class="nav-link text-nowrap @(activeTab == tab.Id ? "active" : "")"
+                                role="tab" aria-selected="@(activeTab == tab.Id)" aria-controls="@($"member-tab-{tab.Id}")"
+                                @onclick="() => SelectTab(tab.Id)">@tab.Label</button>
+                    </li>
+                }
+            </ul>
+        </div>
+
+        @if (lookupWarnings.Count > 0)
+        {
+            <div class="alert alert-warning" role="alert">
+                Some dropdown data could not be loaded: @string.Join(", ", lookupWarnings). Please contact an administrator if a required option is missing.
+            </div>
+        }
+
+        <div id="member-tab-basic" role="tabpanel" hidden="@(activeTab != "basic")">
 
         <!-- Basic Information -->
         <div class="card mb-4">
@@ -174,6 +198,8 @@
         </div>
 
         <!-- Contact Information -->
+        </div>
+        <div id="member-tab-address" role="tabpanel" hidden="@(activeTab != "address")">
         <div class="card mb-4">
             <div class="card-header bg-secondary text-white">
                 <h5 class="mb-0">Contact Information</h5>
@@ -290,6 +316,8 @@
         </div>
 
         <!-- Membership Details -->
+        </div>
+        <div id="member-tab-membership" role="tabpanel" hidden="@(activeTab != "membership")">
         <div class="card mb-4">
             <div class="card-header bg-secondary text-white">
                 <h5 class="mb-0">Membership Details</h5>
@@ -365,6 +393,8 @@
         </div>
 
         <!-- Bank and Identity Information -->
+        </div>
+        <div id="member-tab-documents" role="tabpanel" hidden="@(activeTab != "documents")">
         <div class="card mb-4">
             <div class="card-header bg-secondary text-white">
                 <h5 class="mb-0">Bank and Identity Information</h5>
@@ -451,9 +481,20 @@
             </div>
         </div>
 
-        <div class="d-flex justify-content-end gap-2">
+        </div>
+        <div class="d-flex justify-content-between gap-2">
+            <button type="button" class="btn btn-outline-secondary" disabled="@(activeTab == tabs[0].Id)" @onclick="PreviousTab">Previous</button>
+            <div class="d-flex gap-2">
             <button type="button" class="btn btn-secondary" @onclick="Reset">Reset</button>
-            <button type="submit" class="btn btn-primary">Submit</button>
+            @if (activeTab == tabs[^1].Id)
+            {
+                <button type="submit" class="btn btn-primary">Submit</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-primary" @onclick="NextTab">Next</button>
+            }
+            </div>
         </div>
     </EditForm>
 </div>
@@ -467,7 +508,17 @@
     // private string statusMessage = "Initial value";
     private string statusMessage = "";
 
-    private MemberRegistration member = new();
+    private MemberRegistration member = new() { isnewmember = true };
+    private EditContext editContext = default!;
+    private string activeTab = "basic";
+    private readonly (string Id, string Label)[] tabs =
+    [
+        ("basic", "Basic Information"),
+        ("address", "Contact & Address"),
+        ("membership", "Membership & Nominee"),
+        ("documents", "Bank & Documents")
+    ];
+    private readonly List<string> lookupWarnings = new();
 
     // private string message = "";
     private bool sameAsPresent = false;
@@ -490,7 +541,11 @@
         public int ErrorCode { get; set; }
     }
 
-    // protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
+    {
+        editContext = new EditContext(member);
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
@@ -512,21 +567,73 @@
         member.yr_id = userInfoDto.YrId;
         createdBy = userInfoDto!.UserId;
 
-        var religion = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Reference/6/{member.brcode}/false");
-        if (religion != null) religions = religion.ToList();
-        var community = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Reference/1/{member.brcode}/false");
-        if (community != null) communities = community.ToList();
-        var caste = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Reference/4/{member.brcode}/false");
-        if (caste != null) castes = caste.ToList();
-        var occupation = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Reference/5/{member.brcode}/false");
-        if (occupation != null) occupations = occupation.ToList();
-        var area = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Reference/Area/{member.brcode}");
-        if (area != null) areas = area.ToList();
-        var bank = await _httpClient.GetFromJsonAsync<List<DropdownItem>>("api/Reference/BankItems");
-        if (bank != null) banks = bank.ToList();
-        var constituency = await _httpClient.GetFromJsonAsync<List<DropdownItem>>("api/Reference/Constituencies");
-        if (constituency != null) constituencies = constituency.ToList();
+        religions = await GetLookupAsync($"api/Reference/6/{member.brcode}/false", "Religion");
+        communities = await GetLookupAsync($"api/Reference/1/{member.brcode}/false", "Community");
+        castes = await GetLookupAsync($"api/Reference/4/{member.brcode}/false", "Caste");
+        occupations = await GetLookupAsync($"api/Reference/5/{member.brcode}/false", "Occupation");
+        areas = await GetLookupAsync($"api/Reference/Area/{member.brcode}", "Area");
+        banks = await GetLookupAsync("api/Reference/BankItems", "Bank");
+        constituencies = await GetLookupAsync("api/Reference/Constituencies", "Constituency");
         StateHasChanged();
+    }
+
+    private async Task<List<DropdownItem>> GetLookupAsync(string url, string label)
+    {
+        try
+        {
+            using var response = await _httpClient.GetAsync(url);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                // ReferenceController returns 404 when this branch has no rows for a lookup.
+                lookupWarnings.Add(label);
+                return new();
+            }
+
+            response.EnsureSuccessStatusCode();
+            var items = await response.Content.ReadFromJsonAsync<List<DropdownItem>>() ?? new();
+            if (items.Count == 0) lookupWarnings.Add(label);
+            return items;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Could not load {label} lookup: {ex.Message}");
+            lookupWarnings.Add(label);
+            return new();
+        }
+    }
+
+    private void SelectTab(string tab) => activeTab = tab;
+
+    private void PreviousTab()
+    {
+        var index = Array.FindIndex(tabs, tab => tab.Id == activeTab);
+        if (index > 0) activeTab = tabs[index - 1].Id;
+    }
+
+    private void NextTab()
+    {
+        var index = Array.FindIndex(tabs, tab => tab.Id == activeTab);
+        if (index >= 0 && index < tabs.Length - 1) activeTab = tabs[index + 1].Id;
+    }
+
+    private void HandleInvalidSubmit(EditContext context)
+    {
+        var fieldsByTab = new (string Tab, string[] Fields)[]
+        {
+            ("basic", [nameof(member.membertype), nameof(member.admissiondate), nameof(member.salutation), nameof(member.membername), nameof(member.relation_type), nameof(member.fathername), nameof(member.gender), nameof(member.religion_id), nameof(member.comm_id), nameof(member.dob), nameof(member.age)]),
+            ("address", [nameof(member.mobileno), nameof(member.preadd1), nameof(member.prepin), nameof(member.peradd1), nameof(member.perpin)]),
+            ("membership", [nameof(member.nomineename), nameof(member.nomineeage), nameof(member.nomineerelationship)]),
+            ("documents", [nameof(member.panno), nameof(member.aadharno), nameof(member.smartcardno)])
+        };
+
+        foreach (var (tab, fields) in fieldsByTab)
+        {
+            if (fields.Any(field => context.GetValidationMessages(new FieldIdentifier(member, field)).Any()))
+            {
+                activeTab = tab;
+                break;
+            }
+        }
     }
 
     private async Task OnMemberTypeChanged()
@@ -631,10 +738,7 @@
                 await Print_MemberKYC(memId, 144, member.brcode!);
             }
             sameAsPresent = false;
-            member = new();
-
-            member.isnewmember = true;
-            member.isexistingmember = false;
+            Reset();
 
             StateHasChanged();
         }
@@ -652,8 +756,16 @@
 
     private void Reset()
     {
-        member = new();
+        member = new()
+        {
+            isnewmember = true,
+            brcode = member.brcode,
+            usr_id = member.usr_id,
+            yr_id = member.yr_id
+        };
+        editContext = new EditContext(member);
         sameAsPresent = false;
+        activeTab = "basic";
     }
 
     private async Task OnMemberPhotoSelected(InputFileChangeEventArgs e)

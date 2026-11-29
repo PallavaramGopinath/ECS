@@ -34,8 +34,7 @@ namespace API.Controllers
         {
             List<DropdownItem> items = new List<DropdownItem>();
             items = await _referenceHandler.GetReferenceItems(refType, brCode, factoryRec);
-            if (items.Count > 0) return  Ok( await Task.FromResult(items));
-            else return NotFound();
+            return Ok(items);
         }
 
         //[HttpGet]
