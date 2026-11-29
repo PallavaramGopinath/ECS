@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <NoDefaultLaunchSettingsFile>true</NoDefaultLaunchSettingsFile>
     <StaticWebAssetProjectMode>Default</StaticWebAssetProjectMode>
+    <!-- Keep the client and host on the same static-asset policy in Windows Debug. -->
+    <CompressionEnabled Condition="'$(OS)' == 'Windows_NT' and '$(Configuration)' == 'Debug'">false</CompressionEnabled>
   </PropertyGroup>
 
   <ItemGroup>

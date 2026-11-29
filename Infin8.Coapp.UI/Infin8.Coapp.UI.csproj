@@ -4,6 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Work around duplicate generated gzip assets in the Windows .NET 10 Debug build. -->
+    <CompressionEnabled Condition="'$(OS)' == 'Windows_NT' and '$(Configuration)' == 'Debug'">false</CompressionEnabled>
   </PropertyGroup>
 
   <ItemGroup>
