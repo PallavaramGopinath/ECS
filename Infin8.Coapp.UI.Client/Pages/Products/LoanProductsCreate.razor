@@ -6,7 +6,7 @@
 @inject IJSRuntime JSRuntime
 @inject HttpClient _httpClient
 
-@rendermode InteractiveWebAssembly
+@rendermode @(new Microsoft.AspNetCore.Components.Web.InteractiveWebAssemblyRenderMode(prerender: false))
 @using Infin8.Coapp.Utility
 @using Infin8.Coapp.Utility.Enums
 @using Microsoft.AspNetCore.Authorization
@@ -60,7 +60,7 @@
                     <div class="progress-steps">
                         <div class="row">
                             <div class="col-3">
-                                <div class="step-item @(currentStep >= 1 ? "active" : "") @(currentStep > 1 ? "completed" : "")">
+                                <div class="step-item @(currentStep > 1 ? "completed" : "active")">
                                     <div class="step-icon">
                                         <i class="bi @(currentStep > 1 ? "bi-check-lg" : "bi-info-circle")"></i>
                                     </div>
@@ -68,7 +68,7 @@
                                 </div>
                             </div>
                             <div class="col-3">
-                                <div class="step-item @(currentStep >= 2 ? "active" : "") @(currentStep > 2 ? "completed" : "")">
+                                <div class="step-item @(currentStep > 2 ? "completed" : currentStep == 2 ? "active" : "")">
                                     <div class="step-icon">
                                         <i class="bi @(currentStep > 2 ? "bi-check-lg" : "bi-sliders2")"></i>
                                     </div>
@@ -76,7 +76,7 @@
                                 </div>
                             </div>
                             <div class="col-3">
-                                <div class="step-item @(currentStep >= 3 ? "active" : "") @(currentStep > 3 ? "completed" : "")">
+                                <div class="step-item @(currentStep > 3 ? "completed" : currentStep == 3 ? "active" : "")">
                                     <div class="step-icon">
                                         <i class="bi @(currentStep > 3 ? "bi-check-lg" : "bi-percent")"></i>
                                     </div>
@@ -84,7 +84,7 @@
                                 </div>
                             </div>
                             <div class="col-3">
-                                <div class="step-item @(currentStep >= 4 ? "active" : "")">
+                                <div class="step-item @(currentStep == 4 ? "active" : "")">
                                     <div class="step-icon">
                                         <i class="bi bi-check2-circle"></i>
                                     </div>
@@ -386,7 +386,7 @@
                                         </div>
                                     </div>
 
-                                    <div class="col-md-3">
+                                    <div class="col-md-4">
                                         <div class="form-floating">
                                             <InputSelect class="form-select" id="requiredSurety" @bind-Value="loanScheme.IssurityMemberRequired">
                                                 <option value="">Select Requirement</option>
@@ -397,15 +397,28 @@
                                         </div>
                                     </div>
 
-                                    <div class="col-md-3">
+                                    <div class="col-md-4">
+                                        <div class="form-floating">
+                                            <InputSelect class="form-select" id="matchSC" @bind-Value="loanScheme.MatchShareCapital">
+                                                <option value="">Select Share Capital Matching</option>
+                                                <option value="1">Equal Share Capital for  Both Member and Surety Member</option>
+                                                <option value="2">Share Capital for Member Only</option>
+                                                <option value="3">Share Capital not Required</option>
+                                            </InputSelect>
+                                            <label for="matchSC">Share Capital Requirement (for Thrift & Credit Society)</label>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-md-4">
                                         <label>Deduct the following loans</label>
                                         @foreach (var loan in ecsLoans)
                                         {
                                             <div class="form-check">
                                                 <input class="form-check-input" type="checkbox" id="@($"loan_{loan.Scheme_Id}")"
+                                                       checked="@selectedEcsLoans.Any(x => x.Scheme_Id == loan.Scheme_Id)"
                                                        @onchange="e => ToggleLoanSelection(loan, (bool)e.Value)" />
-                                                <label class="form-check-label" for="@($"loan_{loan.Scheme_Name}")">
-                                                    @loan.Scheme_Name
+                                                <label class="form-check-label" for="@($"loan_{loan.Scheme_Id}")">
+                                                    @loan.Scheme_Name (@loan.Scheme_Id)
                                                 </label>
                                             </div>
                                         }
@@ -896,6 +909,9 @@
         if (SchemeId != 0)
         {
             await LoadLoanScheme();
+            var selectedIds = await _httpClient.GetFromJsonAsync<List<long>>(
+                $"api/Loan/DeductableSchemes/{SchemeId}/{brCode}") ?? new();
+            selectedEcsLoans = ecsLoans.Where(x => selectedIds.Contains(x.Scheme_Id)).ToList();
         }
         else
         {
@@ -942,16 +958,16 @@
         // loanScheme = GetSampleLoanData().FirstOrDefault(l => l.Scheme_Id == SchemeId) ?? new DtoLoanProducts();
     }
 
-    // Get all ecs schemes
+    // Fetch active loan type 1 schemes for the current branch.
     private async Task<List<Loan_Schemes>> GetEcsLoans()
     {
         List<Loan_Schemes> schemes = new();
         try
         {
-            var result = await _httpClient.GetFromJsonAsync<List<Loan_Schemes>>($"api/Loan/GetAllLoanProducts/{brCode}");
+            var result = await _httpClient.GetFromJsonAsync<List<Loan_Schemes>>($"api/Loan/GetLoanSchemeList/1/{brCode}");
             if (result != null && result.Count > 0)
             {
-                schemes = result.Where(x => x.Loan_Type == 1).ToList();
+                schemes = result.OrderBy(x => x.Scheme_Name).ThenBy(x => x.Scheme_Id).ToList();
             }
             else schemes = new List<Loan_Schemes>();
         }
@@ -1004,27 +1020,31 @@
 
     private async Task HandleValidSubmit()
     {
-        // TODO: Save to database
         if (loanScheme.Is_Member) loanScheme.Is_MemberOrStaff = "M";
         else loanScheme.Is_MemberOrStaff = "S";
-        var response = await _httpClient.PostAsJsonAsync("api/Loan/AddLoanScheme", loanScheme);
+        var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+        loanScheme.BrCode = brCode;
+        loanScheme.Usr_Id = userInfoDto.UserId;
+        loanScheme.Yr_Id = userInfoDto.YrId;
+        var request = new LoanSchemeSaveRequest
+        {
+            LoanScheme = loanScheme,
+            DeductableSchemeIds = selectedEcsLoans.Select(x => x.Scheme_Id).ToList()
+        };
+        var response = SchemeId == 0
+            ? await _httpClient.PostAsJsonAsync("api/Loan/SaveLoanScheme", request)
+            : await _httpClient.PutAsJsonAsync($"api/Loan/SaveLoanScheme/{SchemeId}", request);
         if (response.IsSuccessStatusCode)
         {
             isSubmitted = true;
-            submittedMessage = "Transaction approved successfully!";
-            loanScheme = new();
-            StateHasChanged();
-            // await JSRuntime.InvokeVoidAsync("alert", "Transaction approved successfully!");
+            submittedMessage = SchemeId == 0 ? "Loan product created successfully!" : "Loan product updated successfully!";
+            await JSRuntime.InvokeVoidAsync("alert", submittedMessage);
+            Navigation.NavigateTo("/loanproducts");
         }
         else
         {
             await JSRuntime.InvokeVoidAsync("alert", "Saving of Loan Scheme failed!");
         }
-        // Show success message
-        await JSRuntime.InvokeVoidAsync("alert",
-            SchemeId == 0 ? "Loan product created successfully!" : "Loan product updated successfully!");
-
-        Navigation.NavigateTo("/loanproducts");
     }
 
     // Helper methods (same as in View page)

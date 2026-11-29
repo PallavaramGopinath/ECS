@@ -1,12 +1,13 @@
 using System.ComponentModel.DataAnnotations;
-using System.Numerics;
+using System.ComponentModel.DataAnnotations.Schema;
 namespace Infin8.Coapp.Models
 {
 
     public partial class Loan_Scheme_Deduction_Rules
     {
         [Key]
-        public BigInteger Rule_Id { get; set; }
+        [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
+        public long Rule_Id { get; set; }
         public long Scheme_Id { get; set; }
         public long Deductable_Scheme_Id { get; set; }
         public bool Is_Active { get; set; }

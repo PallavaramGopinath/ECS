@@ -46,6 +46,26 @@ namespace Infin8.Coapp.API.Controllers
             else return NotFound();
         }
 
+        [HttpPost("SaveLoanScheme")]
+        public async Task<ActionResult> SaveLoanScheme([FromBody] LoanSchemeSaveRequest request)
+        {
+            if (request.LoanScheme.Scheme_Id != 0) return BadRequest("A new loan scheme must not have an ID.");
+            await _loanSchemeHandler.SaveLoanSchemeAsync(request, false);
+            return Ok();
+        }
+
+        [HttpPut("SaveLoanScheme/{schemeId:long}")]
+        public async Task<ActionResult> UpdateLoanScheme(long schemeId, [FromBody] LoanSchemeSaveRequest request)
+        {
+            if (schemeId <= 0 || request.LoanScheme.Scheme_Id != schemeId) return BadRequest("Loan scheme ID does not match.");
+            await _loanSchemeHandler.SaveLoanSchemeAsync(request, true);
+            return Ok();
+        }
+
+        [HttpGet("DeductableSchemes/{schemeId:long}/{brCode}")]
+        public async Task<ActionResult<List<long>>> GetDeductableSchemes(long schemeId, string brCode) =>
+            Ok(await _loanSchemeHandler.GetDeductableSchemeIdsAsync(schemeId, brCode));
+
         #region Loan Scheme
         [HttpGet]
         [Route("GetLoanSchemes/{loanType:int}/{brCode}")]

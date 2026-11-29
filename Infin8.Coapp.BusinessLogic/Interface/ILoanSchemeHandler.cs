@@ -12,6 +12,8 @@ namespace Infin8.Coapp.BusinessLogic
         Task<bool> AddLoanSchemeAsync(Loan_Schemes loanScheme);
         bool EditLoanScheme(Loan_Schemes loanScheme);
         Task<bool> EditLoanSchemeAsync(Loan_Schemes loanScheme);
+        Task<bool> SaveLoanSchemeAsync(LoanSchemeSaveRequest request, bool isEdit);
+        Task<List<long>> GetDeductableSchemeIdsAsync(long schemeId, string brCode);
         Task<string> GetLoanNoStartWithAsync(int loanType);
         Task<List<DropdownItem>> GetInterestApplicationForLoanAsync();
         Task<List<DropdownItem>> GetEMIInterestApplicationForLoanAsync();

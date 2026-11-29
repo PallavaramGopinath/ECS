@@ -51,19 +51,56 @@ namespace Infin8.Coapp.Repository
 
         public async Task<bool> EditLoanSchemeAsync(Loan_Schemes loanScheme)
         {
-            bool result = false;
-            try
+            string brCode = loanScheme.BrCode ?? throw new InvalidOperationException("Scheme BrCode is required.");
+            var existing = await CSISContext.Loan_Schemes.FirstOrDefaultAsync(x =>
+                x.Scheme_Id == loanScheme.Scheme_Id && x.BrCode == brCode && !x.Scheme_Delete);
+            if (existing == null) throw new InvalidOperationException("Loan scheme was not found for this branch.");
+
+            CSISContext.Entry(existing).CurrentValues.SetValues(loanScheme);
+            return true;
+        }
+
+        public async Task<List<long>> GetDeductableSchemeIdsAsync(long schemeId, string brCode)
+        {
+            return await CSISContext.Loan_Scheme_Deduction_Rules
+                .Where(x => x.Scheme_Id == schemeId && x.BrCode == brCode && x.Is_Active)
+                .Select(x => x.Deductable_Scheme_Id).Distinct().ToListAsync();
+        }
+
+        public async Task SaveDeductionRulesAsync(Loan_Schemes loanScheme, IReadOnlyCollection<long> deductableSchemeIds)
+        {
+            string brCode = loanScheme.BrCode ?? throw new InvalidOperationException("Scheme BrCode is required.");
+            var selectedIds = deductableSchemeIds.Distinct().ToHashSet();
+            int validCount = await CSISContext.Loan_Schemes.CountAsync(x =>
+                selectedIds.Contains(x.Scheme_Id) && x.BrCode == brCode && !x.Scheme_Delete && x.Loan_Type == 1);
+            if (validCount != selectedIds.Count)
+                throw new InvalidOperationException("A selected deductible loan is not valid for this branch.");
+
+            var rules = await CSISContext.Loan_Scheme_Deduction_Rules
+                .Where(x => x.Scheme_Id == loanScheme.Scheme_Id && x.BrCode == brCode).ToListAsync();
+            var activeSelectedIds = new HashSet<long>();
+            foreach (var rule in rules)
             {
-                loanScheme.Scheme_Delete = true;
-                await EditAsync(loanScheme);
-                result = true;
+                if (!selectedIds.Contains(rule.Deductable_Scheme_Id) ||
+                    (rule.Is_Active && !activeSelectedIds.Add(rule.Deductable_Scheme_Id)))
+                    rule.Is_Active = false;
             }
-            catch (Exception ex)
+
+            selectedIds.ExceptWith(activeSelectedIds);
+            if (selectedIds.Count == 0) return;
+
+            foreach (long selectedId in selectedIds)
             {
-                result = false;
-                throw new InvalidOperationException(ex.Message + " Something went wrong! Loan Scheme not modified");
+                CSISContext.Loan_Scheme_Deduction_Rules.Add(new Loan_Scheme_Deduction_Rules
+                {
+                    Scheme_Id = loanScheme.Scheme_Id,
+                    Deductable_Scheme_Id = selectedId,
+                    Is_Active = true,
+                    Usr_Id = loanScheme.Usr_Id,
+                    Yr_Id = loanScheme.Yr_Id,
+                    BrCode = brCode
+                });
             }
-            return result;
         }
 
         public List<DropdownItem> GetLoanSchemeItems(int loanType)

@@ -403,25 +403,19 @@ namespace Infin8.Coapp.Repository
 
         public async Task<List<DropdownItem>> GetPrincipalLedgerItems(string brCode)
         {
-            List<DropdownItem> trnList = new List<DropdownItem>();
-            try
-            {
-                var result  = await CSISContext.Fin_Ledger
-                    .Where(x => x.Led_Delete == false && x.Grp_Id == 4 && x.BrCode == brCode)
-                    .Select(x => new DropdownItem
-                    {
-                        Value = x.Led_Id.ToString(),
-                        Text = x.Led_Name
-                    })
-                    .ToListAsync();
-
-                if (result != null) trnList = result;
-            }
-            catch (Exception)
-            {
-                throw;
-            }
-            return trnList;
+            return await (from led in CSISContext.Fin_Ledger
+                          join grp in CSISContext.Fin_Ledger_Grp on led.Grp_Id equals grp.Grp_Id
+                          where led.BrCode == brCode
+                                && grp.BrCode == brCode
+                                && !led.Led_Delete
+                                && !grp.Grp_Delete
+                                && grp.Fnl_Id == 1 // Assets: loan principal is a receivable.
+                          orderby led.Led_Name
+                          select new DropdownItem
+                          {
+                              Value = led.Led_Id.ToString(),
+                              Text = led.Led_Name
+                          }).ToListAsync();
         }
     }
 }

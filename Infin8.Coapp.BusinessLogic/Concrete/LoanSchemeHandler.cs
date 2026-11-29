@@ -42,9 +42,35 @@ namespace Infin8.Coapp.BusinessLogic
         public async Task<bool> EditLoanSchemeAsync(Loan_Schemes loanScheme)
         {
             bool result = false;
-            result = await _unitOfWork.LoanScheme.AddLoanSchemeAsync(loanScheme);
+            result = await _unitOfWork.LoanScheme.EditLoanSchemeAsync(loanScheme);
             await _unitOfWork.CompleteAsync();
             return result;
+        }
+
+        public Task<List<long>> GetDeductableSchemeIdsAsync(long schemeId, string brCode) =>
+            _unitOfWork.LoanScheme.GetDeductableSchemeIdsAsync(schemeId, brCode);
+
+        public async Task<bool> SaveLoanSchemeAsync(LoanSchemeSaveRequest request, bool isEdit)
+        {
+            _unitOfWork.BeginTransaction();
+            try
+            {
+                if (isEdit)
+                    await _unitOfWork.LoanScheme.EditLoanSchemeAsync(request.LoanScheme);
+                else
+                    await _unitOfWork.LoanScheme.AddLoanSchemeAsync(request.LoanScheme);
+
+                await _unitOfWork.LoanScheme.SaveDeductionRulesAsync(
+                    request.LoanScheme, request.DeductableSchemeIds);
+                await _unitOfWork.CompleteAsync();
+                _unitOfWork.CommitTransaction();
+                return true;
+            }
+            catch
+            {
+                _unitOfWork.RollBack();
+                throw;
+            }
         }
 
         public async Task<string> GetLoanNoStartWithAsync(int loanType)
