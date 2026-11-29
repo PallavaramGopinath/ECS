@@ -1,5 +1,5 @@
 ﻿@page "/loanproducts/create"
-@page "/loanproducts/edit/{SchemeId:int}"
+@page "/loanproducts/edit/{SchemeId:long}"
 @using Coapp.Dto
 @using Infin8.Coapp.Models
 @inject NavigationManager Navigation
@@ -891,6 +891,7 @@
         brCode = userInfoDto.BrCode!;
         institution = userInfoDto.SocietyType.ToInstitutionType();
         await GetLedgerList(brCode);
+        Console.WriteLine($"SchemeId: {SchemeId}, BrCode: {brCode}, Institution: {institution}");
         ecsLoans = await GetEcsLoans();
         if (SchemeId != 0)
         {

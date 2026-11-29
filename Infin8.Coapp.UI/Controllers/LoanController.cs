@@ -59,8 +59,8 @@ namespace Infin8.Coapp.API.Controllers
         }
 
         [HttpGet]
-        [Route("GetLoanScheme/{scheme_id:int}/{brCode}")]
-        public async Task<ActionResult<Loan_Schemes>> GetLoanScheme(int scheme_id, string brCode)
+        [Route("GetLoanScheme/{scheme_id:long}/{brCode}")]
+        public async Task<ActionResult<Loan_Schemes>> GetLoanScheme(long scheme_id, string brCode)
         {
             Loan_Schemes scheme = new Loan_Schemes();
             try
