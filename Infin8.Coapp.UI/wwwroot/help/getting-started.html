@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <title>Getting started · Help &amp; User Guide</title>
+  <link rel="stylesheet" href="guide.css">
+  <script src="guide.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to guide content</a>
+  <header class="site-header">
+    <a class="brand" href="index.html"><span class="brand-mark">?</span><span>Help &amp; User Guide<small>PCARDB / ECS operator guide</small></span></a>
+    <div class="header-actions"><a href="/" target="_blank" rel="noopener">Back to application ↗</a></div>
+  </header>
+  <div class="top-nav"><a href="index.html" class="">Home</a><a href="getting-started.html" class="active">Getting started</a><a href="getting-started.html#roles-at-a-glance" class="">Your role</a><a href="members.html" class="">Members</a><a href="loans.html" class="">Loans</a><a href="deposits.html" class="">Deposits</a><a href="transactions.html" class="">Transactions</a><a href="demand-recovery.html" class="">Demand &amp; recovery</a><a href="transactions.html#content" class="">Accounts</a><a href="payroll.html" class="">Payroll</a><a href="reports.html" class="">Reports</a><a href="administration.html" class="">Administration</a><a href="support.html" class="">Support</a><a href="reference.html" class="">Reference</a></div>
+  <div class="search-bar"><label for="guide-search">Search the guide</label><input id="guide-search" type="search" placeholder="Search tasks, screens or terms…" autocomplete="off"><div id="search-results" class="search-results" hidden></div></div>
+  <div class="layout">
+    <aside class="sidebar" aria-label="Guide chapters"><h2>Guide chapters</h2><a href="index.html" class="">Home</a><a href="getting-started.html" class="active">Getting started</a><a href="members.html" class="">Members</a><a href="loans.html" class="">Loans</a><a href="deposits.html" class="">Deposits</a><a href="transactions.html" class="">Transactions &amp; accounts</a><a href="demand-recovery.html" class="">Demand &amp; recovery</a><a href="payroll.html" class="">Payroll</a><a href="reports.html" class="">Reports</a><a href="administration.html" class="">Administration</a><a href="support.html" class="">Support</a><a href="reference.html" class="">Reference</a></aside>
+    <main id="content" class="content"><div class="eyebrow">Operator guide draft · 29 Nov 2026</div><h1>Getting started</h1>
+<h3 id="sign-in-and-navigate">Sign in and navigate</h3>
+<ol>
+<li>Open the application sign-in page. Enter <strong>Username or Email</strong>, <strong>Password</strong>, and the displayed captcha. Use the refresh button if the captcha is hard to read.</li>
+<li>If you have a temporary invitation password, change it when prompted. A new society administrator must do this within two days of the invitation. Contact your society administrator for access problems.</li>
+<li>From <strong>Society Home</strong>, use a module tile or the application menu. The available screens vary by role and society type. A missing menu item may mean the role lacks access or the menu setup is incomplete.</li>
+<li>Check the society/branch and the business date shown by the application before entering transactions. If the business date has just changed, sign out and sign back in before starting new work.</li>
+<li>Change your own password through <strong>Change Password</strong> when needed. Sign out when leaving the terminal.</li>
+</ol>
+<p><strong>Do not share a login.</strong> Maker and Checker actions must be attributable to different named employees. Never put a password in a support ticket.</p>
+<h3 id="roles-at-a-glance">Roles at a glance</h3>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Main work</th>
+<th>Key boundary</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Maker</td>
+<td>Enter member, accounting and employee transactions; prepare supported loan and deposit work; initiate items for review.</td>
+<td>Initiated financial transactions remain pending until Checker approval.</td>
+</tr>
+<tr>
+<td>Checker</td>
+<td>Open <strong>Checker Dashboard</strong>, review each pending item and approve or reject it.</td>
+<td>Review the underlying account details and amount before approval; approval can recalculate current figures.</td>
+</tr>
+<tr>
+<td>Society Admin</td>
+<td>Maintain users, product setup, ledgers, mappings, reference data and day process; carry out Admin-only ECS demand tasks.</td>
+<td>Admin access is scoped to the society branch. Configuration and business-day changes affect later transactions.</td>
+</tr>
+</tbody>
+</table>
+<p>Some pages allow more than one role. Access to a page does not itself mean every button on it is appropriate for that role. Platform onboarding and support desk roles are separate from society Admin.</p>
+<h3 id="standard-maker-checker-procedure">Standard Maker–Checker procedure</h3>
+<ol>
+<li><strong>Maker:</strong> select the member or account, choose Receipt or Payment and Cash or Adjustment where applicable, enter the details, then inspect the calculated totals.</li>
+<li><strong>Maker:</strong> use <strong>Initiate</strong> or the screen's submit action. Record the staging reference. A pending item is not a posted voucher.</li>
+<li><strong>Checker:</strong> open <strong>Checker Dashboard</strong>, choose <strong>Load Data</strong>, select <strong>Review</strong>, and open each account line using <strong>View</strong>. Compare member, account, value date, receipt/payment direction, cash/adjustment, narration and total with the source document.</li>
+<li><strong>Checker:</strong> choose <strong>Approve</strong> only when the item is correct. Choose <strong>Reject</strong> for correction. A stale amount, closed account, pending duplicate, or business-date change may cause approval to refuse the item; return it to the Maker for a fresh entry.</li>
+<li>After approval, verify the voucher and account/ledger view. Do not assume an approved Member Transaction can be deleted; the newer ECS RD flows have no post-approval delete action.</li>
+</ol></main>
+    <aside class="toc" aria-label="On this page"><h2>On this page</h2><a href="#content">Getting started</a><a href="#sign-in-and-navigate">Sign in and navigate</a><a href="#roles-at-a-glance">Roles at a glance</a><a href="#standard-maker-checker-procedure">Standard Maker–Checker procedure</a></aside>
+  </div>
+  <footer>For operational questions, use <a href="/support-tickets" target="_blank" rel="noopener">My Tickets ↗</a>. Keep passwords and customer financial data out of tickets.</footer>
+</body>
+</html>
