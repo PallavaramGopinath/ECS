@@ -112,8 +112,6 @@ namespace Infin8.Coapp.Repository
                 // mem_retirementage is not present in every database; fall back to Map_General (spec §3.6).
             }
             int ageMonths = map?.TSISRetirementAgeInMonths ?? 0;
-            // The TVS import has no map_general row. Its confirmed retirement age is 58 years.
-            if (ageMonths <= 0 && brCode == "1429") ageMonths = 696;
             if (perMember is > 0)
             {
                 // Only the legacy per-member override can be stored in years.

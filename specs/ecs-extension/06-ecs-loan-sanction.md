@@ -282,8 +282,9 @@ DOR = EndOfMonth(DOB.AddMonths(retirementAgeMonths))
 ServiceMonths = MonthsBetween(sanctionDate, DOR) − Map_General.MinInstalmentsForLoan
 ```
 - TSIS has a bug here: it used `dtpDisbListFromDate` instead of the sanction date.
-- A positive member override takes precedence. TVS (branch `1429`) uses 696 months
-  when its own retirement-age setting is missing or zero. The TVS seed in
+- A positive member override takes precedence over the branch retirement age.
+  If neither supplies a positive age, use the member's recorded retirement date when available.
+  The TVS seed in
   `31-tvs-retirement-age.sql` sets the branch retirement age to 696 months and
   initializes the instalment reserve to zero.
 - `Mem_RetirementAge` exists in `Infin8.Coapp.Models`. Confirm that its `RetirementAge` is in months.
