@@ -34,19 +34,20 @@ namespace Infin8.Coapp.Repository
 
         public async Task<bool> EditMapGeneralAsync(Map_General mapGeneral)
         {
+            var current = await CSISContext.Map_General.SingleOrDefaultAsync(m => m.ID == mapGeneral.ID && m.BrCode == mapGeneral.BrCode);
+            if (current == null) return false;
+            // Retirement age is saved independently. A ledger form opened earlier may carry a stale age.
+            mapGeneral.TSISRetirementAgeInMonths = current.TSISRetirementAgeInMonths;
+            CSISContext.Entry(current).CurrentValues.SetValues(mapGeneral);
+            return true;
+        }
 
-            bool result = false;
-            try
-            {
-                await EditAsync(mapGeneral);
-                result = true;
-            }
-            catch (Exception ex)
-            {
-                result = false;
-                throw new InvalidOperationException(ex.Message + " Mapping with business module with accounts module were not modified");
-            }
-            return result;
+        public async Task<bool> UpdateRetirementAgeAsync(string brCode, int months)
+        {
+            var current = await CSISContext.Map_General.SingleOrDefaultAsync(m => m.BrCode == brCode);
+            if (current == null) return false;
+            current.TSISRetirementAgeInMonths = months;
+            return true;
         }
 
         public async Task<Map_General> GetMapGeneralAsync(string brCode)

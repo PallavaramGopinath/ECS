@@ -1,6 +1,7 @@
 ﻿using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using System.Collections.Generic;
@@ -72,13 +73,27 @@ namespace Infin8.Coapp.UI.Controllers
 
         [HttpPost]
         [Route("UpdateMapGeneral")]
+        [Authorize(Roles = "Admin")]
         public async Task<ActionResult<Map_General>> UpdateMapGeneralAsync([FromBody] Map_General mapGeneral)
         {
+            var brCode = User.FindFirst("BrCode")?.Value;
+            if (string.IsNullOrWhiteSpace(brCode) || mapGeneral.BrCode != brCode) return Forbid();
             var result = await _mapGeneralHandler.EditMapGeneralAsync(mapGeneral);
             if (result == true)
                 return Ok(mapGeneral);
             else
                 return BadRequest();
+        }
+
+        [HttpPost("RetirementAge")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> UpdateRetirementAge([FromBody] BranchRetirementAgeVM retirementAge)
+        {
+            var brCode = User.FindFirst("BrCode")?.Value;
+            if (string.IsNullOrWhiteSpace(brCode)) return Forbid();
+            if (!await _mapGeneralHandler.UpdateRetirementAgeAsync(brCode, retirementAge.Months!.Value))
+                return NotFound("General Mapping has not been set up for this branch.");
+            return NoContent();
         }
 
         [HttpPost]

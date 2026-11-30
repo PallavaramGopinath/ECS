@@ -1,5 +1,6 @@
 ﻿@page "/map-general"
 @using Infin8.Coapp.Models
+@using Infin8.Coapp.Dto
 @inject IJSRuntime JSRuntime
 @inject HttpClient _httpClient
 @rendermode InteractiveWebAssembly
@@ -9,6 +10,25 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
 @attribute [Authorize(Roles = "Admin")]
+
+<EditForm Model="@retirementAge" OnValidSubmit="SaveRetirementAge" FormName="branchRetirementAge" class="card border-0 shadow-sm mb-4">
+    <DataAnnotationsValidator />
+    <div class="card-header"><h5>ECS Loan Sanction</h5></div>
+    <div class="card-body">
+        <div class="col-md-4">
+            <label for="retirementAgeMonths" class="form-label">Retirement Age in Months</label>
+            <InputNumber id="retirementAgeMonths" class="form-control" min="1" step="1"
+                         @bind-Value="retirementAge.Months" @bind-Value:after="ClearRetirementAgeStatus"
+                         DisplayName="Retirement Age in Months" disabled="@(!mappingLoaded || savingAge)" />
+            <ValidationMessage For="@(() => retirementAge.Months)" />
+        </div>
+        <button type="submit" class="btn btn-primary mt-2" disabled="@(!mappingLoaded || savingAge)">Save Retirement Age</button>
+        @if (ageStatus != null)
+        {
+            <div role="status" class="mt-2 @(ageSaved ? "text-success" : "text-danger")">@ageStatus</div>
+        }
+    </div>
+</EditForm>
 
 <EditForm Model="@general" method="post" OnValidSubmit="@HandleValidSubmit" FormName="mappingGeneral">
     <DataAnnotationsValidator />
@@ -263,6 +283,9 @@
 
 @code {
     private Map_General general = new();
+    private BranchRetirementAgeVM retirementAge = new();
+    private bool mappingLoaded, savingAge, ageSaved;
+    private string? ageStatus;
     private List<Fin_Ledger> LedgersForCash = new();
     private List<Fin_Ledger> LedgersForShareCapital = new();
     private List<Fin_Ledger> LedgersForDividend = new();
@@ -283,6 +306,18 @@
             var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
 
             general.BrCode = userInfoDto.BrCode!;
+            var mapGen = await _httpClient.GetFromJsonAsync<Map_General>($"api/Mapping/GetMapGeneral/{general.BrCode}");
+            if (mapGen?.ID > 0)
+            {
+                general = mapGen;
+                retirementAge.Months = general.TSISRetirementAgeInMonths > 0 ? general.TSISRetirementAgeInMonths : null;
+                mappingLoaded = true;
+            }
+            else
+            {
+                ageStatus = "General Mapping has not been set up for this branch.";
+            }
+
             var ledgerList = await _httpClient.GetFromJsonAsync<List<Fin_Ledger>>($"api/Accounts/GetLedgerListAsync/{general.BrCode}");
             if (ledgerList != null && ledgerList.Any())
             {
@@ -299,10 +334,32 @@
                 LedgersForBankCharges = ledgerList.ToList();
                 LedgersForServiceCharges = ledgerList.ToList();
             }
-            var mapGen = await _httpClient.GetFromJsonAsync<Map_General>($"api/Mapping/GetMapGeneral/{general.BrCode}");
-            if (mapGen != null) general = mapGen;
-
             StateHasChanged();
+        }
+    }
+
+    private void ClearRetirementAgeStatus() => ageStatus = null;
+
+    private async Task SaveRetirementAge()
+    {
+        if (!mappingLoaded || savingAge) return;
+        savingAge = true;
+        ageSaved = false;
+        ageStatus = null;
+        try
+        {
+            using var response = await _httpClient.PostAsJsonAsync("api/Mapping/RetirementAge", retirementAge);
+            ageSaved = response.IsSuccessStatusCode;
+            ageStatus = ageSaved ? $"Retirement age saved for this branch ({retirementAge.Months} months)."
+                : "Could not save the retirement age. Reload the page and try again.";
+        }
+        catch (HttpRequestException)
+        {
+            ageStatus = "Could not reach the server. Please try again.";
+        }
+        finally
+        {
+            savingAge = false;
         }
     }
 

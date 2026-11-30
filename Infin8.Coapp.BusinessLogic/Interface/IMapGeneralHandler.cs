@@ -12,6 +12,7 @@ namespace Infin8.Coapp.BusinessLogic
     {
         Task<bool> AddMapGeneralAsync(Map_General mapGeneral);
         Task<bool> EditMapGeneralAsync(Map_General mapGeneral);
+        Task<bool> UpdateRetirementAgeAsync(string brCode, int months);
         Task<Map_General> GetMapGeneralAsync(string brCode);
         Task<DropdownItem> GetCashLedgerAsync(string brCode);
         Task<decimal> GetCashLedgerIdAsync(string brCode);

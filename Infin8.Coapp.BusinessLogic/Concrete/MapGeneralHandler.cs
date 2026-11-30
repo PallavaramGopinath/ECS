@@ -40,8 +40,7 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 result = await _unitOfWork.MapGeneral.EditMapGeneralAsync(mapGeneral);
-                await _unitOfWork.CompleteAsync();
-                result = true;
+                if (result) await _unitOfWork.CompleteAsync();
             }
             catch (Exception ex)
             {
@@ -49,6 +48,14 @@ namespace Infin8.Coapp.BusinessLogic
                 throw new InvalidOperationException(ex.Message + " Something went wrong! Mapping business module to accounts module not deleted");
             }
             return result;
+        }
+
+        public async Task<bool> UpdateRetirementAgeAsync(string brCode, int months)
+        {
+            if (months <= 0) throw new ArgumentOutOfRangeException(nameof(months));
+            if (!await _unitOfWork.MapGeneral.UpdateRetirementAgeAsync(brCode, months)) return false;
+            await _unitOfWork.CompleteAsync();
+            return true;
         }
 
         public async Task<Map_General> GetMapGeneralAsync(string brCode)
