@@ -9,9 +9,9 @@
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Components.WebAssembly.Http
 @using System.Text
+@using System.Security.Cryptography
 @inject NavigationManager NavigationManager
 @inject IJSRuntime JSRuntime
-@inject HttpClient _httpClient
 @rendermode InteractiveWebAssembly
 <div class="login-page">
     <aside class="login-brand">
@@ -77,9 +77,9 @@
                     <label class="form-label" for="captcha">Captcha</label>
                     <div class="login-captcha">
                         <span class="login-captcha__img">
-                            @((MarkupString)CaptchaSvg)
+                            @((MarkupString)(Challenge?.Svg ?? ""))
                         </span>
-                        <button type="button" class="login-captcha__refresh" @onclick="GenerateCaptcha"
+                        <button type="button" class="login-captcha__refresh" disabled="@(!RendererInfo.IsInteractive)" @onclick="GenerateCaptcha"
                                 aria-label="New captcha" title="New captcha">
                             <span class="bi bi-arrow-clockwise" aria-hidden="true"></span>
                         </button>
@@ -99,7 +99,7 @@
                     <label class="form-check-label" for="rememberMe">Remember me</label>
                 </div>
 
-                <button type="submit" class="btn btn-primary w-100" disabled="@isLoading">
+                <button type="submit" class="btn btn-primary w-100" disabled="@(isLoading || !RendererInfo.IsInteractive)">
                     @if (isLoading)
                     {
                         <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
@@ -116,8 +116,6 @@
 </div>
 
 @code {
-    private string baseUrl = "";
-
     private string imagePath = "/uploads/app-images/Login4.png";
     private string password = "";
     private string inputType = "password";
@@ -130,8 +128,10 @@
     private string UserCaptchaInput = string.Empty;
     private string captaErrorMessage = string.Empty;
 
-    private string CaptchaCode = string.Empty;
-    private string CaptchaSvg = string.Empty;
+    public sealed record LoginCaptcha(string Svg, string AnswerHash);
+
+    [PersistentState]
+    public LoginCaptcha? Challenge { get; set; }
 
     private LoginModel loginModel = new LoginModel();
     private bool isLoading = false;
@@ -141,17 +141,9 @@
     [Inject] private HttpClient PublicHttpClient { get; set; } = default!;
     [Inject] private AuthenticationStateProvider AuthProvider { get; set; } = default!;
 
-    // protected override Task OnInitializedAsync()
-    protected override void OnAfterRender(bool firstRender)
+    protected override void OnInitialized()
     {
-        if (firstRender)
-        {
-            baseUrl = _httpClient.BaseAddress!.ToString();
-            loginModel = new LoginModel();
-            GenerateCaptcha();
-            StateHasChanged();
-        }
-        // return base.OnInitializedAsync();
+        if (Challenge is null) GenerateCaptcha();
     }
 
     // Bootstrap Icons
@@ -169,10 +161,9 @@
     {
         const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         var random = new Random();
-        CaptchaCode = new string(Enumerable.Range(0, 6)
-           .Select(_ => chars[random.Next(chars.Length)]).ToArray());
+        var code = RandomNumberGenerator.GetString(chars, 6);
 
-        CaptchaSvg = BuildCaptchaSvg(CaptchaCode, random);
+        Challenge = new LoginCaptcha(BuildCaptchaSvg(code, random), HashAnswer(code));
         UserCaptchaInput = string.Empty;
         errorMessage = string.Empty;
     }
@@ -206,9 +197,14 @@
         return sb.ToString();
     }
 
+    private static string HashAnswer(string answer) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(answer.ToUpperInvariant())));
+
+    private bool CaptchaMatches() => Challenge != null && Challenge.AnswerHash == HashAnswer(UserCaptchaInput ?? "");
+
     private void ValidateCapta()
     {
-        if (!string.Equals(UserCaptchaInput, CaptchaCode, StringComparison.OrdinalIgnoreCase))
+        if (!CaptchaMatches())
         {
             captaErrorMessage = "Invalid captcha. Please try again.";
             return;
@@ -234,7 +230,7 @@
         //     StateHasChanged();
         //     return;
         // }
-        if (!string.Equals(UserCaptchaInput, CaptchaCode, StringComparison.OrdinalIgnoreCase))
+        if (!CaptchaMatches())
         {
             captaErrorMessage = "Invalid captcha. Please try again.";
             GenerateCaptcha();
@@ -243,9 +239,7 @@
         try
         {
             isLoading = true;
-            // var url = _httpClient.BaseAddress!.ToString();
-            // var request = new HttpRequestMessage(HttpMethod.Post, "api/Auth/login")
-            var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}api/Auth/login")
+            var request = new HttpRequestMessage(HttpMethod.Post, "api/Auth/login")
             {
                 Content = JsonContent.Create(loginModel)
             };
