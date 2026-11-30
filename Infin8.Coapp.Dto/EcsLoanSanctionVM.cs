@@ -202,10 +202,6 @@ namespace Infin8.Coapp.Dto
         public double IntOS { get; set; }
         public double PIBal { get; set; }
         public int MaxTrnSlNo { get; set; }
-        /// <summary>Number of principal demands raised.</summary>
-        public int DemandsRaised { get; set; }
-        /// <summary>Number of demand rows with principal collected.</summary>
-        public int DemandsRecovered { get; set; }
     }
 
     /// <summary>

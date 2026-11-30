@@ -216,6 +216,17 @@ MatchShareCapital: 1 = member and surety, 2 = member only, 3 = none
   `SuretyLoanSanctionRepository.GetDeductionsDataAsync` already produces share-capital rows. Verify
   that it uses the same rounding and the same `MatchShareCapital` cases.
 
+**Current ECS sanction behaviour.** Selecting a scheme loads the terms and calculates eligibility
+with the current recoverables. *Get Recoverables* repeats that calculation after input changes.
+Assets shows **Required Share Capital** as the additional member contribution:
+`max(0, rounded new-loan share target − existing member share capital)`. The target uses
+`map_general.sharecapitalpercentageonloanos`. Member and surety shortfalls are evaluated
+independently against the same target. Previous-loan instalments refer to the most recent valid
+loan for this branch, member and scheme through the business day, including a closed loan.
+Completed counts monthly due dates from the first principal due date through the earliest of the
+business day, final due date and closure. Recovered is collected principal divided by the loan's
+instalment amount, rounded to the nearest integer as in WinForms.
+
 ### 3.2 Instalment amount (`LoanService.GetLoanInstalmentAmount`)
 ```
 Inst_Type 1, 3, 4 : round(amount / period, 0)

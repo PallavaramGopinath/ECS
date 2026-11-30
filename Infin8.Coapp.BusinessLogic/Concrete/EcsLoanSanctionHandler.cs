@@ -252,13 +252,11 @@ namespace Infin8.Coapp.BusinessLogic
                 loans.SelectMany(l => new[] { l.PrlLed_Id, l.IntLed_Id, l.PILed_Id }), brCode);
             string LedName(decimal id, string fallback) => ledgerNames.TryGetValue(id, out var n) && !string.IsNullOrEmpty(n) ? n : fallback;
 
+            (result.NoOfInstalmentsCompleted, result.NoOfInstalmentsRecovered) =
+                await repo.GetPreviousInstalmentsAsync(req.MemId, req.SchemeId, asOn, brCode);
+
             foreach (var loan in loans)
             {
-                if (loan.Scheme_Id == req.SchemeId)
-                {
-                    result.NoOfInstalmentsCompleted += loan.DemandsRaised;
-                    result.NoOfInstalmentsRecovered += loan.DemandsRecovered;
-                }
 
                 if (deductableSchemes.Contains(loan.Scheme_Id))
                 {
@@ -306,17 +304,18 @@ namespace Infin8.Coapp.BusinessLogic
 
             // --- Share capital (§3.1). Member and surety are each compared with the requirement. ---
             double pct = map?.ShareCapitalPercentageOnLoanOS ?? 0;
-            result.RequiredSC = (int)(Math.Round(req.LoanAmount * pct / 100.0, 2) + 0.5);
+            double shareTarget = Math.Round(Math.Round(req.LoanAmount * pct / 100.0, 2), MidpointRounding.AwayFromZero);
             decimal scLed = map?.ShareCapital_Led_Id ?? 0;
-            result.MemberSC = await repo.GetLedgerBalanceAsync(req.MemId, scLed, brCode);
-            var surety = await BuildSuretyDetailsAsync(scheme, req.SuretyMemId, scLed, brCode);
+            result.MemberSC = await repo.GetLedgerBalanceAsync(req.MemId, scLed, asOn, brCode);
+            result.RequiredSC = Math.Max(0, Math.Round(shareTarget - result.MemberSC, 2));
+            var surety = await BuildSuretyDetailsAsync(scheme, req.SuretyMemId, scLed, asOn, brCode);
             result.SuretySC = surety.SuretySC;
             result.SuretyOverdues = surety.SuretyOverdues;
             var scName = (await repo.GetLedgerNamesAsync(new[] { scLed }, brCode)).GetValueOrDefault(scLed) ?? "Share Capital";
 
             if (scheme.MatchShareCapital == 1 || scheme.MatchShareCapital == 2)
             {
-                double gap = result.RequiredSC - result.MemberSC;
+                double gap = result.RequiredSC;
                 if (gap > 0)
                     result.Recoverables.Add(new DeductableLoanRowVM
                     {
@@ -326,7 +325,7 @@ namespace Infin8.Coapp.BusinessLogic
             }
             if (scheme.MatchShareCapital == 1 && req.SuretyMemId > 0)
             {
-                double gap = result.RequiredSC - result.SuretySC;
+                double gap = shareTarget - result.SuretySC;
                 if (gap > 0)
                     result.Recoverables.Add(new DeductableLoanRowVM
                     {
@@ -338,8 +337,8 @@ namespace Infin8.Coapp.BusinessLogic
             // --- Thrift / FWD, pending deposits, surety overdue ---
             if (map != null)
             {
-                result.MemberTD = await repo.GetDepositBalanceAsync(req.MemId, map.ThriftDeposit_DMId, brCode);
-                result.MemberFWD = await repo.GetDepositBalanceAsync(req.MemId, (int)map.FamilyWelfareDepsitDM_Id, brCode);
+                result.MemberTD = await repo.GetDepositBalanceAsync(req.MemId, map.ThriftDeposit_DMId, asOn, brCode);
+                result.MemberFWD = await repo.GetDepositBalanceAsync(req.MemId, (int)map.FamilyWelfareDepsitDM_Id, asOn, brCode);
             }
             result.PendingDeposits = await repo.GetPendingDepositsAsync(req.MemId, asOn, brCode);
 
@@ -350,12 +349,12 @@ namespace Infin8.Coapp.BusinessLogic
             return result;
         }
 
-        public async Task<EcsSuretyDetailsVM> GetSuretyDetailsAsync(long schemeId, decimal suretyMemId, string brCode)
+        public async Task<EcsSuretyDetailsVM> GetSuretyDetailsAsync(long schemeId, decimal suretyMemId, DateTime asOn, string brCode)
         {
             var scheme = await _unitOfWork.EcsLoanSanction.GetSchemeAsync(schemeId, brCode);
             if (scheme == null || !IsEcsScheme(scheme.Loan_Type)) return new EcsSuretyDetailsVM();
             var map = await _unitOfWork.MapGeneral.GetMapGeneralAsync(brCode);
-            return await BuildSuretyDetailsAsync(scheme, suretyMemId, map?.ShareCapital_Led_Id ?? 0, brCode);
+            return await BuildSuretyDetailsAsync(scheme, suretyMemId, map?.ShareCapital_Led_Id ?? 0, asOn, brCode);
         }
 
         /// <summary>
@@ -363,12 +362,12 @@ namespace Infin8.Coapp.BusinessLogic
         /// stops the sanction; other loan types (FD / RD loans) are listed only.
         /// </summary>
         private async Task<EcsSuretyDetailsVM> BuildSuretyDetailsAsync(Loan_Schemes scheme, decimal suretyMemId,
-            decimal scLed, string brCode)
+            decimal scLed, DateTime asOn, string brCode)
         {
             var result = new EcsSuretyDetailsVM();
             if (suretyMemId <= 0) return result;
             var repo = _unitOfWork.EcsLoanSanction;
-            result.SuretySC = await repo.GetLedgerBalanceAsync(suretyMemId, scLed, brCode);
+            result.SuretySC = await repo.GetLedgerBalanceAsync(suretyMemId, scLed, asOn, brCode);
 
             if (scheme.IssurityMemberRequired == 1)
             {

@@ -26,10 +26,11 @@ namespace Infin8.Coapp.Repository
         Task<List<string>> GetSubsequentTransactionMessagesAsync(decimal sanctionId, string brCode);
 
         // ----- recoverable sources -----
+        Task<(int completed, int recovered)> GetPreviousInstalmentsAsync(decimal memId, long schemeId, DateTime asOn, string brCode);
         Task<List<EcsLoanBalanceVM>> GetLoanBalancesAsync(decimal memId, string brCode);
         Task<Dictionary<decimal, string>> GetLedgerNamesAsync(IEnumerable<decimal> ledIds, string brCode);
-        Task<double> GetLedgerBalanceAsync(decimal memId, decimal ledId, string brCode);
-        Task<double> GetDepositBalanceAsync(decimal memId, int dmId, string brCode);
+        Task<double> GetLedgerBalanceAsync(decimal memId, decimal ledId, DateTime asOn, string brCode);
+        Task<double> GetDepositBalanceAsync(decimal memId, int dmId, DateTime asOn, string brCode);
         Task<List<DeductableLoanRowVM>> GetDueToRowsAsync(decimal memId, string brCode);
         Task<List<PendingDepositRowVM>> GetPendingDepositsAsync(decimal memId, DateTime asOn, string brCode);
         Task<double> GetCurrentDepositDemandAsync(decimal memId, double basicPay, DateTime calcDate, DateTime demandDate, string brCode);

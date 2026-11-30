@@ -133,7 +133,7 @@ else
         @foreach (var t in tabs)
         {
             <li class="nav-item">
-                <button type="button" class="nav-link @(activeTab == t.key ? "active" : "")" @onclick="() => activeTab = t.key">
+                <button type="button" class="nav-link @(activeTab == t.key ? "active" : "")" disabled="@busy" @onclick="() => activeTab = t.key">
                     @t.title
                     @if (TabComplete(t.key)) { <i class="bi bi-check-circle-fill text-success ms-1"></i> }
                     @if (t.key == "recov" && rows.Count > 0) { <span class="badge bg-secondary ms-1">@rows.Count</span> }
@@ -143,7 +143,7 @@ else
     </ul>
 
     <div class="card border-0 border-start border-end border-bottom shadow-sm mb-3">
-        <div class="card-body">
+        <fieldset class="card-body" disabled="@busy">
             @switch (activeTab)
             {
                 case "pay":
@@ -238,19 +238,19 @@ else
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">This Loan Limit</label>
-                            <input class="form-control text-end" value="@F(defaults?.ThisLoanLimit ?? 0)" readonly />
+                            <input class="form-control text-end" value="@(defaults == null ? "—" : F(defaults.ThisLoanLimit))" readonly />
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">Maximum Loan Limit</label>
-                            <input class="form-control text-end" value="@F(defaults?.MaxLoanLimit ?? 0)" readonly />
+                            <input class="form-control text-end" value="@(defaults == null ? "—" : F(defaults.MaxLoanLimit))" readonly />
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">Instalments Completed</label>
-                            <input class="form-control text-end" value="@(recov?.NoOfInstalmentsCompleted ?? 0)" readonly />
+                            <input class="form-control text-end" value="@(recov?.NoOfInstalmentsCompleted.ToString() ?? "—")" readonly />
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">Instalments Recovered</label>
-                            <input class="form-control text-end" value="@(recov?.NoOfInstalmentsRecovered ?? 0)" readonly />
+                            <input class="form-control text-end" value="@(recov?.NoOfInstalmentsRecovered.ToString() ?? "—")" readonly />
                         </div>
                     </div>
 
@@ -279,9 +279,9 @@ else
                             <h6>Assets</h6>
                             <table class="table table-sm small">
                                 <tbody>
-                                    <tr><td>Share Capital</td><td class="text-end">@F(recov?.MemberSC ?? member.MemberShareCapital)</td></tr>
-                                    <tr><td>Required Share Capital</td><td class="text-end">@F(recov?.RequiredSC ?? 0)</td></tr>
-                                    <tr><td>Thrift Deposit</td><td class="text-end">@F(recov?.MemberTD ?? member.MemberThriftDeposit)</td></tr>
+                                    <tr><td>Member Share Capital</td><td class="text-end">@F(recov?.MemberSC ?? member.MemberShareCapital)</td></tr>
+                                    <tr><td>Required Share Capital</td><td class="text-end">@(recov == null || recoverablesStale ? "—" : F(recov.RequiredSC))</td></tr>
+                                    <tr><td>Member Thrift Deposit Balance</td><td class="text-end">@F(recov?.MemberTD ?? member.MemberThriftDeposit)</td></tr>
                                     <tr><td>Family Welfare Deposit</td><td class="text-end">@F(recov?.MemberFWD ?? member.MemberFamilyWelfareDeposit)</td></tr>
                                 </tbody>
                             </table>
@@ -486,7 +486,7 @@ else
                     }
                     break;
             }
-        </div>
+        </fieldset>
     </div>
 
     @* ---------- Footer ---------- *@
@@ -798,18 +798,48 @@ else
 
     private async Task OnSchemeChanged()
     {
-        MarkStale();
-        defaults = null;
-        ClearSurety();
-        if (schemeId == 0) return;
+        busy = true;
+        try
+        {
+            if (await LoadSchemeDefaultsAsync())
+                await RefreshRecoverablesAsync();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
 
-        var d = await _httpClient.GetFromJsonAsync<SuretyLoanSchemeDefaultsVM>(
-            $"api/loansanction/GetSchemeDefaults/{schemeId}/{member.Mem_Id}/{loadedSanctionId}/{brCode}");
+    private async Task<bool> LoadSchemeDefaultsAsync()
+    {
+        ResetSchemeFigures();
+        alertMessage = null;
+        if (schemeId == 0) return false;
+
+        SuretyLoanSchemeDefaultsVM? d;
+        try
+        {
+            using var response = await _httpClient.GetAsync(
+                $"api/loansanction/GetSchemeDefaults/{schemeId}/{member.Mem_Id}/{loadedSanctionId}/{brCode}");
+            if (!response.IsSuccessStatusCode)
+            {
+                ShowAlert(false, await DescribeFailureAsync(response, "Could not load the loan scheme"));
+                schemeId = 0;
+                return false;
+            }
+            d = await response.Content.ReadFromJsonAsync<SuretyLoanSchemeDefaultsVM>();
+        }
+        catch (Exception ex)
+        {
+            ShowAlert(false, "Could not load the loan scheme: " + ex.Message);
+            schemeId = 0;
+            return false;
+        }
         if (d == null || !d.Found)
         {
             ShowAlert(false, d?.Message ?? "Could not load the loan scheme.");
             schemeId = 0;
-            return;
+            return false;
         }
 
         var blocking = d.Warnings.Where(w => w.Blocking).ToList();
@@ -817,7 +847,7 @@ else
         {
             await JSRuntime.InvokeVoidAsync("alert", string.Join("\n", blocking.Select(w => w.Message)));
             schemeId = 0;
-            return;
+            return false;
         }
 
         overrideStipulatedPeriod = false;
@@ -827,7 +857,7 @@ else
             if (!await JSRuntime.InvokeAsync<bool>("confirm", stipulated.Message))
             {
                 schemeId = 0;
-                return;
+                return false;
             }
             overrideStipulatedPeriod = true;
         }
@@ -838,10 +868,10 @@ else
         rateOfInterest = d.RateOfInterest;
         penalRate = d.PenalRate;
         firstDueDate = d.FirstDueDate;
-        await LoadSuretyDetailsAsync();
 
         var info = d.Warnings.Where(w => !w.Blocking && w.Code != "STIPULATED_PERIOD").Select(w => w.Message).ToList();
         if (info.Count > 0) ShowAlert(false, info);
+        return true;
     }
 
     private void MarkStale()
@@ -851,10 +881,10 @@ else
         showEligibility = false;
     }
 
-    private void EnforceInstalmentFloor()
+    private async Task EnforceInstalmentFloor()
     {
         if (instalmentAmount < calculatedInstalment) instalmentAmount = calculatedInstalment;
-        _ = RefreshEligibilityAsync();
+        await RefreshEligibilityAsync();
     }
 
     // =====================================================================
@@ -872,19 +902,30 @@ else
         busy = true;
         try
         {
-            var result = await FetchRecoverablesAsync();
-            if (result == null) return;
-            rows = result.Recoverables;
-            movedLoanIds.Clear();
-            movedDmIds.Clear();
-            recoverablesStale = false;
-            if (LoanBalance <= 0) ShowAlert(false, "Member does not have adequate loan balance.");
-            await RefreshEligibilityAsync();
+            alertMessage = null;
+            await RefreshRecoverablesAsync();
         }
         finally
         {
             busy = false;
         }
+    }
+
+    private async Task RefreshRecoverablesAsync()
+    {
+        MarkStale();
+        var result = await FetchRecoverablesAsync();
+        if (result == null)
+        {
+            await LoadSuretyDetailsAsync();
+            return;
+        }
+        rows = result.Recoverables;
+        movedLoanIds.Clear();
+        movedDmIds.Clear();
+        recoverablesStale = false;
+        if (LoanBalance <= 0) ShowAlert(false, "Member does not have adequate loan balance.");
+        await RefreshEligibilityAsync();
     }
 
     /// <summary>Fetches recoverable sources and the calculated instalment; leaves the chosen rows alone.</summary>
@@ -919,8 +960,9 @@ else
         pendingDeposits = result.PendingDeposits;
         selectedNonDed.Clear();
         selectedPending.Clear();
+        if (instalmentAmount == calculatedInstalment || instalmentAmount < result.InstalmentAmount)
+            instalmentAmount = result.InstalmentAmount;
         calculatedInstalment = result.InstalmentAmount;
-        if (instalmentAmount < calculatedInstalment) instalmentAmount = calculatedInstalment;
         return result;
     }
 
@@ -1228,8 +1270,7 @@ else
             basicPay = s.BasicPay; grossPay = s.GrossPay; societyDeduction = s.SocietyDeduction; totalDeductions = s.TotalDeductions;
 
             schemeId = s.Scheme_Id;
-            await OnSchemeChanged();
-            if (schemeId == 0) return; // blocked or cancelled
+            if (!await LoadSchemeDefaultsAsync()) return;
 
             // Saved terms override the scheme defaults.
             loanAmount = s.LoanAmount; periodOfLoan = s.PeriodOfLoan; rateOfInterest = s.RateOfInterest;
@@ -1290,6 +1331,16 @@ else
         basicPay = grossPay = societyDeduction = totalDeductions = 0;
         dobInput = null;
         schemeId = 0;
+        ResetSchemeFigures();
+        sanctionId = 0;
+        loadedSanctionId = 0;
+        savedThisEntry = false;
+        alertMessage = null;
+        alertReasons.Clear();
+    }
+
+    private void ResetSchemeFigures()
+    {
         defaults = null;
         loanAmount = rateOfInterest = penalRate = instalmentAmount = 0;
         periodOfLoan = calculatedInstalment = 0;
@@ -1305,11 +1356,8 @@ else
         eligibility = null;
         showEligibility = false;
         showDemand = false;
-        sanctionId = 0;
-        loadedSanctionId = 0;
-        savedThisEntry = false;
-        alertMessage = null;
-        alertReasons.Clear();
+        manualLedId = "0";
+        manualAmount = 0;
     }
 
     private bool TabComplete(string key) => key switch

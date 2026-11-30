@@ -146,15 +146,15 @@ namespace Infin8.Coapp.API.Controllers
             => Ok(await _sanctionHandler.GetPayDetailsAsync(memId, brCode));
 
         [HttpGet]
-        [Route("GetSchemeDefaults/{schemeId:int}/{memId:decimal}/{excludeSanctionId:decimal}/{brCode}")]
+        [Route("GetSchemeDefaults/{schemeId:long}/{memId:decimal}/{excludeSanctionId:decimal}/{brCode}")]
         public async Task<ActionResult<SuretyLoanSchemeDefaultsVM>> GetSchemeDefaults(long schemeId, decimal memId,
             decimal excludeSanctionId, string brCode)
             => Ok(await _sanctionHandler.GetSchemeDefaultsAsync(schemeId, memId, excludeSanctionId, BusinessDay(), brCode));
 
         [HttpGet]
-        [Route("GetSuretyDetails/{schemeId:int}/{suretyMemId:decimal}/{brCode}")]
+        [Route("GetSuretyDetails/{schemeId:long}/{suretyMemId:decimal}/{brCode}")]
         public async Task<ActionResult<EcsSuretyDetailsVM>> GetSuretyDetails(long schemeId, decimal suretyMemId, string brCode)
-            => Ok(await _sanctionHandler.GetSuretyDetailsAsync(schemeId, suretyMemId, brCode));
+            => Ok(await _sanctionHandler.GetSuretyDetailsAsync(schemeId, suretyMemId, BusinessDay(), brCode));
 
         /// <summary>Ledger dropdown for manual deductions — excludes cash and bank ledgers.</summary>
         [HttpGet]

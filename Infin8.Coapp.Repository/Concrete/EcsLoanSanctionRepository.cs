@@ -137,11 +137,11 @@ namespace Infin8.Coapp.Repository
             // Assets
             if (map != null)
             {
-                data.MemberShareCapital = await GetLedgerBalanceAsync(member.mem_id, map.ShareCapital_Led_Id, brCode);
-                data.MemberThriftDeposit = await GetDepositBalanceAsync(member.mem_id, map.ThriftDeposit_DMId, brCode);
-                data.MemberFamilyWelfareDeposit = await GetDepositBalanceAsync(member.mem_id, (int)map.FamilyWelfareDepsitDM_Id, brCode);
+                data.MemberShareCapital = await GetLedgerBalanceAsync(member.mem_id, map.ShareCapital_Led_Id, asOn, brCode);
+                data.MemberThriftDeposit = await GetDepositBalanceAsync(member.mem_id, map.ThriftDeposit_DMId, asOn, brCode);
+                data.MemberFamilyWelfareDeposit = await GetDepositBalanceAsync(member.mem_id, (int)map.FamilyWelfareDepsitDM_Id, asOn, brCode);
                 if (member.suretymem_id > 0)
-                    data.SuretyShareCapital = await GetLedgerBalanceAsync(member.suretymem_id, map.ShareCapital_Led_Id, brCode);
+                    data.SuretyShareCapital = await GetLedgerBalanceAsync(member.suretymem_id, map.ShareCapital_Led_Id, asOn, brCode);
             }
             return data;
         }
@@ -291,9 +291,7 @@ namespace Infin8.Coapp.Repository
                     PrlOD = g.Sum(x => x.trn.Prl_Dem) - g.Sum(x => x.trn.PrlColl_Amt),
                     IntOS = g.Sum(x => x.trn.IntCalc_Amt) - g.Sum(x => x.trn.IntColl_Amt),
                     PIBal = g.Sum(x => x.trn.PICalc_Amt) - g.Sum(x => x.trn.PIColl_Amt),
-                    MaxTrnSlNo = g.Max(x => x.trn.Trn_SlNo),
-                    DemandsRaised = g.Count(x => x.trn.Prl_Dem > 0),
-                    DemandsRecovered = g.Count(x => x.trn.PrlColl_Amt > 0)
+                    MaxTrnSlNo = g.Max(x => x.trn.Trn_SlNo)
                 }).ToListAsync();
 
             foreach (var r in rows)
@@ -307,6 +305,34 @@ namespace Infin8.Coapp.Repository
             return rows.Where(r => r.PrlOS > 0 || r.IntOS > 0 || r.PIBal > 0).ToList();
         }
 
+        public async Task<(int completed, int recovered)> GetPreviousInstalmentsAsync(decimal memId, long schemeId,
+            DateTime asOn, string brCode)
+        {
+            var end = asOn.Date.AddDays(1);
+            var previous = await (from l in CSISContext.Loan_Master
+                                  where l.Mem_Id == memId && l.Scheme_Id == schemeId && l.BrCode == brCode
+                                        && l.San_Date < end && !l.Loan_Delete && l.Voc_Status == "V"
+                                  orderby l.San_Date descending, l.Loan_Id descending
+                                  select new
+                                  {
+                                      l.FirstPrl_DueDate, l.Last_DueDate, l.AccountClosedDate, l.Inst_Amt,
+                                      Collected = (from t in CSISContext.Loan_Trn
+                                                   where t.Loan_Id == l.Loan_Id && t.BrCode == brCode && t.Trn_Date < end
+                                                         && !t.TrnTr_Delete && t.Voc_Status == "V"
+                                                   select (double?)t.PrlColl_Amt).Sum() ?? 0
+                                  }).FirstOrDefaultAsync();
+            if (previous == null) return (0, 0);
+
+            var through = asOn.Date;
+            if (previous.Last_DueDate < through) through = previous.Last_DueDate.Value.Date;
+            if (previous.AccountClosedDate < through) through = previous.AccountClosedDate.Value.Date;
+            int completed = previous.FirstPrl_DueDate is DateTime first && first.Date <= through
+                ? Utilities.GetMonthsBetween(first.Date, through) + 1 : 0;
+            // WinForms rounds the collected principal to the nearest instalment (Convert.ToInt16).
+            int recovered = previous.Inst_Amt > 0 ? Convert.ToInt32(previous.Collected / previous.Inst_Amt) : 0;
+            return (completed, recovered);
+        }
+
         public async Task<Dictionary<decimal, string>> GetLedgerNamesAsync(IEnumerable<decimal> ledIds, string brCode)
         {
             var ids = ledIds.Where(i => i > 0).Distinct().ToList();
@@ -318,19 +344,21 @@ namespace Infin8.Coapp.Repository
         }
 
         /// <summary>Member balance for a ledger = Σ receipts − Σ payments (share capital, deposits held).</summary>
-        public async Task<double> GetLedgerBalanceAsync(decimal memId, decimal ledId, string brCode)
+        public async Task<double> GetLedgerBalanceAsync(decimal memId, decimal ledId, DateTime asOn, string brCode)
         {
             if (ledId <= 0) return 0;
+            var end = asOn.Date.AddDays(1);
             return await (from t in CSISContext.Mem_Trn
-                          where t.Mem_Id == memId && t.Led_Id == ledId && !t.MemTrn_Delete && t.BrCode == brCode
+                          where t.Mem_Id == memId && t.Led_Id == ledId && t.Trn_Date < end && t.Voc_Status == "V" && !t.MemTrn_Delete && t.BrCode == brCode
                           select (double?)(t.Rpt_Amt - t.Pmt_Amt)).SumAsync() ?? 0;
         }
 
-        public async Task<double> GetDepositBalanceAsync(decimal memId, int dmId, string brCode)
+        public async Task<double> GetDepositBalanceAsync(decimal memId, int dmId, DateTime asOn, string brCode)
         {
             if (dmId <= 0) return 0;
+            var end = asOn.Date.AddDays(1);
             return await (from t in CSISContext.Deposit_Trn
-                          where t.Mem_Id == memId && t.Deposit_Id == dmId && t.Is_Active && t.BrCode == brCode
+                          where t.Mem_Id == memId && t.Deposit_Id == dmId && t.Trn_Date < end && t.Is_Active && t.BrCode == brCode
                           select (double?)(t.Receipt_Amount - t.Paid_Amount)).SumAsync() ?? 0;
         }
 
