@@ -1,5 +1,6 @@
 @* ECS Loan Recovery — acc 58 "Loan Receipt" (spec 11). Hosted by Member_Transaction.razor through DynamicComponent. *@
 @using Infin8.Coapp.Dto
+@using Infin8.Coapp.UI.Client.Components.ModalDialog
 @using Infin8.Coapp.Utility
 @using Infin8.Coapp.Utility.Enums
 @using Microsoft.AspNetCore.Authorization
@@ -67,6 +68,7 @@
                             <th class="text-end">Interest coll</th>
                             <th class="text-end">Principal coll</th>
                             <th class="text-end">Prl outstanding after</th>
+                            <th>Loan details</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -111,11 +113,35 @@
                                 <td class="text-end">@(a == null ? "" : F(a.IntColl))</td>
                                 <td class="text-end">@(a == null ? "" : F(a.PrlColl))</td>
                                 <td class="text-end">@(a == null ? "" : F(a.PrlOsAfter))</td>
+                                <td>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                                            aria-label="View details for loan @loan.Loan_No"
+                                            @onclick="() => detailLoan = loan">Details</button>
+                                </td>
                             </tr>
                         }
                     </tbody>
                 </table>
             </div>
+
+            @if (detailLoan is { } detail)
+            {
+                <ModalDialog Show="true" ShowChanged="@(_ => { detailLoan = null; })" Title="@($"Loan details · {detail.Loan_No}")">
+                    <div class="p-3">
+                        <p class="mb-3"><strong>@detail.Scheme_Name</strong> · As of @D(preview.ApplicationDate)</p>
+                        <dl class="row mb-0">
+                            <dt class="col-6">Instalment amount</dt><dd class="col-6">₹@F(detail.InstalmentAmount)</dd>
+                            <dt class="col-6">Principal pending from</dt><dd class="col-6">@(detail.PrlOverdue == 0 ? "No principal overdue" : detail.PrincipalPendingFrom?.ToString("dd-MM-yyyy") ?? "Unavailable")</dd>
+                            <dt class="col-6">First principal due date</dt><dd class="col-6">@(detail.FirstPrincipalDueDate?.ToString("dd-MM-yyyy") ?? "Unavailable")</dd>
+                            <dt class="col-6">Final due date</dt><dd class="col-6">@(detail.LastDueDate?.ToString("dd-MM-yyyy") ?? "Unavailable")</dd>
+                            <dt class="col-6">Amount disbursed</dt><dd class="col-6">₹@F(detail.TotalDisbursed)</dd>
+                            <dt class="col-6">Principal collected</dt><dd class="col-6">₹@F(detail.TotalPrlCollection)</dd>
+                            <dt class="col-6">Principal outstanding</dt><dd class="col-6">₹@F(detail.PrlOutstanding)</dd>
+                            <dt class="col-6">Principal overdue</dt><dd class="col-6">₹@F(detail.PrlOverdue)</dd>
+                        </dl>
+                    </div>
+                </ModalDialog>
+            }
 
             <div class="row g-3 align-items-end">
                 <div class="col-md-4">
@@ -173,6 +199,7 @@
     private string? errorMessage;
 
     private EcsLoanRecoveryPreviewVM preview = new();
+    private EcsLoanRecoveryLoanVM? detailLoan;
     private readonly HashSet<decimal> selectedIds = new();
     private Dictionary<decimal, EcsAppropriationLineVM> appropriation = new();
     private double totalRecoverable, totalToClose;

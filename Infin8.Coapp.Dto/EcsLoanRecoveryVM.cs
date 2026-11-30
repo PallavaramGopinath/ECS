@@ -15,6 +15,10 @@ namespace Infin8.Coapp.Dto
         public long Scheme_Id { get; set; }
         public string? Scheme_Name { get; set; }
         public DateTime? Disb_Date { get; set; }
+        public double InstalmentAmount { get; set; }
+        public DateTime? FirstPrincipalDueDate { get; set; }
+        public DateTime? LastDueDate { get; set; }
+        public DateTime? PrincipalPendingFrom { get; set; }
         public double Roi { get; set; }
         public double Pi { get; set; }
 

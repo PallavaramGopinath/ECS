@@ -102,6 +102,7 @@ namespace Infin8.Coapp.BusinessLogic
             loan.TotalPrlCollection = R2(prlColl);
             loan.PrlOutstanding = R2(Math.Max(0, disb - prlColl));
             loan.PrlOverdue = R2(Math.Max(0, dem - prlColl));   // negative = advance principal → 0
+            loan.PrincipalPendingFrom = GetPrincipalPendingFrom(rows, loan.PrlOverdue);
             loan.IntOverdue = R2(Math.Max(0, intCalc - intColl));
             loan.PIOverdue = R2(Math.Max(0, piCalc - piColl));
 
@@ -130,6 +131,19 @@ namespace Infin8.Coapp.BusinessLogic
             double interestAndPenal = loan.IntOverdue + loan.IntNow + loan.PIOverdue + loan.PINow;
             loan.Recoverable = R2(loan.PrlOverdue + interestAndPenal);
             loan.ToClose = R2(loan.PrlOutstanding + interestAndPenal);
+        }
+
+        private static DateTime? GetPrincipalPendingFrom(List<Loan_Trn> rows, double overdue)
+        {
+            if (overdue <= 0) return null;
+
+            // Collections cover the oldest demands first, so the remaining balance spans the newest demands.
+            foreach (var demand in rows.Where(t => t.Prl_Dem > 0).OrderByDescending(t => t.Due_Date ?? t.Trn_Date))
+            {
+                overdue -= demand.Prl_Dem;
+                if (overdue < Tolerance) return demand.Due_Date ?? demand.Trn_Date;
+            }
+            return null;
         }
 
         private async Task<HashSet<decimal>> GetPendingLoanIdsAsync(decimal memId, string brCode, decimal excludeStagingId)
