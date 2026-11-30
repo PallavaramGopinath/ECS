@@ -133,7 +133,6 @@
                             <dt class="col-6">Instalment amount</dt><dd class="col-6">₹@F(detail.InstalmentAmount)</dd>
                             <dt class="col-6">Principal pending from</dt><dd class="col-6">@(detail.PrlOverdue == 0 ? "No principal overdue" : detail.PrincipalPendingFrom?.ToString("dd-MM-yyyy") ?? "Unavailable")</dd>
                             <dt class="col-6">First principal due date</dt><dd class="col-6">@(detail.FirstPrincipalDueDate?.ToString("dd-MM-yyyy") ?? "Unavailable")</dd>
-                            <dt class="col-6">Final due date</dt><dd class="col-6">@(detail.LastDueDate?.ToString("dd-MM-yyyy") ?? "Unavailable")</dd>
                             <dt class="col-6">Amount disbursed</dt><dd class="col-6">₹@F(detail.TotalDisbursed)</dd>
                             <dt class="col-6">Principal collected</dt><dd class="col-6">₹@F(detail.TotalPrlCollection)</dd>
                             <dt class="col-6">Principal outstanding</dt><dd class="col-6">₹@F(detail.PrlOutstanding)</dd>

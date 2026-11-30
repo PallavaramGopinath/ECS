@@ -75,19 +75,16 @@ namespace API.Controllers
 
         [HttpGet]
         [Route("GetCashBalanceAsOnDate")]
-        public async Task<ActionResult<double>> GetCashBalanceAsOnDate( [FromQuery] decimal yrId, [FromQuery] DateTime asOnDate, [FromQuery] string brCode)
+        public async Task<ActionResult<double>> GetCashBalanceAsOnDate([FromQuery] decimal yrId, [FromQuery] DateTime asOnDate, [FromQuery] string brCode)
         {
-            double ledBalance = 0;
             try
             {
-                ledBalance = await _accountsHandler.GetCashBalanceAsOnDate( yrId, asOnDate, brCode);
+                return Ok(await _accountsHandler.GetCashBalanceAsOnDate(yrId, asOnDate, brCode));
             }
-            catch (Exception)
+            catch (KeyNotFoundException ex)
             {
-                return NotFound();
+                return NotFound(ex.Message);
             }
-
-            return Ok(ledBalance);
         }
 
         [HttpGet]

@@ -35,7 +35,7 @@
                 <div class="card">
                     <div class="card-header bg-secondary text-white d-flex flex-row justify-content-between">
                         <div><h5 class="mb-0">Member Information</h5></div>
-                        <div class="fs-3 text"><p> Cash Balance :  @transaction.Cash_Led_Balance</p></div>
+                        <div class="fs-3 text"><p>Cash Balance : @(cashBalanceStatus ?? $"₹{transaction.Cash_Led_Balance:N2}")</p></div>
                     </div>
                     <div class="card-body">
                         <div class="row mb-3">
@@ -289,7 +289,7 @@
 
         <div class="row">
             <div class="col-12 text-end">
-                <button type="button" class="btn btn-secondary me-2" @onclick="ResetForm">Reset</button>
+                <button type="button" class="btn btn-secondary me-2" disabled="@(!_isDataLoaded)" @onclick="ResetForm">Reset</button>
                 <button type="submit" class="btn btn-success">Make Transaction</button>
                 @* @onclick="SaveTransaction" *@
             </div>
@@ -328,6 +328,7 @@
     private bool isTransactionSection = false;
     private bool showErrorMessage = false;
     private string errorMessage = "";
+    private string? cashBalanceStatus = "Loading…";
     private Type? currentComponent;
     private Type? viewComponent;
     private Dictionary<string, object> parameters = new();
@@ -429,9 +430,7 @@
             if (transactionItems != null) AllAccountTransaction = transactionItems;
             // isFirstRender = true;
             _isDataLoaded = true;
-            string formatedDate = transaction.Transaction_Date.ToString("yyyy-MM-dd");
-            var cashBalance = await _httpClient.GetFromJsonAsync<double>($"api/Accounts/GetCashBalanceAsOnDate?yrId={transaction.Yr_Id}&asonDate={formatedDate}&brCode={brCode}");
-            transaction.Cash_Led_Balance = cashBalance;
+            await LoadCashBalanceAsync();
             StateHasChanged();
             TransactionState.OnInitiate += GetIntiatedAccountsFromStaging;
         }
@@ -2607,14 +2606,27 @@
         // await TransactionService.SaveMemberTransaction(transaction, transactionAccountsList);
 
         await JSRuntime.InvokeVoidAsync("alert", "Transaction saved successfully!");
-        ResetForm();
+        await ResetForm();
+    }
+
+    private async Task LoadCashBalanceAsync()
+    {
+        cashBalanceStatus = "Loading…";
+        try
+        {
+            var url = FormattableString.Invariant($"api/Accounts/GetCashBalanceAsOnDate?yrId={transaction.Yr_Id}&asOnDate={transaction.Transaction_Date:yyyy-MM-dd}&brCode={Uri.EscapeDataString(brCode)}");
+            transaction.Cash_Led_Balance = await _httpClient.GetFromJsonAsync<double>(url);
+            cashBalanceStatus = null;
+        }
+        catch (HttpRequestException ex)
+        {
+            cashBalanceStatus = ex.StatusCode == HttpStatusCode.NotFound ? "Cash ledger not configured" : "Unavailable";
+        }
     }
 
     private async Task ResetForm()
     {
-        string formatedDate = transaction.Transaction_Date.ToString("yyyy-MM-dd");
-        var cashBalance = await _httpClient.GetFromJsonAsync<double>($"api/Accounts/GetCashBalanceAsOnDate?yrId={transaction.Yr_Id}&asonDate={formatedDate}&brCode={brCode}");
-
+        await LoadCashBalanceAsync();
         transaction.Member_Id = 0;
         transaction.Member_No = "";
         transaction.Member_Name = "";
@@ -2624,7 +2636,6 @@
         transaction.Cash_Adjustment = 0;
         transaction.Account_Id = 0;
         transaction.Ledger_Id = 0;
-        transaction.Cash_Led_Balance = cashBalance;
 
         isDdlCashAdjustmentDisable = false;
         isMemberNoDisable = false;
@@ -2663,7 +2674,12 @@
         }
         double cashReceipt = transactionAccountsList.Sum(x => x.CashReceipt);
         double cashPayment = transactionAccountsList.Sum(x => x.CashPayment);
-        if (transaction.Cash_Led_Balance + cashReceipt - cashPayment < 0)
+        if (cashBalanceStatus != null && cashPayment > cashReceipt)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", "The cash balance is unavailable. Reload the balance before making this payment.");
+            return;
+        }
+        if (cashBalanceStatus == null && transaction.Cash_Led_Balance + cashReceipt - cashPayment < 0)
         {
             await JSRuntime.InvokeVoidAsync("alert", "Cash payment excees the cash balance");
             return;
@@ -2678,6 +2694,7 @@
                 await ResetForm();
                 StateHasChanged();
                 await JSRuntime.InvokeVoidAsync("alert", "Transaction made successfully!");
+                return;
             }
             else
             {
@@ -2685,7 +2702,7 @@
             }
 
         }
-        ResetForm();
+        await ResetForm();
     }
 
     private bool isComponent(decimal Account_Id)

@@ -483,102 +483,42 @@ namespace Infin8.Coapp.Repository
             return ledgerOB;
         }
 
-        public async Task<double> GetCashBalanceAsOnDate( decimal yrId, DateTime asOnDate, string brCode)
+        public async Task<double> GetCashBalanceAsOnDate(decimal yrId, DateTime asOnDate, string brCode)
         {
-            double ledgerOB = 0;
-            double rptAmt = 0;
-            double pmtAmt = 0;
-            int fnlId = 0;
-            decimal cashLedId = 0;
-            LedgerBalanceModel ledObj = new LedgerBalanceModel();
-            LedgerReceiptAndPaymentsModel ledRptAndPmt = new LedgerReceiptAndPaymentsModel();
-            try
-            {
-                /// Get Cash Ledger Id
-                cashLedId = await CSISContext.Map_General.Select(x => x.Cash_Led_Id).FirstAsync();
-                /// Get OB and final Ledger Id
-                #region linq
-                var ledObjTmp = await (from trn in CSISContext.Fin_Ledger_Trn
-                                       join ledger in CSISContext.Fin_Ledger
-                                           on trn.Led_Id equals ledger.Led_Id
-                                       join grp in CSISContext.Fin_Ledger_Grp
-                                           on ledger.Grp_Id equals grp.Grp_Id
-                                       where trn.Yr_Id == yrId
-                                          && trn.LedgerTrn_Delete == false
-                                          && ledger.Led_Delete == false
-                                          && trn.Led_Id == cashLedId
-                                          && trn.BrCode == brCode
-                                          && ledger.BrCode == brCode
-                                          && trn.BrCode == brCode
-                                       select new LedgerBalanceModel
-                                       {
-                                           LedgerBalance = trn.OB_Amt,
-                                           FnlId = grp.Fnl_Id
-                                       }).FirstOrDefaultAsync();
-                if (ledObjTmp != null) ledObj = ledObjTmp;
-                #endregion 
+            var day = asOnDate.Date;
+            var nextDay = day.AddDays(1);
 
-                if (ledObj != null)
-                {
-                    ledgerOB = Convert.ToDouble(ledObj.LedgerBalance);
-                    fnlId = Convert.ToInt16(ledObj.FnlId);
-                }
-                else
-                {
-                    ledgerOB = 0;
-                    fnlId = 0;
-                }
-                /// Get receipt and payment amount
-                #region linq
-                var ledRptAndPmtTmp = await (from voucher in CSISContext.Fin_Voucher
-                                             join voucherTr in CSISContext.Fin_Voucher_Trn
-                                                 on voucher.Voc_Id equals voucherTr.Voc_Id
-                                             where voucher.Yr_Id == yrId
-                                                && voucherTr.Led_Id == cashLedId
-                                                && voucherTr.FinVocTr_Delete == false
-                                                && voucher.Voc_Delete == false
-                                                && voucher.BrCode == brCode
-                                                && voucherTr.BrCode == brCode
-                                             select new { voucherTr.Voc_Rpt, voucherTr.Voc_Pmt })
-                  .GroupBy(x => 1) // Group by a constant for single-row aggregation
-                  .Select(g => new LedgerReceiptAndPaymentsModel
-                  {
-                      ReceiptAmount = g.Sum(x => x.Voc_Rpt),
-                      PaymentAmount = g.Sum(x => x.Voc_Pmt)
-                  })
-                  .FirstOrDefaultAsync();
-                if (ledRptAndPmtTmp != null) ledRptAndPmt = ledRptAndPmtTmp;
-                #endregion 
+            var cashLedgers = from mapping in CSISContext.Map_General
+                              join ledger in CSISContext.Fin_Ledger on mapping.Cash_Led_Id equals ledger.Led_Id
+                              where mapping.BrCode == brCode && ledger.BrCode == brCode && !ledger.Led_Delete
+                                    && mapping.Cash_Led_Id > 0
+                              select ledger;
 
-                if (ledRptAndPmt != null)
-                {
-                    rptAmt = Convert.ToDouble(ledRptAndPmt.ReceiptAmount);
-                    pmtAmt = Convert.ToDouble(ledRptAndPmt.PaymentAmount);
-                }
-                /// calculate ledger balance
-                ledgerOB += rptAmt - pmtAmt;
+            var posted = from voucher in CSISContext.Fin_Voucher
+                         join line in CSISContext.Fin_Voucher_Trn on voucher.Voc_Id equals line.Voc_Id
+                         where voucher.BrCode == brCode && line.BrCode == brCode && voucher.Yr_Id == yrId
+                               && voucher.Voc_Date < nextDay && !voucher.Voc_Delete && !line.FinVocTr_Delete
+                               && voucher.Voc_Status == "V" && line.Voc_Status == "V"
+                         select line;
 
-                var query = from master in CSISContext.Staging_Master
-                            join details in CSISContext.Staging_Details on master.Staging_Id equals details.Staging_Id
-                            where master.Created_Date == asOnDate && master.Staging_Status == "M"
-                            group details by 1 into g
-                            select new
-                            {
-                                Receipt = g.Sum(d => d.CashReceipt_Amount),
-                                Payment = g.Sum(d => d.CashPayment_Amount)
-                            };
+            var pending = from master in CSISContext.Staging_Master
+                          join line in CSISContext.Staging_Details on master.Staging_Id equals line.Staging_Id
+                          where master.BrCode == brCode && line.BrCode == brCode
+                                && master.Created_Date >= day && master.Created_Date < nextDay
+                                && master.Staging_Status == "M" && line.Staging_Status == "M"
+                          select line;
 
-                var result = await query.FirstOrDefaultAsync();
-                if (result != null)
-                {
-                    ledgerOB += Convert.ToDouble(result.Receipt) - Convert.ToDouble(result.Payment);
-                }
-            }
-            catch (Exception)
-            {
-                throw;
-            }
-            return ledgerOB;
+            // Read posted and pending cash in one database snapshot, including during Checker approval.
+            var balances = from ledger in cashLedgers
+                           let opening = CSISContext.Fin_Ledger_Trn
+                               .Where(t => t.Led_Id == ledger.Led_Id && t.BrCode == brCode && t.Yr_Id == yrId && !t.LedgerTrn_Delete)
+                               .Select(t => t.OB_Amt).FirstOrDefault()
+                           let postedCash = posted.Where(t => t.Led_Id == ledger.Led_Id).Sum(t => t.Voc_Rpt - t.Voc_Pmt)
+                           let pendingCash = pending.Where(t => t.BrCode == ledger.BrCode).Sum(t => t.CashReceipt_Amount - t.CashPayment_Amount)
+                           select (double?)(opening + postedCash + pendingCash);
+
+            return await balances.FirstOrDefaultAsync()
+                ?? throw new KeyNotFoundException("The branch has no active cash ledger configured.");
         }
 
         public async Task<DtoLedgerBalance> GetLedgerBalanceWithFnlId(decimal ledId, decimal yrId, DateTime upToDate, string brCode)
