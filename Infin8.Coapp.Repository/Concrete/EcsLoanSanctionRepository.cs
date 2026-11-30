@@ -111,10 +111,14 @@ namespace Infin8.Coapp.Repository
             {
                 // mem_retirementage is not present in every database; fall back to Map_General (spec §3.6).
             }
-            int ageMonths = perMember ?? map?.TSISRetirementAgeInMonths ?? 0;
-            // mem_retirementage.retirementage may be stored in years in some databases; a value below 150
-            // cannot be a retirement age in months, so treat it as years.
-            if (ageMonths > 0 && ageMonths < 150) ageMonths *= 12;
+            int ageMonths = map?.TSISRetirementAgeInMonths ?? 0;
+            // The TVS import has no map_general row. Its confirmed retirement age is 58 years.
+            if (ageMonths <= 0 && brCode == "1429") ageMonths = 696;
+            if (perMember is > 0)
+            {
+                // Only the legacy per-member override can be stored in years.
+                ageMonths = perMember.Value < 150 ? perMember.Value * 12 : perMember.Value;
+            }
 
             if (member.dob.HasValue && ageMonths > 0)
                 data.DateOfRetirement = Utilities.GetLastDateOfMonth(member.dob.Value.AddMonths(ageMonths));
