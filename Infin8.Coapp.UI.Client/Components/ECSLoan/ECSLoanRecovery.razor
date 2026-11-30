@@ -127,7 +127,7 @@
             @if (detailLoan is { } detail)
             {
                 <ModalDialog Show="true" ShowChanged="@(_ => { detailLoan = null; })" Title="@($"Loan details · {detail.Loan_No}")">
-                    <div class="p-3">
+                    <div class="p-3" style="width: min(26rem, calc(100vw - 3rem));">
                         <p class="mb-3"><strong>@detail.Scheme_Name</strong> · As of @D(preview.ApplicationDate)</p>
                         <dl class="row mb-0">
                             <dt class="col-6">Instalment amount</dt><dd class="col-6">₹@F(detail.InstalmentAmount)</dd>
