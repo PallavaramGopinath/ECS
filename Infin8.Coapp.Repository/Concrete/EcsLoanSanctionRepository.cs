@@ -48,23 +48,39 @@ namespace Infin8.Coapp.Repository
             return await BuildMemberDataAsync(member, map, asOn, brCode);
         }
 
-        public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode)
+        public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode, decimal? suretyFor = null)
         {
             // Treat LIKE wildcards in a typed number or name as literal characters.
             var pattern = "%" + term.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
-            return (from m in CSISContext.mem_master
-                    where m.brcode == brCode && !m.memberdelete && !m.isaccountclosed
-                          && (EF.Functions.ILike(m.memberno!, pattern, @"\") || EF.Functions.ILike(m.perno!, pattern, @"\")
+            var members = suretyFor.HasValue ? SuretyCandidates(suretyFor.Value, brCode)
+                : CSISContext.mem_master.Where(m => m.brcode == brCode && !m.memberdelete && !m.isaccountclosed);
+            return (from m in members
+                    where (EF.Functions.ILike(m.memberno!, pattern, @"\") || EF.Functions.ILike(m.perno!, pattern, @"\")
                            || EF.Functions.ILike(m.membername!, pattern, @"\") || EF.Functions.ILike(m.fathername!, pattern, @"\"))
                     orderby (m.memberno == term || m.perno == term) descending, m.membername, m.memberno, m.mem_id
                     select new SanctionMemberMatch(m.mem_id, m.memberno, m.perno, m.membername, m.fathername))
                    .Take(SanctionMemberMatch.ResultLimit).ToListAsync();
         }
 
+        private IQueryable<mem_master> SuretyCandidates(decimal borrowerId, string brCode) =>
+            CSISContext.mem_master.Where(m => m.brcode == brCode && m.mem_id > 0 && m.mem_id != borrowerId
+                                              && !m.memberdelete && !m.isaccountclosed && !m.ismemexpired);
+
+        public async Task AssignMissingSuretyAsync(decimal memId, decimal suretyId, string brCode)
+        {
+            var candidates = SuretyCandidates(memId, brCode);
+            // A single conditional update also protects a valid assignment made by another clerk.
+            await CSISContext.mem_master
+                .Where(m => m.mem_id == memId && m.brcode == brCode && !m.memberdelete && !m.isaccountclosed
+                            && candidates.Any(s => s.mem_id == suretyId)
+                            && !candidates.Any(s => s.mem_id == m.suretymem_id))
+                .ExecuteUpdateAsync(update => update.SetProperty(m => m.suretymem_id, suretyId));
+        }
+
         public async Task<SuretyLoanSanctionDataVM> GetMemberByIdAsync(decimal memId, DateTime asOn, string brCode, bool openOnly = false)
         {
             var map = await (from g in CSISContext.Map_General where g.BrCode == brCode select g).FirstOrDefaultAsync();
-            var member = await (from m in CSISContext.mem_master
+            var member = await (from m in CSISContext.mem_master.AsNoTracking()
                                 where m.mem_id == memId && !m.memberdelete && m.brcode == brCode && (!openOnly || !m.isaccountclosed)
                                 select m).FirstOrDefaultAsync();
             if (member == null)
@@ -121,14 +137,14 @@ namespace Infin8.Coapp.Repository
             }
 
             // Surety
-            data.SuretyMem_Id = member.suretymem_id;
             if (member.suretymem_id > 0)
             {
-                var surety = await (from m in CSISContext.mem_master
-                                    where m.mem_id == member.suretymem_id && !m.memberdelete && m.brcode == brCode
+                var surety = await (from m in SuretyCandidates(member.mem_id, brCode)
+                                    where m.mem_id == member.suretymem_id
                                     select new { m.memberno, m.membername }).FirstOrDefaultAsync();
                 if (surety != null)
                 {
+                    data.SuretyMem_Id = member.suretymem_id;
                     data.SuretyMemberNo = surety.memberno;
                     data.SuretyMemberName = surety.membername;
                 }
@@ -140,8 +156,8 @@ namespace Infin8.Coapp.Repository
                 data.MemberShareCapital = await GetLedgerBalanceAsync(member.mem_id, map.ShareCapital_Led_Id, asOn, brCode);
                 data.MemberThriftDeposit = await GetDepositBalanceAsync(member.mem_id, map.ThriftDeposit_DMId, asOn, brCode);
                 data.MemberFamilyWelfareDeposit = await GetDepositBalanceAsync(member.mem_id, (int)map.FamilyWelfareDepsitDM_Id, asOn, brCode);
-                if (member.suretymem_id > 0)
-                    data.SuretyShareCapital = await GetLedgerBalanceAsync(member.suretymem_id, map.ShareCapital_Led_Id, asOn, brCode);
+                if (data.SuretyMem_Id > 0)
+                    data.SuretyShareCapital = await GetLedgerBalanceAsync(data.SuretyMem_Id, map.ShareCapital_Led_Id, asOn, brCode);
             }
             return data;
         }
@@ -149,10 +165,10 @@ namespace Infin8.Coapp.Repository
         private async Task<mem_master?> FindMemberAsync(string number, bool byMemNo, string brCode)
         {
             return byMemNo
-                ? await (from m in CSISContext.mem_master
+                ? await (from m in CSISContext.mem_master.AsNoTracking()
                          where m.memberno == number && !m.memberdelete && !m.isaccountclosed && m.brcode == brCode
                          select m).FirstOrDefaultAsync()
-                : await (from m in CSISContext.mem_master
+                : await (from m in CSISContext.mem_master.AsNoTracking()
                          where m.perno == number && !m.memberdelete && !m.isaccountclosed && m.brcode == brCode
                          select m).FirstOrDefaultAsync();
         }

@@ -113,12 +113,12 @@ namespace Infin8.Coapp.API.Controllers
         }
 
         [HttpGet("SearchMembers")]
-        public async Task<ActionResult<List<SanctionMemberMatch>>> SearchMembers([FromQuery] string term)
+        public async Task<ActionResult<List<SanctionMemberMatch>>> SearchMembers([FromQuery] string term, [FromQuery] decimal? suretyFor = null)
         {
             var ctx = UserContext();
             if (!await IsEcsAsync(ctx.BrCode)) return NotEcs();
             if (string.IsNullOrWhiteSpace(term)) return BadRequest();
-            return Ok(await _sanctionHandler.SearchMembersAsync(term.Trim(), ctx.BrCode));
+            return Ok(await _sanctionHandler.SearchMembersAsync(term.Trim(), ctx.BrCode, suretyFor));
         }
 
         [HttpGet("SelectedMember/{memId:decimal}")]
@@ -127,6 +127,17 @@ namespace Infin8.Coapp.API.Controllers
             var ctx = UserContext();
             if (!await IsEcsAsync(ctx.BrCode)) return NotEcs();
             return Ok(await _sanctionHandler.GetSelectedMemberAsync(memId, ctx.CurrentDate, ctx.BrCode));
+        }
+
+        [Authorize(Roles = "Admin,Maker,Checker")]
+        [HttpPost("AssignSurety/{memId:decimal}/{suretyId:decimal}")]
+        public async Task<ActionResult<SuretyLoanSanctionDataVM>> AssignSurety(decimal memId, decimal suretyId)
+        {
+            var ctx = UserContext();
+            if (!await IsEcsAsync(ctx.BrCode)) return NotEcs();
+            if (memId <= 0 || suretyId <= 0 || memId == suretyId)
+                return BadRequest(new SanctionSaveResultVM { Message = "Select a different member as surety." });
+            return Ok(await _sanctionHandler.AssignMissingSuretyAsync(memId, suretyId, ctx.CurrentDate, ctx.BrCode));
         }
 
         /// <summary>Records a missing date of birth in mem_master; returns the member with service recomputed.</summary>

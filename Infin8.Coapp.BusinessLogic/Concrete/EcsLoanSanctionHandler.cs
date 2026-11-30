@@ -57,11 +57,23 @@ namespace Infin8.Coapp.BusinessLogic
         public Task<EcsPayDetailsVM> GetPayDetailsAsync(decimal memId, string brCode)
             => _unitOfWork.EcsLoanSanction.GetPayDetailsAsync(memId, brCode);
 
-        public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode)
-            => _unitOfWork.EcsLoanSanction.SearchMembersAsync(term, brCode);
+        public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode, decimal? suretyFor = null)
+            => _unitOfWork.EcsLoanSanction.SearchMembersAsync(term, brCode, suretyFor);
 
         public Task<SuretyLoanSanctionDataVM> GetSelectedMemberAsync(decimal memId, DateTime asOn, string brCode)
             => _unitOfWork.EcsLoanSanction.GetMemberByIdAsync(memId, asOn, brCode, openOnly: true);
+
+        public async Task<SuretyLoanSanctionDataVM> AssignMissingSuretyAsync(decimal memId, decimal suretyId, DateTime asOn, string brCode)
+        {
+            var repo = _unitOfWork.EcsLoanSanction;
+            await repo.AssignMissingSuretyAsync(memId, suretyId, brCode);
+            var member = await repo.GetMemberByIdAsync(memId, asOn, brCode, openOnly: true);
+            if (member.Found && member.SuretyMem_Id != suretyId)
+                member.Message = member.SuretyMem_Id > 0
+                    ? "This member already has a registered surety. The current surety is shown."
+                    : "Select another open member of this branch as surety.";
+            return member;
+        }
 
         public async Task<SuretyLoanSanctionDataVM> UpdateMemberDobAsync(EcsMemberDobVM vm, DateTime asOn, string brCode)
         {
@@ -463,8 +475,10 @@ namespace Infin8.Coapp.BusinessLogic
             if (vm.InstalmentAmount <= 0) errors.Add("Instalment amount must be greater than zero.");
             if (vm.FirstDueDate == null || vm.FirstDueDate.Value.Day != 1 || vm.FirstDueDate.Value.Date < date)
                 errors.Add("First due date must be the 1st of a month, on or after the sanction date.");
-            if (scheme.IssurityMemberRequired == 1 && vm.SuretyMem_Id <= 0)
-                errors.Add("Surety is required for this loan scheme.");
+            if (scheme.IssurityMemberRequired == 1 && member.SuretyMem_Id <= 0)
+                errors.Add("A surety is required for this loan scheme. Assign a surety to the member before saving.");
+            else if (scheme.IssurityMemberRequired == 1 && vm.SuretyMem_Id != member.SuretyMem_Id)
+                errors.Add("The registered surety has changed. Reload the member and check the recoverables before saving.");
             if (scheme.MaximumLoanAmount > 0 && vm.LoanAmount > scheme.MaximumLoanAmount)
                 errors.Add($"Loan amount exceeds this loan's limit of {scheme.MaximumLoanAmount:0}.");
 

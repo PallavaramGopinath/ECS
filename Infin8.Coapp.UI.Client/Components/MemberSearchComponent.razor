@@ -41,6 +41,7 @@
 </section>
 
 @code {
+    [Parameter] public decimal? SuretyFor { get; set; }
     [Parameter] public string InitialTerm { get; set; } = "";
     [Parameter] public EventCallback<SanctionMemberMatch> OnMemberSelected { get; set; }
 
@@ -70,8 +71,9 @@
         searching = true;
         try
         {
-            matches = await Http.GetFromJsonAsync<List<SanctionMemberMatch>>(
-                $"api/loansanction/SearchMembers?term={Uri.EscapeDataString(term.Trim())}") ?? [];
+            var url = $"api/loansanction/SearchMembers?term={Uri.EscapeDataString(term.Trim())}";
+            if (SuretyFor.HasValue) url += $"&suretyFor={SuretyFor.Value}";
+            matches = await Http.GetFromJsonAsync<List<SanctionMemberMatch>>(url) ?? [];
         }
         catch (HttpRequestException)
         {

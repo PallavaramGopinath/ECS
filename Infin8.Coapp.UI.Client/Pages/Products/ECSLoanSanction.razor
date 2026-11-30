@@ -96,6 +96,30 @@ else
         </div>
     </div>
 
+    @if (MissingRequiredSurety)
+    {
+        <fieldset class="alert alert-warning" disabled="@busy">
+            <legend class="float-none w-auto fs-6 fw-semibold mb-1">Surety required</legend>
+            <p class="mb-2">Assign a surety to this member before saving the loan sanction.</p>
+            @if (searchingForSurety)
+            {
+                <MemberSearchComponent SuretyFor="@member.Mem_Id" OnMemberSelected="SelectSurety" />
+                <button type="button" class="btn btn-outline-secondary btn-sm mt-2" @onclick="() => searchingForSurety = false">Cancel search</button>
+            }
+            else
+            {
+                @if (selectedSurety != null)
+                {
+                    <span class="me-2">@selectedSurety.MemberNo · @selectedSurety.MemberName</span>
+                    <button type="button" class="btn btn-primary btn-sm" @onclick="SaveSuretyAsync">Save Surety</button>
+                }
+                <button type="button" class="btn btn-outline-primary btn-sm" @onclick="() => searchingForSurety = true">
+                    @(selectedSurety == null ? "Find Surety" : "Choose another surety")
+                </button>
+            }
+        </fieldset>
+    }
+
     @if (member.ServiceErrors.Count > 0)
     {
         <div class="alert alert-danger" role="alert">
@@ -313,7 +337,7 @@ else
                         </div>
                     </div>
 
-                    @if (defaults?.IsSuretyRequired == true)
+                    @if (defaults?.IsSuretyRequired == true && !MissingRequiredSurety)
                     {
                         <fieldset class="border rounded p-3 mt-2">
                             <legend class="float-none w-auto px-2 fs-6 mb-0">Surety Details</legend>
@@ -569,6 +593,8 @@ else
     // Member + pay
     private string memberNo = "";
     private bool showMemberSearch;
+    private bool searchingForSurety;
+    private SanctionMemberMatch? selectedSurety;
     private string? lookupMessage;
     private SuretyLoanSanctionDataVM member = new();
     private double basicPay, grossPay, societyDeduction, totalDeductions;
@@ -623,8 +649,9 @@ else
     private double LoanBalance => loanAmount - TotalRecoverable;
     private double ExistingDemand => nonDeductable.Where(n => !movedLoanIds.Contains(n.LoanId)).Sum(n => n.DemandAmount);
     private bool HasService => member.Found && member.ServiceInMonths > 0;
+    private bool MissingRequiredSurety => defaults?.IsSuretyRequired == true && member.SuretyMem_Id <= 0;
     private bool CanSave => !busy && !savedThisEntry && HasService && schemeId > 0 && !recoverablesStale && recov != null
-                            && eligibility?.IsEligible == true && LoanBalance > 0 && !SuretyHasBlockingOverdue;
+                            && eligibility?.IsEligible == true && LoanBalance > 0 && !MissingRequiredSurety && !SuretyHasBlockingOverdue;
     /// <summary>The surety has an overdue in an ECS (Loan_Type 1) loan — the sanction cannot be saved.</summary>
     private bool SuretyHasBlockingOverdue => suretyOverdues.Any(o => o.BlocksSanction);
     private string SuretyOverdueMessage =>
@@ -726,6 +753,47 @@ else
         }
     }
 
+    private void SelectSurety(SanctionMemberMatch match)
+    {
+        selectedSurety = match;
+        searchingForSurety = false;
+    }
+
+    private async Task SaveSuretyAsync()
+    {
+        if (busy || !MissingRequiredSurety || selectedSurety == null) return;
+        busy = true;
+        try
+        {
+            using var response = await _httpClient.PostAsync(
+                $"api/loansanction/AssignSurety/{member.Mem_Id}/{selectedSurety.MemId}", null);
+            if (!response.IsSuccessStatusCode)
+            {
+                ShowAlert(false, await DescribeFailureAsync(response, "Could not save the surety"));
+                return;
+            }
+            var result = await response.Content.ReadFromJsonAsync<SuretyLoanSanctionDataVM>();
+            if (result is not { Found: true, SuretyMem_Id: > 0 })
+            {
+                ShowAlert(false, result?.Message ?? "Could not save the surety.");
+                return;
+            }
+
+            member = result;
+            selectedSurety = null;
+            ShowAlert(result.Message == null, result.Message ?? $"Surety {member.SuretyMemberNo} saved.");
+            await RefreshRecoverablesAsync(keepChosenRows: !recoverablesStale);
+        }
+        catch (HttpRequestException)
+        {
+            ShowAlert(false, "Could not confirm the surety assignment. Try again.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
     private async Task FetchPayroll()
     {
         var pay = await _httpClient.GetFromJsonAsync<EcsPayDetailsVM>($"api/loansanction/GetPayDetails/{member.Mem_Id}/{brCode}");
@@ -763,9 +831,7 @@ else
                 ShowAlert(false, result.Message);
                 return;
             }
-            var suretyMemId = member.SuretyMem_Id;
             member = result;
-            if (IsModify) member.SuretyMem_Id = suretyMemId; // keep the surety chosen at sanction
             dobInput = null;
             MarkStale();
             ShowAlert(true, $"Date of birth saved. Service in months: {member.ServiceInMonths?.ToString() ?? "not available"}.");
@@ -911,7 +977,7 @@ else
         }
     }
 
-    private async Task RefreshRecoverablesAsync()
+    private async Task RefreshRecoverablesAsync(bool keepChosenRows = false)
     {
         MarkStale();
         var result = await FetchRecoverablesAsync();
@@ -920,12 +986,23 @@ else
             await LoadSuretyDetailsAsync();
             return;
         }
-        rows = result.Recoverables;
-        movedLoanIds.Clear();
-        movedDmIds.Clear();
+        if (keepChosenRows)
+            RefreshSuretyRow(result);
+        else
+        {
+            rows = result.Recoverables;
+            movedLoanIds.Clear();
+            movedDmIds.Clear();
+        }
         recoverablesStale = false;
         if (LoanBalance <= 0) ShowAlert(false, "Member does not have adequate loan balance.");
         await RefreshEligibilityAsync();
+    }
+
+    private void RefreshSuretyRow(EcsRecoverablesVM result)
+    {
+        rows.RemoveAll(r => r.Status == "SS");
+        rows.AddRange(result.Recoverables.Where(r => r.Status == "SS"));
     }
 
     /// <summary>Fetches recoverable sources and the calculated instalment; leaves the chosen rows alone.</summary>
@@ -1264,7 +1341,7 @@ else
             sanctionId = detail.LoanSanction_Id;
             member = detail.Member;
             memberNo = member.MemberNo ?? "";
-            member.SuretyMem_Id = detail.Sanction.SuretyMem_Id;
+            // A modification is a new sanction and uses the current member-master surety.
 
             var s = detail.Sanction;
             basicPay = s.BasicPay; grossPay = s.GrossPay; societyDeduction = s.SocietyDeduction; totalDeductions = s.TotalDeductions;
@@ -1279,9 +1356,10 @@ else
             OnPeriodChanged(); // a saved period longer than the remaining service is capped
 
             // Refresh the sources, but keep the recoverables chosen at sanction.
-            if (await FetchRecoverablesAsync() != null)
+            if (await FetchRecoverablesAsync() is { } sources)
             {
                 rows = detail.Recoverables;
+                if (member.SuretyMem_Id != s.SuretyMem_Id) RefreshSuretyRow(sources);
                 foreach (var r in rows.Where(r => r.Loan_Id > 0 && nonDeductable.Any(n => n.LoanId == r.Loan_Id)))
                 {
                     r.RowType = "NonDeductable";
@@ -1341,6 +1419,8 @@ else
 
     private void ResetSchemeFigures()
     {
+        searchingForSurety = false;
+        selectedSurety = null;
         defaults = null;
         loanAmount = rateOfInterest = penalRate = instalmentAmount = 0;
         periodOfLoan = calculatedInstalment = 0;
@@ -1363,7 +1443,7 @@ else
     private bool TabComplete(string key) => key switch
     {
         "pay" => HasService && grossPay > 0,
-        "loan" => !recoverablesStale && eligibility?.IsEligible == true && !SuretyHasBlockingOverdue,
+        "loan" => !recoverablesStale && eligibility?.IsEligible == true && !MissingRequiredSurety && !SuretyHasBlockingOverdue,
         "recov" => !recoverablesStale && recov != null && LoanBalance > 0,
         _ => false
     };

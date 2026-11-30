@@ -806,7 +806,7 @@ There are no automated tests. Run `dotnet run --project Infin8.Coapp.UI` and use
 | 3 | Scheme dropdown | Only Loan_Type 10, 11 and 12 schemes are listed |
 | 4 | Same member, scheme and date sanctioned twice | Second attempt blocked: "already sanctioned" |
 | 5 | Last loan of the scheme within `MinInstalmentsForLoan` months | Confirm dialog. Cancel clears the scheme; OK allows the save, and the override is recorded. |
-| 6 | Scheme with `IssurityMemberRequired = 1`, member has no surety | Save blocked: "Surety is required" |
+| 6 | Scheme with `IssurityMemberRequired = 1`, member has no surety | Show **Surety required** and disable Save. **Find Surety** searches open members of the same branch. **Save Surety** records the selected member in `mem_master.suretymem_id` and refreshes recoverables and eligibility using the entered terms. The save handler checks the registered surety again. |
 | 7 | SC below the required amount, MatchSC = 1 | `MS` and `SS` rows with the correct shortfall amounts |
 | 8 | Old deductable loan outstanding | P / I / PI rows; instalments completed and recovered filled |
 | 9 | Demand + existing > 50 %, or net < 25 %, with AdoptLoanEligibility = 1 | Save disabled, reasons shown. With the flag at 0 the save is allowed. |
