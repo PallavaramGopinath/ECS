@@ -155,7 +155,7 @@ namespace Infin8.Coapp.BusinessLogic
                     d.Warnings.Add(new SanctionWarningVM
                     {
                         Code = "NO_SERVICE", Blocking = true,
-                        Message = "Service in months is not available for this member. Enter the date of birth first."
+                        Message = member.Found ? string.Join(" ", member.ServiceErrors) : "Member details are unavailable."
                     });
                 else if (member.ServiceInMonths <= 0)
                     d.Warnings.Add(new SanctionWarningVM
@@ -446,9 +446,8 @@ namespace Infin8.Coapp.BusinessLogic
             // --- Member, scheme, loan terms (§3.11) ---
             var member = await repo.GetMemberByIdAsync(vm.Mem_Id, date, brCode);
             if (!member.Found) return Fail("Member is not selected or not found.");
-            if (member.ServiceInMonths == null)
-                errors.Add("Service in months is not available for this member. Enter the date of birth.");
-            else if (member.ServiceInMonths <= 0)
+            if (member.ServiceErrors.Count > 0) return Fail(member.ServiceErrors);
+            if (member.ServiceInMonths <= 0)
                 errors.Add("Member has no remaining service before retirement.");
 
             var scheme = await repo.GetSchemeAsync(vm.Scheme_Id, brCode);

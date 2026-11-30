@@ -99,13 +99,14 @@ namespace Infin8.Coapp.Repository
 
             // Retirement date and service months (§3.6).
             int ageMonths = map?.TSISRetirementAgeInMonths ?? 0;
-            if (member.dob.HasValue && ageMonths > 0)
-                data.DateOfRetirement = Utilities.GetLastDateOfMonth(member.dob.Value.AddMonths(ageMonths));
-            else
-                data.DateOfRetirement = member.dor;
+            if (!member.dob.HasValue)
+                data.ServiceErrors.Add("The member's date of birth is missing. Enter it under Member & Pay.");
+            if (ageMonths <= 0)
+                data.ServiceErrors.Add("The branch retirement age is missing or invalid. Configure a positive retirement age in months in map_general.");
 
-            if (data.DateOfRetirement.HasValue)
+            if (member.dob.HasValue && ageMonths > 0)
             {
+                data.DateOfRetirement = Utilities.GetLastDateOfMonth(member.dob.Value.AddMonths(ageMonths));
                 int toDor = data.DateOfRetirement.Value < asOn ? 0 : Utilities.GetMonthsBetween(asOn, data.DateOfRetirement.Value);
                 data.ServiceInMonths = toDor - (map?.MinInstalmentsForLoan ?? 0);
             }

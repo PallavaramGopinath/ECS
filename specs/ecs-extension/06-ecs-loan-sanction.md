@@ -281,9 +281,9 @@ DOR = EndOfMonth(DOB.AddMonths(retirementAgeMonths))
 ServiceMonths = MonthsBetween(sanctionDate, DOR) − Map_General.MinInstalmentsForLoan
 ```
 - TSIS has a bug here: it used `dtpDisbListFromDate` instead of the sanction date.
-- For every member, use the retirement age configured for the branch. If the birth date
-  is missing or the configured age is missing or nonpositive, use the recorded retirement
-  date when available.
+- Require a member date of birth and a positive branch retirement age in months.
+  If either is unavailable, leave retirement date and service months blank, show each
+  missing requirement, and block sanction creation and modification even if `mem_master.dor` is populated.
 - The TVS seed in `31-tvs-retirement-age.sql` sets the branch retirement age to 696 months
   and initializes the instalment reserve to zero.
 

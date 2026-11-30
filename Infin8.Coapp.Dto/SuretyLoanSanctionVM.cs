@@ -31,6 +31,7 @@ namespace Infin8.Coapp.Dto
         // Dates (spec §3.6)
         public DateTime? DateOfBirth { get; set; }
         public DateTime? DateOfRetirement { get; set; }
+        public List<string> ServiceErrors { get; set; } = new();
         /// <summary>MonthsBetween(sanction date, DOR) − MinInstalmentsForLoan. Null when DOR is unknown.</summary>
         public int? ServiceInMonths { get; set; }
 
