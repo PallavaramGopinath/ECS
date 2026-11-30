@@ -276,18 +276,16 @@ if elapsed < Map_General.MinInstalmentsForLoan →
 
 ### 3.6 Retirement date and service months
 ```
-retirementAgeMonths = mem_retirementage.retirementage (per member, not deleted, brcode)
-                      else Map_General.TSISRetirementAgeInMonths
+retirementAgeMonths = Map_General.TSISRetirementAgeInMonths (member’s branch)
 DOR = EndOfMonth(DOB.AddMonths(retirementAgeMonths))
 ServiceMonths = MonthsBetween(sanctionDate, DOR) − Map_General.MinInstalmentsForLoan
 ```
 - TSIS has a bug here: it used `dtpDisbListFromDate` instead of the sanction date.
-- A positive member override takes precedence over the branch retirement age.
-  If neither supplies a positive age, use the member's recorded retirement date when available.
-  The TVS seed in
-  `31-tvs-retirement-age.sql` sets the branch retirement age to 696 months and
-  initializes the instalment reserve to zero.
-- `Mem_RetirementAge` exists in `Infin8.Coapp.Models`. Confirm that its `RetirementAge` is in months.
+- For every member, use the retirement age configured for the branch. If the birth date
+  is missing or the configured age is missing or nonpositive, use the recorded retirement
+  date when available.
+- The TVS seed in `31-tvs-retirement-age.sql` sets the branch retirement age to 696 months
+  and initializes the instalment reserve to zero.
 
 ### 3.7 `MonthsBetween` (completed months)
 ```csharp
@@ -453,7 +451,6 @@ No new tables. Every entity already exists in `Infin8.Coapp.Models`, with a `DbS
 | `Loan_Scheme_Deduction_Rules` | `Rule_Id` | `Is_Active` | deductable versus non-deductable |
 | `Loan_Roi_Template` | n/a | n/a | ROI and PI as of the date |
 | `Map_General` | `ID` | n/a | `ShareCapitalPercentageOnLoanOS`, `ShareCapital_Led_Id`, `MaxLoanLimit`, `MinInstalmentsForLoan`, `TSISRetirementAgeInMonths`, `ThriftDeposit_DMId`, `FamilyWelfareDepsitDM_Id`, `IsMemNo` |
-| `Mem_RetirementAge` | n/a | `RetirementAge_Delete` | per-member retirement age |
 | `mem_master` | `mem_id` | `memberdelete` | member, `suretymem_id`, `dob`, `dor` |
 | `Mem_Trn`, `Deposit_Trn`, `Deposit_Masters` | n/a | n/a | SC, sundry and deposit balances; deposit demand |
 | `Loan_Master`, `Loan_Trn` | n/a | n/a | read-only: outstanding, last `san_date`, §3.13 |
@@ -505,7 +502,6 @@ public interface IEcsLoanSanctionRepository
     // new — checks
     Task<bool> ExistsSanctionOnDateAsync(decimal memId, int schemeId, DateTime date, string[] statuses, string brCode); // §3.4
     Task<List<string>> GetSubsequentTransactionMessagesAsync(decimal sanctionId, string brCode);                     // §3.13
-    Task<int?> GetMemberRetirementAgeMonthsAsync(decimal memId, string brCode);                                     // §3.6
 
     // new — recoverable sources
     Task<List<NonDeductableLoanRowVM>> GetNonDeductableLoanBalancesAsync(decimal memId, int schemeId, DateTime asOn, string brCode);
@@ -821,8 +817,7 @@ There are no automated tests. Run `dotnet run --project Infin8.Coapp.UI` and use
 1. **Stipulated period.** Should it be a warning the user can confirm (as in TSIS, and this spec's
    default) or a hard reject (the current Blazor behaviour)?
 2. **Service-months rule.** This spec proposes `ServiceMonths ≥ PeriodOfLoan` in place of the current
-   comparison against `TSISRetirementAgeInMonths`. Confirm. Also confirm the unit of
-   `mem_retirementage.retirementage`.
+   comparison against `TSISRetirementAgeInMonths`. Confirm.
 3. **Surety share capital raising the member's requirement** (§4 #9). Is this intended?
 4. **Loan-limit enforcement** (§3.11). Should it be enforced when `AdoptLoanLimit = 1`? TSIS only
    displayed it.

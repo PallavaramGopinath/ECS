@@ -41,9 +41,7 @@ CREATE TABLE IF NOT EXISTS loan_eligibility (
     brcode                      text             NULL
 );
 
--- 2. mem_retirementage — OPTIONAL: per-member retirement age. Without it the code falls back to
---    map_general.tsisretirementageinmonths. RetirementAge is read as months; values below 150 are
---    treated as years.
+-- 2. Legacy optional member retirement-age table. ECS sanction reads the branch age from map_general.
 CREATE TABLE IF NOT EXISTS mem_retirementage (
     mem_id                integer NOT NULL PRIMARY KEY,
     retirementage         integer NOT NULL DEFAULT 0,

@@ -98,26 +98,7 @@ namespace Infin8.Coapp.Repository
             data.DateOfBirth = member.dob;
 
             // Retirement date and service months (§3.6).
-            int? perMember = null;
-            try
-            {
-                perMember = await (from r in CSISContext.Mem_RetirementAge
-                                   // Compare as decimal: ECS mem_ids (e.g. 110050001301) exceed Int32, so casting
-                                   // member.mem_id to int throws OverflowException while EF evaluates the parameter.
-                                   where r.Mem_Id == member.mem_id && !r.RetirementAge_Delete && r.BrCode == brCode
-                                   select (int?)r.RetirementAge).FirstOrDefaultAsync();
-            }
-            catch (Npgsql.PostgresException ex) when (ex.SqlState == "42P01")
-            {
-                // mem_retirementage is not present in every database; fall back to Map_General (spec §3.6).
-            }
             int ageMonths = map?.TSISRetirementAgeInMonths ?? 0;
-            if (perMember is > 0)
-            {
-                // Only the legacy per-member override can be stored in years.
-                ageMonths = perMember.Value < 150 ? perMember.Value * 12 : perMember.Value;
-            }
-
             if (member.dob.HasValue && ageMonths > 0)
                 data.DateOfRetirement = Utilities.GetLastDateOfMonth(member.dob.Value.AddMonths(ageMonths));
             else
