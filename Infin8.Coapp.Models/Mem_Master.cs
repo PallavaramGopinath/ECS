@@ -85,6 +85,6 @@ namespace Infin8.Coapp.Models
         public string? smartcardno { get; set; }
         public string? aadharcardpath { get; set; }
         public string? brcode { get; set; }
-        public int constituency_id { get; set; }
+        public int? constituency_id { get; set; }
     }
 }

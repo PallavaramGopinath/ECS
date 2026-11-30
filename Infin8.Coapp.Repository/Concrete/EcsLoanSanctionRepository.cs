@@ -48,11 +48,24 @@ namespace Infin8.Coapp.Repository
             return await BuildMemberDataAsync(member, map, asOn, brCode);
         }
 
-        public async Task<SuretyLoanSanctionDataVM> GetMemberByIdAsync(decimal memId, DateTime asOn, string brCode)
+        public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode)
+        {
+            // Treat LIKE wildcards in a typed number or name as literal characters.
+            var pattern = "%" + term.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
+            return (from m in CSISContext.mem_master
+                    where m.brcode == brCode && !m.memberdelete && !m.isaccountclosed
+                          && (EF.Functions.ILike(m.memberno!, pattern, @"\") || EF.Functions.ILike(m.perno!, pattern, @"\")
+                           || EF.Functions.ILike(m.membername!, pattern, @"\") || EF.Functions.ILike(m.fathername!, pattern, @"\"))
+                    orderby (m.memberno == term || m.perno == term) descending, m.membername, m.memberno, m.mem_id
+                    select new SanctionMemberMatch(m.mem_id, m.memberno, m.perno, m.membername, m.fathername))
+                   .Take(SanctionMemberMatch.ResultLimit).ToListAsync();
+        }
+
+        public async Task<SuretyLoanSanctionDataVM> GetMemberByIdAsync(decimal memId, DateTime asOn, string brCode, bool openOnly = false)
         {
             var map = await (from g in CSISContext.Map_General where g.BrCode == brCode select g).FirstOrDefaultAsync();
             var member = await (from m in CSISContext.mem_master
-                                where m.mem_id == memId && !m.memberdelete && m.brcode == brCode
+                                where m.mem_id == memId && !m.memberdelete && m.brcode == brCode && (!openOnly || !m.isaccountclosed)
                                 select m).FirstOrDefaultAsync();
             if (member == null)
                 return new SuretyLoanSanctionDataVM { Found = false, Message = "Member details not available." };

@@ -49,9 +49,16 @@ else
         <div class="card-body">
             <div class="row g-3 align-items-end">
                 <div class="col-md-2">
-                    <label class="form-label">Member No</label>
-                    <input class="form-control" @bind="memberNo" @bind:event="onchange" @bind:after="LookupMember"
-                           placeholder="Member / Per No" disabled="@(member.Found || busy)" />
+                    <label class="form-label" for="sanction-member-no">Member No</label>
+                    <div class="input-group">
+                        <input id="sanction-member-no" class="form-control" @bind="memberNo" @bind:event="oninput" @onchange="LookupMember"
+                               placeholder="Member / Per No" disabled="@(member.Found || busy || showMemberSearch)" />
+                        <button type="button" class="btn btn-outline-secondary" disabled="@(member.Found || busy)"
+                                @onmousedown:preventDefault @onclick="() => showMemberSearch = !showMemberSearch"
+                                aria-expanded="@(showMemberSearch ? "true" : "false")">
+                            @(showMemberSearch ? "Close search" : "Search")
+                        </button>
+                    </div>
                     @if (member.Found)
                     {
                         <div class="form-text">Click Refresh to change the member.</div>
@@ -81,6 +88,10 @@ else
             @if (!string.IsNullOrEmpty(lookupMessage))
             {
                 <div class="text-danger small mt-2">@lookupMessage</div>
+            }
+            @if (showMemberSearch)
+            {
+                <MemberSearchComponent InitialTerm="@memberNo" OnMemberSelected="SelectMember" />
             }
         </div>
     </div>
@@ -556,6 +567,7 @@ else
 
     // Member + pay
     private string memberNo = "";
+    private bool showMemberSearch;
     private string? lookupMessage;
     private SuretyLoanSanctionDataVM member = new();
     private double basicPay, grossPay, societyDeduction, totalDeductions;
@@ -678,25 +690,38 @@ else
     // Member + pay
     // =====================================================================
 
-    private async Task LookupMember()
+    private Task LookupMember() => LoadMemberAsync(memberNo, null);
+
+    private Task SelectMember(SanctionMemberMatch match) => LoadMemberAsync(match.MemberNo ?? match.PerNo ?? "", match.MemId);
+
+    private async Task LoadMemberAsync(string number, decimal? selectedId)
     {
-        lookupMessage = null;
-        var keepNo = memberNo;
+        if (busy || member.Found || (showMemberSearch && selectedId == null)) return;
         ResetPage();
-        memberNo = keepNo;
-        if (string.IsNullOrWhiteSpace(memberNo)) return;
+        memberNo = number.Trim();
+        if (selectedId == null && memberNo.Length == 0) return;
+        busy = true;
         try
         {
-            var result = await _httpClient.GetFromJsonAsync<SuretyLoanSanctionDataVM>(
-                $"api/loansanction/GetSuretyLoanMember/{Uri.EscapeDataString(memberNo.Trim())}/{brCode}");
+            var url = selectedId.HasValue
+                ? $"api/loansanction/SelectedMember/{selectedId.Value}"
+                : $"api/loansanction/GetSuretyLoanMember/{Uri.EscapeDataString(memberNo)}/{brCode}";
+            var result = await _httpClient.GetFromJsonAsync<SuretyLoanSanctionDataVM>(url);
             if (result is { Found: true })
+            {
                 member = result;
+                memberNo = result.MemberNo ?? result.PerNo ?? memberNo;
+            }
             else
                 lookupMessage = result?.Message ?? "Member details not available.";
         }
-        catch (Exception ex)
+        catch (HttpRequestException)
         {
-            lookupMessage = "Could not load member: " + ex.Message;
+            lookupMessage = "Could not load member details. Please try again.";
+        }
+        finally
+        {
+            busy = false;
         }
     }
 
@@ -1257,6 +1282,7 @@ else
 
     private void ResetPage()
     {
+        showMemberSearch = false;
         memberNo = "";
         lookupMessage = null;
         member = new();

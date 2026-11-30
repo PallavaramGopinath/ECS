@@ -57,6 +57,12 @@ namespace Infin8.Coapp.BusinessLogic
         public Task<EcsPayDetailsVM> GetPayDetailsAsync(decimal memId, string brCode)
             => _unitOfWork.EcsLoanSanction.GetPayDetailsAsync(memId, brCode);
 
+        public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode)
+            => _unitOfWork.EcsLoanSanction.SearchMembersAsync(term, brCode);
+
+        public Task<SuretyLoanSanctionDataVM> GetSelectedMemberAsync(decimal memId, DateTime asOn, string brCode)
+            => _unitOfWork.EcsLoanSanction.GetMemberByIdAsync(memId, asOn, brCode, openOnly: true);
+
         public async Task<SuretyLoanSanctionDataVM> UpdateMemberDobAsync(EcsMemberDobVM vm, DateTime asOn, string brCode)
         {
             var repo = _unitOfWork.EcsLoanSanction;

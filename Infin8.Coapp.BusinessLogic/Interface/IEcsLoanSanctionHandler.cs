@@ -7,6 +7,8 @@ namespace Infin8.Coapp.BusinessLogic
     {
         Task<List<DropdownItem>> GetEcsSchemesAsync(string brCode);
         Task<SuretyLoanSanctionDataVM> GetMemberAsync(string memberNo, DateTime asOn, string brCode);
+        Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode);
+        Task<SuretyLoanSanctionDataVM> GetSelectedMemberAsync(decimal memId, DateTime asOn, string brCode);
         Task<EcsPayDetailsVM> GetPayDetailsAsync(decimal memId, string brCode);
 
         /// <summary>

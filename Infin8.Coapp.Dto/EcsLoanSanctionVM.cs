@@ -1,5 +1,10 @@
 namespace Infin8.Coapp.Dto
 {
+    public record SanctionMemberMatch(decimal MemId, string? MemberNo, string? PerNo, string? MemberName, string? FatherName)
+    {
+        public const int ResultLimit = 50;
+    }
+
     /// <summary>A scheme-selection warning (spec 06 §3.4 / §3.5).</summary>
     public class SanctionWarningVM
     {

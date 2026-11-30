@@ -106,7 +106,28 @@ namespace Infin8.Coapp.API.Controllers
         [HttpGet]
         [Route("GetSuretyLoanMember/{memberNo}/{brCode}")]
         public async Task<ActionResult<SuretyLoanSanctionDataVM>> GetSuretyLoanMember(string memberNo, string brCode)
-            => Ok(await _sanctionHandler.GetMemberAsync(memberNo, BusinessDay(), brCode));
+        {
+            var ctx = UserContext();
+            if (brCode != ctx.BrCode || !await IsEcsAsync(ctx.BrCode)) return NotEcs();
+            return Ok(await _sanctionHandler.GetMemberAsync(memberNo, ctx.CurrentDate, ctx.BrCode));
+        }
+
+        [HttpGet("SearchMembers")]
+        public async Task<ActionResult<List<SanctionMemberMatch>>> SearchMembers([FromQuery] string term)
+        {
+            var ctx = UserContext();
+            if (!await IsEcsAsync(ctx.BrCode)) return NotEcs();
+            if (string.IsNullOrWhiteSpace(term)) return BadRequest();
+            return Ok(await _sanctionHandler.SearchMembersAsync(term.Trim(), ctx.BrCode));
+        }
+
+        [HttpGet("SelectedMember/{memId:decimal}")]
+        public async Task<ActionResult<SuretyLoanSanctionDataVM>> SelectedMember(decimal memId)
+        {
+            var ctx = UserContext();
+            if (!await IsEcsAsync(ctx.BrCode)) return NotEcs();
+            return Ok(await _sanctionHandler.GetSelectedMemberAsync(memId, ctx.CurrentDate, ctx.BrCode));
+        }
 
         /// <summary>Records a missing date of birth in mem_master; returns the member with service recomputed.</summary>
         [HttpPost]

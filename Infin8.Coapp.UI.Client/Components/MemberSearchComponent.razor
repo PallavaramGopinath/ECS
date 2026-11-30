@@ -1,94 +1,85 @@
-﻿@* @inject ITransactionService TransactionService *@
 @using Infin8.Coapp.Dto
+@inject HttpClient Http
 
-<div class="search-container">
-    <div class="mb-3">
+<section class="border-top mt-3 pt-3" aria-label="Member search">
+    <form @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <label class="form-label" for="sanction-member-search">Search by Member No, Per No, Member Name or Father's Name</label>
         <div class="input-group">
-            <input type="text" class="form-control" placeholder="Search by Member No, Name or Father's Name"
-                   @bind="searchTerm" @bind:event="oninput" @onkeyup="HandleKeyUp" />
-            <button class="btn btn-primary" @onclick="SearchMembers">
-                <i class="oi oi-magnifying-glass"></i> Search
-            </button>
+            <input id="sanction-member-search" class="form-control" type="search" @ref="searchInput"
+                   @bind="term" @bind:event="oninput" @bind:after="ClearResults" disabled="@searching" />
+            <button type="submit" class="btn btn-primary" disabled="@(searching || string.IsNullOrWhiteSpace(term))">Search</button>
         </div>
+    </form>
+    <div role="status" class="small mt-2">
+        @if (searching) { <span>Searching…</span> }
+        else if (error != null) { <span class="text-danger">@error</span> }
+        else if (matches?.Count == 0) { <span>No matching members found.</span> }
+        else if (matches?.Count == SanctionMemberMatch.ResultLimit)
+        {
+            <span>Showing the first @SanctionMemberMatch.ResultLimit matches. Refine your search if needed.</span>
+        }
     </div>
-
-    @if (isLoading)
+    @if (matches is { Count: > 0 })
     {
-        <div class="text-center">
-            <div class="spinner-border text-primary" role="status">
-                <span class="visually-hidden">Loading...</span>
-            </div>
-        </div>
-    }
-    else if (members.Any())
-    {
-        <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
-            <table class="table table-hover table-bordered table-striped">
-                <thead class="table-light">
-                    <tr>
-                        <th>Member No</th>
-                        <th>Name</th>
-                        <th>Father's Name</th>
-                        <th>Address</th>
-                        <th>Action</th>
-                    </tr>
+        <div class="table-responsive" style="max-height: 22rem">
+            <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light sticky-top">
+                    <tr><th>Member No</th><th>Per No</th><th>Member Name</th><th>Father's Name</th><th></th></tr>
                 </thead>
                 <tbody>
-                    @foreach (var member in members)
+                    @foreach (var match in matches)
                     {
-                        <tr>
-                            <td>@member.Member_No</td>
-                            <td>@member.Member_Name</td>
-                            <td>@member.Father_Name</td>
-                            <td>@member.Address</td>
-                            <td>
-                                <button class="btn btn-sm btn-success" @onclick="() => SelectMember(member)">
-                                    Select
-                                </button>
-                            </td>
+                        <tr @key="match.MemId">
+                            <td>@match.MemberNo</td><td>@match.PerNo</td><td>@match.MemberName</td><td>@match.FatherName</td>
+                            <td><button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => OnMemberSelected.InvokeAsync(match)">Select</button></td>
                         </tr>
                     }
                 </tbody>
             </table>
         </div>
     }
-    else if (!string.IsNullOrEmpty(searchTerm) && !isLoading)
-    {
-        <div class="alert alert-info">
-            No members found matching the search criteria.
-        </div>
-    }
-</div>
+</section>
 
 @code {
-    [Parameter] public EventCallback<TransactionBy_Members> OnMemberSelected { get; set; }
+    [Parameter] public string InitialTerm { get; set; } = "";
+    [Parameter] public EventCallback<SanctionMemberMatch> OnMemberSelected { get; set; }
 
-    private string searchTerm = "";
-    private List<TransactionBy_Members> members = new();
-    private bool isLoading = false;
+    private ElementReference searchInput;
+    private string term = "";
+    private bool searching;
+    private string? error;
+    private List<SanctionMemberMatch>? matches;
 
-    private void HandleKeyUp(KeyboardEventArgs e)
+    protected override void OnInitialized() => term = InitialTerm;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (e.Key == "Enter")
-        {
-             SearchMembers();
-        }
+        if (firstRender) await searchInput.FocusAsync();
     }
 
-    private void SearchMembers()
+    private void ClearResults()
     {
-        if (string.IsNullOrWhiteSpace(searchTerm))
-        {
-            return;
-        }
-
-        isLoading = true;
-        // members = await TransactionService.SearchMembers(searchTerm);
-        isLoading = false;
+        error = null;
+        matches = null;
     }
 
-    private async Task SelectMember(TransactionBy_Members member)
+    private async Task SearchAsync()
     {
-        await OnMemberSelected.InvokeAsync(member);
+        if (searching || string.IsNullOrWhiteSpace(term)) return;
+        ClearResults();
+        searching = true;
+        try
+        {
+            matches = await Http.GetFromJsonAsync<List<SanctionMemberMatch>>(
+                $"api/loansanction/SearchMembers?term={Uri.EscapeDataString(term.Trim())}") ?? [];
+        }
+        catch (HttpRequestException)
+        {
+            error = "Could not search for members. Please try again.";
+        }
+        finally
+        {
+            searching = false;
+        }
     }
 }
