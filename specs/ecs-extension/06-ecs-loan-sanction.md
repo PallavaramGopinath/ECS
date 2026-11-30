@@ -283,8 +283,9 @@ ServiceMonths = MonthsBetween(sanctionDate, DOR) − Map_General.MinInstalmentsF
 ```
 - TSIS has a bug here: it used `dtpDisbListFromDate` instead of the sanction date.
 - A positive member override takes precedence. TVS (branch `1429`) uses 696 months
-  when its own retirement-age setting is missing or zero. The TVS import has no
-  `map_general` row, so there is no instalment reserve to subtract until one is configured.
+  when its own retirement-age setting is missing or zero. The TVS seed in
+  `31-tvs-retirement-age.sql` sets the branch retirement age to 696 months and
+  initializes the instalment reserve to zero.
 - `Mem_RetirementAge` exists in `Infin8.Coapp.Models`. Confirm that its `RetirementAge` is in months.
 
 ### 3.7 `MonthsBetween` (completed months)
