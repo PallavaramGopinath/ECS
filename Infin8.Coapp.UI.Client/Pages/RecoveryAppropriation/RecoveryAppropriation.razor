@@ -85,14 +85,15 @@ else
         }
         else
         {
-            int toRecover = state.Demands.Sum(x => x.Offices.Count(o => !o.IsSaved));
+            int toRecover = state.Demands.Sum(x => x.Offices.Count(o => !o.IsSaved && o.Conflict == null));
             <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
                 <input class="form-control form-control-sm" style="max-width: 260px" placeholder="Search pay office"
-                       @bind="officeSearch" @bind:event="oninput" />
+                       @bind="officeSearch" @bind:event="oninput" @bind:after="SyncSelection" disabled="@(busy && !opening)" />
                 <div class="form-check form-switch mb-0">
-                    <input class="form-check-input" type="checkbox" id="showSavedOffices" @bind="showSaved" />
+                    <input class="form-check-input" type="checkbox" id="showSavedOffices" @bind="showSaved" @bind:after="SyncSelection" disabled="@(busy && !opening)" aria-describedby="savedOfficesHelp" />
                     <label class="form-check-label" for="showSavedOffices">Show saved offices</label>
                 </div>
+                <span id="savedOfficesHelp" class="small text-muted">Include offices whose recovery was saved. Open one to view its voucher or delete it if allowed.</span>
                 <span class="small text-muted ms-auto">@toRecover pay office@(toRecover == 1 ? "" : "s") to recover</span>
             </div>
             @if (!state.Demands.Any(x => VisibleOffices(x).Any()))
@@ -118,7 +119,7 @@ else
             <div class="card mb-3">
                 <div class="card-header d-flex flex-wrap align-items-center gap-2">
                     <strong>Demand due @D(d.DueDate)</strong>
-                    <span class="small text-muted">@offices.Count of @d.Offices.Count offices</span>
+                    <span class="small text-muted">@offices.Count of @d.Offices.Count offices shown</span>
                     @if (d.IsRecoveryUpdated)
                     {
                         <span class="badge bg-success">Recovery saved</span>
@@ -138,8 +139,8 @@ else
                             <thead class="table-light">
                                 <tr>
                                     <th>Pay office</th>
-                                    <th class="text-end">Members</th>
-                                    <th class="text-end">Demand</th>
+                                    <th class="text-end">Members with demand</th>
+                                    <th class="text-end">Original demand</th>
                                     <th class="text-end">Recovery</th>
                                     <th>State</th>
                                     <th>Recovery date</th>
@@ -151,13 +152,15 @@ else
                                 @foreach (var o in offices)
                                 {
                                     bool selected = detail != null && detail.DemandId == d.DemandId && detail.Office.OfficeId == o.OfficeId;
-                                    <tr class="@(selected ? "table-primary" : "")">
-                                        <td>@o.OfficeName</td>
+                                    var rowKey = (d.DemandId, o.OfficeId);
+                                    <tr @key="rowKey" class="@(selected ? "table-primary" : "")">
+                                        <td>@o.OfficeName <small class="text-muted">(@o.OfficeId)</small></td>
                                         <td class="text-end">@o.Members</td>
                                         <td class="text-end">@F(o.Demand)</td>
                                         <td class="text-end">@F(o.Recovery)</td>
                                         <td>
                                             <span class="badge @StateBadge(o)">@o.State</span>
+                                            @if (o.Conflict != null) { <span class="small text-danger">@o.Conflict</span> }
                                             @if (o.IsAppropriated && !o.IsSaved && !string.IsNullOrEmpty(o.AppropriatedByName))
                                             {
                                                 <span class="small text-muted ms-1">by @o.AppropriatedByName</span>
@@ -171,10 +174,17 @@ else
                                         <td>@(o.VocNo ?? "-")</td>
                                         <td class="text-end">
                                             <button class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="() => OpenOfficeAsync(d.DemandId, o.OfficeId)">
-                                                <i class="bi bi-box-arrow-in-right me-1"></i>Open
+                                                @if (opening && selectedKey == rowKey)
+                                                { <span role="status">Opening…</span> }
+                                                else
+                                                { <i class="bi bi-box-arrow-in-right me-1"></i><span>Open</span> }
                                             </button>
                                         </td>
                                     </tr>
+                                    @if (selectedKey == rowKey && officeError != null)
+                                    {
+                                        <tr><td colspan="8" class="text-danger" role="alert">@officeError</td></tr>
+                                    }
                                 }
                             </tbody>
                         </table>
@@ -189,7 +199,8 @@ else
             var o = detail.Office;
             <div class="card mb-3 border-primary">
                 <div class="card-header d-flex flex-wrap align-items-center gap-2">
-                    <strong>@o.OfficeName — demand due @D(detail.DueDate)</strong>
+                    <h5 class="mb-0" tabindex="-1" @ref="detailHeading">@o.OfficeName (office @o.OfficeId) — demand due @D(detail.DueDate)</h5>
+                    <span class="small text-muted">Demand ID @detail.DemandId</span>
                     <span class="badge @StateBadge(o)">@o.State</span>
                     @if (o.IsSaved && !string.IsNullOrEmpty(o.VocNo))
                     {
@@ -209,9 +220,18 @@ else
                             </a>
                         </div>
                     }
-                    <button type="button" class="btn-close @(canMake && o.IsAppropriated ? "ms-2" : "ms-auto")" @onclick="CloseOffice"></button>
+                    <button type="button" class="btn-close @(canMake && o.IsAppropriated ? "ms-2" : "ms-auto")" disabled="@busy" aria-label="Close office" @onclick="CloseOffice"></button>
                 </div>
                 <div class="card-body">
+                    <div class="d-flex flex-wrap gap-3 mb-2 small">
+                        <span>Members with demand <strong>@o.Members</strong></span>
+                        <span>Open office members <strong>@detail.OpenOfficeMembers</strong></span>
+                        <span>Original demand <strong>@F(o.Demand)</strong></span>
+                        @if (o.IsAppropriated)
+                        {
+                            <span>Revised demand at @D(detail.RecoveryDate) <strong>@F(detail.Members.Sum(m => m.RevisedDemand))</strong></span>
+                        }
+                    </div>
                     @if (o.IsAppropriated && canMake)
                     {
                         <div class="text-muted small mb-2">
@@ -270,7 +290,7 @@ else
                                 <input class="form-control form-control-sm" placeholder="Filter member no / name" @bind="memberFilter" @bind:event="oninput" />
                             </div>
                             <div class="col-auto ms-auto small">
-                                Members: <strong>@amounts.Count(a => a.Value > 0)</strong> &nbsp;
+                                Members with recovery: <strong>@amounts.Count(a => a.Value > 0)</strong> &nbsp;
                                 Total: <strong>@F(amounts.Values.Where(v => v > 0).Sum())</strong>
                             </div>
                         </div>
@@ -281,7 +301,7 @@ else
                                     <strong>@preview.FileName</strong>
                                     <span>Sheet total: <strong>@F(preview.SheetTotal)</strong></span>
                                     <span>Matched: <strong>@preview.MatchedCount</strong> members, <strong>@F(preview.MatchedTotal)</strong></span>
-                                    <span>Office demand: <strong>@F(preview.OfficeDemand)</strong></span>
+                                    <span>Original office demand: <strong>@F(preview.OfficeDemand)</strong></span>
                                     <span>Difference: <strong class="@(Math.Abs(preview.SheetTotal - preview.OfficeDemand) > 0.005 ? "text-warning" : "")">@F(preview.SheetTotal - preview.OfficeDemand)</strong></span>
                                     @if (preview.ErrorCount > 0)
                                     {
@@ -336,7 +356,7 @@ else
                                         <th>Member no</th>
                                         <th>Per no</th>
                                         <th>Name</th>
-                                        <th class="text-end">Demand</th>
+                                        <th class="text-end">Original demand</th>
                                         <th class="text-end" style="width: 10rem;">Recovery</th>
                                     </tr>
                                 </thead>
@@ -347,11 +367,11 @@ else
                                         <tr class="@(m.Stopped ? "text-muted" : "")">
                                             <td>@m.MemberNo</td>
                                             <td>@m.PerNo</td>
-                                            <td>@m.MemberName @if (m.Stopped) { <span class="badge bg-secondary ms-1">stopped</span> }</td>
+                                            <td>@m.MemberName @if (!m.IsOpen) { <span class="badge bg-secondary">closed</span> } @if (m.Stopped) { <span class="badge bg-secondary ms-1">stopped</span> }</td>
                                             <td class="text-end">@F(m.Demand)</td>
                                             <td>
                                                 <input type="number" min="0" step="0.01" class="form-control form-control-sm text-end"
-                                                       value="@(amounts.TryGetValue(key, out var a) && a > 0 ? a.ToString(CultureInfo.InvariantCulture) : "")"
+                                                       disabled="@(!m.IsOpen || busy)" value="@(amounts.TryGetValue(key, out var a) && a > 0 ? a.ToString(CultureInfo.InvariantCulture) : "")"
                                                        @onchange="e => SetAmount(key, e.Value?.ToString())" />
                                             </td>
                                         </tr>
@@ -419,7 +439,8 @@ else
                                         <th></th>
                                         <th>Member no</th>
                                         <th>Name</th>
-                                        <th class="text-end">Demand</th>
+                                        <th class="text-end">Original demand</th>
+                                        <th class="text-end">Revised demand</th>
                                         <th class="text-end">Recovery</th>
                                         <th class="text-end">Loans</th>
                                         <th class="text-end">Deposits</th>
@@ -442,8 +463,9 @@ else
                                                 }
                                             </td>
                                             <td>@m.MemberNo</td>
-                                            <td>@m.MemberName @if (m.Stopped) { <span class="badge bg-secondary ms-1">stopped</span> }</td>
+                                            <td>@m.MemberName @if (!m.IsOpen) { <span class="badge bg-secondary">closed</span> } @if (m.Stopped) { <span class="badge bg-secondary ms-1">stopped</span> }</td>
                                             <td class="text-end">@F(m.Demand)</td>
+                                            <td class="text-end">@F(m.RevisedDemand)</td>
                                             <td class="text-end fw-semibold">@F(m.Recovery)</td>
                                             <td class="text-end">@F(m.Loan)</td>
                                             <td class="text-end">@F(m.Deposit)</td>
@@ -455,12 +477,12 @@ else
                                         {
                                             <tr>
                                                 <td></td>
-                                                <td colspan="9" class="p-0">
+                                                <td colspan="10" class="p-0">
                                                     <table class="table table-sm mb-0 small">
                                                         <thead>
                                                             <tr>
                                                                 <th>Account</th>
-                                                                <th class="text-end">Demand</th>
+                                                                <th class="text-end">Revised demand</th>
                                                                 <th class="text-end">Principal</th>
                                                                 <th class="text-end">Interest</th>
                                                                 <th class="text-end">Penal</th>
@@ -617,6 +639,28 @@ else
     private EcsRecoveryStateVM? state;
     private EcsRecoveryOfficeDetailVM? detail;
 
+    private (decimal DemandId, decimal OfficeId)? selectedKey;
+    private bool opening;
+    private string? officeError;
+    private ElementReference detailHeading;
+    private bool focusHeading;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusHeading && detail != null)
+        {
+            focusHeading = false;
+            await detailHeading.FocusAsync(preventScroll: false);
+        }
+    }
+
+    private void SyncSelection()
+    {
+        if (selectedKey is { } key && state?.Demands.Any(d => d.DemandId == key.DemandId &&
+            VisibleOffices(d).Any(o => o.OfficeId == key.OfficeId)) != true)
+            CloseOffice();
+    }
+
     private bool canMake;   // Admin or Maker: upload, appropriate, delete appropriation
     private bool canCheck;  // Admin or Checker: save, reject, delete saved
 
@@ -689,6 +733,7 @@ else
                 return;
             }
             state = await response.Content.ReadFromJsonAsync<EcsRecoveryStateVM>();
+            SyncSelection();
         }
         catch (Exception ex)
         {
@@ -698,20 +743,21 @@ else
 
     private async Task OpenOfficeAsync(decimal demandId, decimal officeId, bool keepAlert = false)
     {
-        busy = true;
+        CloseOffice();
+        selectedKey = (demandId, officeId);
+        opening = busy = true;
         if (!keepAlert) alertMessage = null;
         try
         {
-            var response = await _httpClient.GetAsync($"api/ecsrecovery/Office/{demandId}/{officeId}");
+            using var response = await _httpClient.GetAsync($"api/ecsrecovery/Office/{demandId}/{officeId}");
             if (!response.IsSuccessStatusCode)
-            {
-                ShowAlert(false, (await ReadMessageAsync(response)) ?? "Could not load the office.");
-                detail = null;
-                return;
-            }
-            detail = await response.Content.ReadFromJsonAsync<EcsRecoveryOfficeDetailVM>();
-            ClearAmounts();
-            expanded.Clear();
+                throw new InvalidOperationException(await ReadMessageAsync(response));
+            var result = await response.Content.ReadFromJsonAsync<EcsRecoveryOfficeDetailVM>();
+            if (selectedKey != (demandId, officeId)) return;
+            if (result == null || result.DemandId != demandId || result.Office.OfficeId != officeId)
+                throw new InvalidOperationException("The response did not identify the selected demand and office.");
+            detail = result;
+            focusHeading = true;
             memberFilter = "";
             recoveredOnly = true;
             debits = new List<DebitRow>
@@ -721,16 +767,21 @@ else
         }
         catch (Exception ex)
         {
-            ShowAlert(false, "Could not load the office: " + ex.Message);
+            if (selectedKey != (demandId, officeId)) return;
+            officeError = "Could not open this office: " + ex.Message;
+            ShowAlert(false, officeError);
         }
         finally
         {
-            busy = false;
+            opening = busy = false;
         }
     }
 
     private void CloseOffice()
     {
+        selectedKey = null;
+        officeError = null;
+        focusHeading = false;
         detail = null;
         ClearAmounts();
         expanded.Clear();
@@ -748,7 +799,7 @@ else
     private void FillFromDemand()
     {
         if (detail == null) return;
-        foreach (var m in detail.Members.Where(m => !m.Stopped && m.Demand > 0 && !string.IsNullOrEmpty(m.MemberNo)))
+        foreach (var m in detail.Members.Where(m => m.IsOpen && !m.Stopped && m.Demand > 0 && !string.IsNullOrEmpty(m.MemberNo)))
             amounts[m.MemberNo!] = m.Demand;
     }
 
@@ -892,7 +943,6 @@ else
     {
         busy = true;
         alertMessage = null;
-        bool ok = false;
         try
         {
             var response = await _httpClient.PostAsJsonAsync(url, body);
@@ -901,8 +951,9 @@ else
 
             if (response.IsSuccessStatusCode && result is { Success: true })
             {
-                ok = true;
                 ShowAlert(true, result.Message ?? "Done.");
+                await LoadStateAsync();
+                if (detail != null) await OpenOfficeAsync(detail.DemandId, detail.Office.OfficeId, keepAlert: true);
             }
             else if (response.StatusCode == HttpStatusCode.Forbidden)
             {
@@ -922,12 +973,6 @@ else
         finally
         {
             busy = false;
-        }
-
-        if (ok)
-        {
-            await LoadStateAsync();
-            if (detail != null) await OpenOfficeAsync(detail.DemandId, detail.Office.OfficeId, keepAlert: true);
         }
     }
 
@@ -951,7 +996,7 @@ else
     }
 
     private static string StateBadge(EcsRecoveryOfficeVM o) =>
-        o.IsSaved ? "bg-success" : o.IsAppropriated ? "bg-info text-dark" : "bg-warning text-dark";
+        o.Conflict != null ? "bg-danger" : o.IsSaved ? "bg-success" : o.IsAppropriated ? "bg-info text-dark" : "bg-warning text-dark";
 
     private static async Task<string?> ReadMessageAsync(HttpResponseMessage response)
     {

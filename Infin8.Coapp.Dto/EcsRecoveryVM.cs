@@ -43,7 +43,8 @@ namespace Infin8.Coapp.Dto
         public DateTime? RecoveryDate { get; set; }
         public decimal VocId { get; set; }
         public string? VocNo { get; set; }
-        public string State => IsSaved ? "Saved" : IsAppropriated ? "Awaiting check" : "Pending";
+        public string? Conflict { get; set; }
+        public string State => Conflict != null ? "Needs review" : IsSaved ? "Saved" : IsAppropriated ? "Awaiting check" : "Pending";
 
         // Spec 13a Maker / Checker
         public decimal? AppropriatedBy { get; set; }
@@ -67,6 +68,7 @@ namespace Infin8.Coapp.Dto
         public DateTime ApplicationDate { get; set; }
         /// <summary>The caller appropriated this office and is not Admin, so cannot save or reject it (spec 13a §6).</summary>
         public bool IsOwnAppropriation { get; set; }
+        public int OpenOfficeMembers { get; set; }
         public List<EcsRecoveryMemberVM> Members { get; set; } = new();
         public EcsRecoveryHeadTotalsVM Totals { get; set; } = new();
 
@@ -98,8 +100,9 @@ namespace Infin8.Coapp.Dto
         public string? PerNo { get; set; }
         public string? MemberName { get; set; }
         public bool Stopped { get; set; }
-        /// <summary>Demand of the non-stopped lines (revised once appropriated).</summary>
+        public bool IsOpen { get; set; }
         public double Demand { get; set; }
+        public double RevisedDemand { get; set; }
         public double Recovery { get; set; }
         public double Loan { get; set; }
         public double Deposit { get; set; }

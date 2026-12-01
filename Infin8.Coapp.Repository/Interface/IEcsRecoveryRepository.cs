@@ -10,8 +10,8 @@ namespace Infin8.Coapp.Repository
     public interface IEcsRecoveryRepository
     {
         Task<Dictionary<decimal, string>> GetOfficeNamesAsync(string brCode);
-        /// <summary>Per office (member's current office): members, demand and collection of the demand's live lines.</summary>
-        Task<List<EcsRecoveryOfficeStatRow>> GetOfficeStatsAsync(decimal demandId, string brCode);
+        /// <summary>Per member and current office. Original and revised demand use non-stopped L/D/S/R lines. Collections include advances and excess.</summary>
+        Task<List<EcsRecoveryMemberStat>> GetMemberStatsAsync(decimal demandId, string brCode, decimal? officeId = null);
         /// <summary>Open members whose current office is <paramref name="officeId"/>.</summary>
         Task<List<EcsRecoveryMemberRow>> GetOfficeMembersAsync(decimal officeId, string brCode);
         /// <summary>Open members of the branch keyed by member no and per no (for the remittance list).</summary>
@@ -66,10 +66,14 @@ namespace Infin8.Coapp.Repository
         Task<List<EcsRecoveryMemberRow>> GetMembersByIdAsync(IEnumerable<decimal> memIds, string brCode);
     }
 
-    public class EcsRecoveryOfficeStatRow
+    public class EcsRecoveryMemberStat
     {
         public decimal OfficeId { get; set; }
-        public int Members { get; set; }
+        public decimal MemId { get; set; }
+        public bool HasDemand { get; set; }
+        public double RevisedDemand { get; set; }
+        public decimal? MinVoucher { get; set; }
+        public decimal? MaxVoucher { get; set; }
         public double Demand { get; set; }
         public double Recovery { get; set; }
         public int RecoveryId { get; set; }

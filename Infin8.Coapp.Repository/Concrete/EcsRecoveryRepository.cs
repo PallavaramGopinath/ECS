@@ -25,24 +25,41 @@ namespace Infin8.Coapp.Repository
             var rows = await (from r in CSISContext.Refer_Data
                               where r.ReferType == 3 && r.BrCode == brCode
                               select new { r.ReferId, r.ReferName }).ToListAsync();
-            return rows.GroupBy(r => r.ReferId).ToDictionary(g => g.Key, g => g.First().ReferName ?? $"Office {g.Key}");
+            return rows.Where(r => !string.IsNullOrWhiteSpace(r.ReferName)).GroupBy(r => r.ReferId)
+                       .Where(g => g.Select(r => r.ReferName!.Trim()).Distinct().Count() == 1)
+                       .ToDictionary(g => g.Key, g => g.First().ReferName!.Trim());
         }
 
-        public async Task<List<EcsRecoveryOfficeStatRow>> GetOfficeStatsAsync(decimal demandId, string brCode)
+        public async Task<List<EcsRecoveryMemberStat>> GetMemberStatsAsync(decimal demandId, string brCode, decimal? officeId = null)
         {
-            return await (from d in CSISContext.Mem_Demand
-                          join m in CSISContext.mem_master on d.Mem_Id equals m.mem_id
-                          where d.Demand_Id == demandId && d.Is_Active && d.BrCode == brCode && m.brcode == brCode
-                          group new { d, m } by m.office_id into g
-                          select new EcsRecoveryOfficeStatRow
-                          {
-                              OfficeId = g.Key,
-                              Members = g.Select(x => x.d.Mem_Id).Distinct().Count(),
-                              Demand = g.Sum(x => x.d.Stop_Demand ? 0 : x.d.Total_Demand),
-                              Recovery = g.Sum(x => x.d.Total_Collection),
-                              RecoveryId = g.Max(x => x.d.Recovery_Id),
-                              RecoveryDate = g.Max(x => x.d.Recovery_Date)
-                          }).ToListAsync();
+            decimal zero = BranchScopedId.Floor(brCode);
+            var rows = await (from d in CSISContext.Mem_Demand
+                              join m in CSISContext.mem_master on d.Mem_Id equals m.mem_id
+                              where d.Demand_Id == demandId && d.Is_Active && d.BrCode == brCode && m.brcode == brCode
+                                    && (officeId == null || m.office_id == officeId)
+                              let demanded = !d.Stop_Demand && (d.Demand_Type == "L" || d.Demand_Type == "D"
+                                            || d.Demand_Type == "S" || d.Demand_Type == "R")
+                              let voucher = d.Voc_Id != 0 && d.Voc_Id != zero ? (decimal?)d.Voc_Id : null
+                              group new { d, demanded, voucher } by new { m.office_id, d.Mem_Id } into g
+                              select new EcsRecoveryMemberStat
+                              {
+                                  OfficeId = g.Key.office_id,
+                                  MemId = g.Key.Mem_Id,
+                                  HasDemand = g.Any(x => x.demanded),
+                                  Demand = g.Sum(x => x.demanded ? x.d.Total_Demand : 0),
+                                  RevisedDemand = g.Sum(x => x.demanded ? x.d.Total_Demand2 : 0),
+                                  Recovery = g.Sum(x => x.d.Total_Collection),
+                                  RecoveryId = g.Max(x => x.d.Recovery_Id),
+                                  RecoveryDate = g.Max(x => x.d.Recovery_Date),
+                                  MinVoucher = g.Min(x => x.voucher),
+                                  MaxVoucher = g.Max(x => x.voucher)
+                              }).ToListAsync();
+            foreach (var row in rows)
+            {
+                row.Demand = Math.Round(row.Demand, 2, MidpointRounding.AwayFromZero);
+                row.RevisedDemand = Math.Round(row.RevisedDemand, 2, MidpointRounding.AwayFromZero);
+            }
+            return rows;
         }
 
         public async Task<List<EcsRecoveryMemberRow>> GetOfficeMembersAsync(decimal officeId, string brCode)
@@ -265,9 +282,10 @@ namespace Infin8.Coapp.Repository
             var ids = vocIds.Distinct().ToList();
             if (ids.Count == 0) return new();
             var rows = await (from v in CSISContext.Fin_Voucher
-                              where ids.Contains(v.Voc_Id) && v.BrCode == brCode
+                              where ids.Contains(v.Voc_Id) && v.BrCode == brCode && !v.Voc_Delete && v.Voc_Status == "V"
+                                    && CSISContext.Mem_Demand_Status.Count(s => s.BrCode == brCode && s.is_Active && s.Voc_Id == v.Voc_Id) == 1
                               select new { v.Voc_Id, v.Voc_No }).ToListAsync();
-            return rows.GroupBy(r => r.Voc_Id).ToDictionary(g => g.Key, g => g.First().Voc_No);
+            return rows.ToDictionary(r => r.Voc_Id, r => (string?)r.Voc_No);
         }
 
         // =====================================================================

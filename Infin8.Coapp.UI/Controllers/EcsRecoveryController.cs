@@ -68,6 +68,10 @@ namespace Infin8.Coapp.API.Controllers
                 if (result is EcsRecoveryResultVM { Success: false } failed) return BadRequest(failed);
                 return Ok(result);
             }
+            catch (EcsRecoveryException ex)
+            {
+                return Conflict(new EcsRecoveryResultVM { Message = ex.Message });
+            }
             catch (Exception ex)
             {
                 Console.WriteLine(ex);

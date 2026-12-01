@@ -1,6 +1,7 @@
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
+using Infin8.Coapp.Utility;
 using Infin8.Coapp.Utility.Enums;
 
 namespace Infin8.Coapp.BusinessLogic
@@ -44,9 +45,11 @@ namespace Infin8.Coapp.BusinessLogic
             foreach (var m in shown.OrderByDescending(m => m.DemandDate))
             {
                 var statuses = await _unitOfWork.EcsDemand.GetStatusRowsForUpdateAsync(m.Demand_Id, ctx.BrCode);
-                var stats = (await _unitOfWork.EcsRecovery.GetOfficeStatsAsync(m.Demand_Id, ctx.BrCode)).ToDictionary(s => s.OfficeId);
+                var stats = (await _unitOfWork.EcsRecovery.GetMemberStatsAsync(m.Demand_Id, ctx.BrCode)).ToLookup(s => s.OfficeId);
+                var byOffice = statuses.ToLookup(s => s.Office_Id);
                 var vocNos = await _unitOfWork.EcsRecovery.GetVoucherNosAsync(statuses.Select(s => s.Voc_Id), ctx.BrCode);
                 var users = await UserNamesAsync(statuses, ctx.BrCode);
+                var officeIds = byOffice.Select(g => g.Key).Union(stats.Select(g => g.Key)).Order();
                 state.Demands.Add(new EcsRecoveryDemandVM
                 {
                     DemandId = m.Demand_Id,
@@ -54,8 +57,8 @@ namespace Infin8.Coapp.BusinessLogic
                     IsRecoveryAppropriated = m.IsRecoveryAppropriated,
                     IsRecoveryUpdated = m.IsRecoveryUpdated,
                     HasLaterDemand = masters.Any(x => x.DemandDate > m.DemandDate),
-                    Offices = statuses.OrderBy(s => s.Office_Id)
-                                      .Select(s => ToOfficeVM(s, stats.GetValueOrDefault(s.Office_Id), names, vocNos, users)).ToList()
+                    Offices = officeIds.Select(id => BuildOffice(m.Demand_Id, id, ctx.BrCode, byOffice[id].ToList(),
+                        stats[id], names, vocNos, users)).ToList()
                 });
             }
             return state;
@@ -67,12 +70,13 @@ namespace Infin8.Coapp.BusinessLogic
             var masters = await _unitOfWork.EcsDemand.GetLiveMastersAsync(brCode, 1000);
             var master = masters.FirstOrDefault(m => m.Demand_Id == demandId);
             if (master?.DemandDate == null) return null;
-            var status = (await _unitOfWork.EcsDemand.GetStatusRowsForUpdateAsync(demandId, brCode)).FirstOrDefault(s => s.Office_Id == officeId);
-            if (status == null) return null;
-
-            var names = await _unitOfWork.EcsRecovery.GetOfficeNamesAsync(brCode);
-            var stats = (await _unitOfWork.EcsRecovery.GetOfficeStatsAsync(demandId, brCode)).FirstOrDefault(s => s.OfficeId == officeId);
-            var vocNos = await _unitOfWork.EcsRecovery.GetVoucherNosAsync(new[] { status.Voc_Id }, brCode);
+            var statuses = (await _unitOfWork.EcsDemand.GetStatusRowsForUpdateAsync(demandId, brCode)).Where(s => s.Office_Id == officeId).ToList();
+            var stats = await _unitOfWork.EcsRecovery.GetMemberStatsAsync(demandId, brCode, officeId);
+            if (statuses.Count == 0 && stats.Count == 0) return null;
+            var office = await BuildOfficeAsync(demandId, officeId, brCode, statuses, stats);
+            if (office.Conflict != null) throw new EcsRecoveryException(office.Conflict);
+            var status = statuses.Single();
+            var amounts = stats.ToDictionary(s => s.MemId);
             var lines = await _unitOfWork.EcsRecovery.GetOfficeLinesAsync(demandId, officeId, brCode, forUpdate: false);
             var members = await _unitOfWork.EcsRecovery.GetOfficeMembersAsync(officeId, brCode);
 
@@ -87,12 +91,15 @@ namespace Infin8.Coapp.BusinessLogic
                 RecoveryDate = master.DemandDate.Value.Date,
                 ApplicationDate = ctx.CurrentDate.Date,
                 IsOwnAppropriation = IsOwn(status, ctx),
-                Office = ToOfficeVM(status, stats, names, vocNos, await UserNamesAsync(new[] { status }, brCode))
+                Office = office,
+                OpenOfficeMembers = members.Count
             };
 
             bool revised = status.Is_Appropriated;
             var byMember = lines.ToLookup(l => l.Mem_Id);
             var memberRows = members.ToDictionary(m => m.MemId);
+            foreach (var m in await _unitOfWork.EcsRecovery.GetMembersByIdAsync(lines.Select(l => l.Mem_Id).Except(memberRows.Keys), brCode))
+                memberRows[m.MemId] = m;
             var memIds = members.Select(m => m.MemId).Union(lines.Select(l => l.Mem_Id)).Distinct();
             foreach (var memId in memIds)
             {
@@ -104,8 +111,10 @@ namespace Infin8.Coapp.BusinessLogic
                     MemberNo = mr?.MemberNo ?? memId.ToString(),
                     PerNo = mr?.PerNo,
                     MemberName = mr?.MemberName ?? "(closed member)",
-                    Stopped = ml.Count > 0 && ml.Where(IsDemandLine).All(l => l.Stop_Demand),
-                    Demand = R(ml.Where(l => IsDemandLine(l) && !l.Stop_Demand).Sum(l => revised ? l.Total_Demand2 : l.Total_Demand)),
+                    Stopped = ml.Any(IsDemandLine) && ml.Where(IsDemandLine).All(l => l.Stop_Demand),
+                    IsOpen = mr?.IsOpen == true,
+                    Demand = amounts.GetValueOrDefault(memId)?.Demand ?? 0,
+                    RevisedDemand = amounts.GetValueOrDefault(memId)?.RevisedDemand ?? 0,
                     Recovery = R(ml.Sum(l => l.Total_Collection)),
                     Loan = R(ml.Where(l => l.Demand_Type == "L").Sum(l => l.Loan_Total_Collection)),
                     Deposit = R(ml.Where(l => l.Demand_Type == "D").Sum(l => l.Deposit_Total_Collection)),
@@ -382,11 +391,13 @@ namespace Infin8.Coapp.BusinessLogic
             if (error != null) return null;
 
             var members = await _unitOfWork.EcsRecovery.GetOfficeMembersAsync(officeId, brCode);
-            var lines = await _unitOfWork.EcsRecovery.GetOfficeLinesAsync(demandId, officeId, brCode, forUpdate: false);
-            var demand = lines.Where(l => IsDemandLine(l) && !l.Stop_Demand)
-                              .GroupBy(l => l.Mem_Id).ToDictionary(g => g.Key, g => R(g.Sum(l => l.Total_Demand)));
+            var amounts = (await _unitOfWork.EcsRecovery.GetMemberStatsAsync(demandId, brCode, officeId))
+                .Where(s => s.HasDemand).ToDictionary(s => s.MemId, s => s.Demand);
+            // Keep a closed member's posted demand on the specimen as a reference. Upload accepts only open members.
+            members.AddRange(await _unitOfWork.EcsRecovery.GetMembersByIdAsync(amounts.Keys.Except(members.Select(m => m.MemId)), brCode));
             var rows = members.OrderBy(m => m.MemberNo, StringComparer.OrdinalIgnoreCase)
-                .Select(m => new EcsSpecimenRow(m.PerNo?.Trim(), m.MemberNo?.Trim(), m.MemberName?.Trim(), demand.GetValueOrDefault(m.MemId)))
+                .Select(m => new EcsSpecimenRow(m.PerNo?.Trim(), m.MemberNo?.Trim(),
+                    m.IsOpen ? m.MemberName?.Trim() : $"{m.MemberName?.Trim()} (closed, demand only)", amounts.GetValueOrDefault(m.MemId)))
                 .ToList();
 
             var due = master!.DemandDate!.Value.Date;
@@ -433,8 +444,8 @@ namespace Infin8.Coapp.BusinessLogic
             var matched = preview.Rows.Where(r => r.Status != "Error").ToList();
             preview.MatchedCount = matched.Count;
             preview.MatchedTotal = R(matched.Sum(r => r.Amount));
-            var lines = await _unitOfWork.EcsRecovery.GetOfficeLinesAsync(demandId, officeId, brCode, forUpdate: false);
-            preview.OfficeDemand = R(lines.Where(l => IsDemandLine(l) && !l.Stop_Demand).Sum(l => l.Total_Demand));
+            var stats = await _unitOfWork.EcsRecovery.GetMemberStatsAsync(demandId, brCode, officeId);
+            preview.OfficeDemand = R(stats.Sum(s => s.Demand));
             return preview;
         }
 
@@ -1005,9 +1016,10 @@ namespace Infin8.Coapp.BusinessLogic
             if (member == null) return (null, "No open member with that number in this branch.");
 
             var rc = new RefundContext { Master = master, Member = member };
-            rc.Status = (await _unitOfWork.EcsDemand.GetStatusRowsForUpdateAsync(demandId, brCode)).FirstOrDefault(s => s.Office_Id == member.OfficeId);
+            var (_, status, _, error) = await LoadOfficeAsync(demandId, member.OfficeId, brCode);
+            if (error != null) { rc.Blockers.Add(error); return (rc, null); }
+            rc.Status = status!;
             decimal zero = decimal.TryParse(brCode + "0000000", out var z) ? z : 0;
-            if (rc.Status == null) { rc.Blockers.Add("The member's pay office has no demand on this date."); return (rc, null); }
             if (!rc.Status.Is_Recovery_Saved) { rc.Blockers.Add("The recovery of the member's pay office is not saved yet."); return (rc, null); }
             rc.VocId = rc.Status.Voc_Id;
             if (rc.VocId == 0 || rc.VocId == zero) { rc.Blockers.Add("The office's recovery was saved as a nil recovery; there is nothing to refund."); return (rc, null); }
@@ -1427,9 +1439,11 @@ namespace Infin8.Coapp.BusinessLogic
             if (master?.DemandDate == null) return (null, null, null, "The demand no longer exists.");
             if (!master.IsDemandUpdated) return (null, null, null, "The demand is not posted yet. Post it on the Demand Calculation page first.");
             var statuses = await _unitOfWork.EcsDemand.GetStatusRowsForUpdateAsync(demandId, brCode);
-            var status = statuses.FirstOrDefault(s => s.Office_Id == officeId);
-            if (status == null) return (null, null, null, "This office has no demand in this demand date.");
-            return (master, status, statuses, null);
+            var matches = statuses.Where(s => s.Office_Id == officeId).ToList();
+            var stats = await _unitOfWork.EcsRecovery.GetMemberStatsAsync(demandId, brCode, officeId);
+            var office = await BuildOfficeAsync(demandId, officeId, brCode, matches, stats);
+            if (office.Conflict != null) return (null, null, null, office.Conflict);
+            return (master, matches.Single(), statuses, null);
         }
 
         private async Task<string?> CommonGuardsAsync(EcsUserContextVM ctx)
@@ -1468,27 +1482,54 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.EcsRecovery.GetUserNamesAsync(
                 statuses.SelectMany(s => new[] { s.Appropriated_By, s.Rejected_By }).Where(x => x.HasValue).Select(x => x!.Value), brCode);
 
-        private static EcsRecoveryOfficeVM ToOfficeVM(Mem_Demand_Status s, EcsRecoveryOfficeStatRow? stat,
-            Dictionary<decimal, string> names, Dictionary<decimal, string?> vocNos, Dictionary<decimal, string> users) => new()
+        private async Task<EcsRecoveryOfficeVM> BuildOfficeAsync(decimal demandId, decimal officeId, string brCode,
+            List<Mem_Demand_Status> statuses, List<EcsRecoveryMemberStat> stats)
         {
-            AppropriatedBy = s.Is_Appropriated ? s.Appropriated_By : null,
-            AppropriatedByName = s.Is_Appropriated && s.Appropriated_By is { } by ? users.GetValueOrDefault(by) ?? $"User {by}" : null,
-            AppropriatedOn = s.Is_Appropriated ? s.Appropriated_On : null,
-            RejectReason = s.Is_Appropriated ? null : s.Reject_Reason,
-            RejectedByName = !s.Is_Appropriated && s.Rejected_By is { } rb ? users.GetValueOrDefault(rb) ?? $"User {rb}" : null,
-            RejectedOn = s.Is_Appropriated ? null : s.Rejected_On,
-            OfficeId = s.Office_Id,
-            OfficeName = names.GetValueOrDefault(s.Office_Id) ?? $"Office {s.Office_Id}",
-            Members = stat?.Members ?? 0,
-            Demand = R(stat?.Demand ?? 0),
-            Recovery = R(stat?.Recovery ?? 0),
-            IsAppropriated = s.Is_Appropriated,
-            IsSaved = s.Is_Recovery_Saved,
-            RecoveryId = s.Is_Appropriated ? stat?.RecoveryId ?? 0 : 0,
-            RecoveryDate = s.Is_Appropriated ? stat?.RecoveryDate?.ToDateTime(TimeOnly.MinValue) : null,
-            VocId = s.Voc_Id,
-            VocNo = vocNos.GetValueOrDefault(s.Voc_Id)
-        };
+            var names = await _unitOfWork.EcsRecovery.GetOfficeNamesAsync(brCode);
+            var vouchers = await _unitOfWork.EcsRecovery.GetVoucherNosAsync(statuses.Select(s => s.Voc_Id), brCode);
+            var users = await UserNamesAsync(statuses, brCode);
+            return BuildOffice(demandId, officeId, brCode, statuses, stats, names, vouchers, users);
+        }
+
+        private static EcsRecoveryOfficeVM BuildOffice(decimal demandId, decimal officeId, string brCode,
+            List<Mem_Demand_Status> statuses, IEnumerable<EcsRecoveryMemberStat> stats, Dictionary<decimal, string> names,
+            Dictionary<decimal, string?> vouchers, Dictionary<decimal, string> users)
+        {
+            var office = new EcsRecoveryOfficeVM
+            {
+                OfficeId = officeId, OfficeName = names.GetValueOrDefault(officeId) ?? $"Office {officeId}",
+                Members = stats.Count(s => s.HasDemand), Demand = R(stats.Sum(s => s.Demand)), Recovery = R(stats.Sum(s => s.Recovery))
+            };
+            EcsRecoveryOfficeVM Conflict(string reason)
+            {
+                office.Conflict = $"Branch {brCode}, demand {demandId}, office {officeId}: {reason}. Reconcile these records before processing recovery.";
+                return office;
+            }
+
+            if (statuses.Count != 1) return Conflict($"{statuses.Count} active recovery status rows");
+            if (!names.ContainsKey(officeId)) return Conflict("missing or ambiguous pay office mapping");
+
+            var s = statuses.Single();
+            bool hasVoucher = s.Voc_Id != 0 && s.Voc_Id != BranchScopedId.Floor(brCode);
+            if ((hasVoucher && (!s.Is_Recovery_Saved || !vouchers.ContainsKey(s.Voc_Id)))
+                || (s.Is_Recovery_Saved && office.Recovery > Tolerance && !hasVoucher)
+                || stats.Any(x => x.MinVoucher.HasValue && (x.MinVoucher != s.Voc_Id || x.MaxVoucher != s.Voc_Id)))
+                return Conflict("conflicting or missing recovery voucher");
+
+            office.IsSaved = s.Is_Recovery_Saved;
+            office.IsAppropriated = s.Is_Appropriated;
+            office.VocId = s.Voc_Id;
+            office.VocNo = vouchers.GetValueOrDefault(s.Voc_Id);
+            office.RecoveryId = s.Is_Appropriated ? stats.Select(x => x.RecoveryId).DefaultIfEmpty().Max() : 0;
+            office.RecoveryDate = s.Is_Appropriated ? stats.Max(x => x.RecoveryDate)?.ToDateTime(TimeOnly.MinValue) : null;
+            office.AppropriatedBy = s.Is_Appropriated ? s.Appropriated_By : null;
+            office.AppropriatedByName = office.AppropriatedBy is { } by ? users.GetValueOrDefault(by) ?? $"User {by}" : null;
+            office.AppropriatedOn = s.Is_Appropriated ? s.Appropriated_On : null;
+            office.RejectReason = s.Is_Appropriated ? null : s.Reject_Reason;
+            office.RejectedByName = !s.Is_Appropriated && s.Rejected_By is { } rb ? users.GetValueOrDefault(rb) ?? $"User {rb}" : null;
+            office.RejectedOn = s.Is_Appropriated ? null : s.Rejected_On;
+            return office;
+        }
 
         private static EcsRecoveryLineVM ToLineVM(Mem_Demand l, Dictionary<string, string> labels, bool revised)
         {
@@ -1507,7 +1548,7 @@ namespace Infin8.Coapp.BusinessLogic
                 Type = l.Demand_Type,
                 Account = account,
                 Stopped = l.Stop_Demand,
-                Demand = R(revised ? l.Total_Demand2 : l.Total_Demand),
+                Demand = IsDemandLine(l) && !l.Stop_Demand ? R(revised ? l.Total_Demand2 : l.Total_Demand) : 0,
                 Principal = R(l.Loan_Prl_Arrear_Collection + l.Loan_Prl_Current_Collection),
                 Interest = R(l.Loan_Int_Arrear_Collection + l.Loan_Int_Current_Collection),
                 Penal = R(l.loan_PI_Arrear_Collection + l.Loan_PI_Current_Collection + l.Deposit_Arrear_PI_Collection + l.Deposit_Current_PI_Collection),
