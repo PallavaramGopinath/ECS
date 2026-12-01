@@ -212,7 +212,7 @@ else
                         <span class="ms-auto small text-muted">Specimen sheet</span>
                         <div class="btn-group btn-group-sm" role="group">
                             <button type="button" class="btn btn-outline-success" disabled="@busy" @onclick='() => DownloadSpecimenAsync("xlsx")'
-                               title="The office's members with their demand; the pay office fills in the amount recovered">
+                               title="Download members listed on this demand for this office">
                                 <i class="bi bi-file-earmark-excel me-1"></i>Excel
                             </button>
                             <button type="button" class="btn btn-outline-success" disabled="@busy" @onclick='() => DownloadSpecimenAsync("csv")' title="The same sheet as CSV">
@@ -263,7 +263,7 @@ else
                         else
                         {
                         <p class="text-muted small mb-2">
-                            Download the specimen sheet of this office's members, send it to the pay office to fill in
+                            Download the specimen sheet for members listed on this demand and send it to the pay office to fill in
                             <em>Amount recovered from salary</em>, then upload what comes back (<code>.xlsx</code>, <code>.xls</code>
                             or <code>.csv</code>). Rows are matched by employee no, else member no; every row must be a member of
                             this office; a blank amount means nothing was recovered. Amounts can still be corrected below. The money is split against the demand as it stands on the recovery
@@ -274,7 +274,7 @@ else
                                 <label class="form-label small mb-0 d-block">Specimen sheet</label>
                                 <div class="btn-group btn-group-sm" role="group">
                                     <button type="button" class="btn btn-outline-success" disabled="@busy" @onclick='() => DownloadSpecimenAsync("xlsx")'
-                                       title="The office's members with their demand; the pay office fills in the amount recovered">
+                                       title="Download members listed on this demand for this office">
                                         <i class="bi bi-file-earmark-excel me-1"></i>Excel
                                     </button>
                                     <button type="button" class="btn btn-outline-success" disabled="@busy" @onclick='() => DownloadSpecimenAsync("csv")' title="The same sheet as CSV">

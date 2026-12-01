@@ -208,8 +208,8 @@ Deposit and RD receipts likewise carry any penal calculated in §4.3 / §4.4 (`P
 
 - **Specimen.** `GET api/ecsrecovery/Specimen/{demandId}/{officeId}?format=xlsx|csv` (Admin, Maker), built by
   `EcsRecoverySheetWriter` (no package: a minimal one-sheet OOXML zip with ids as text so leading zeros survive; the CSV is
-  UTF-8 with a BOM). Rows = the office's open members by current `office_id`, demand = their non-stopped lines'
-  `total_demand`. The page links to it directly (the HttpOnly auth cookie goes with a same-origin download).
+  UTF-8 with a BOM). Each member with an active `mem_demand` row for the selected branch, demand and office
+  appears once. The amount sums original `total_demand` on non-stopped L, D, S and R lines.
 - **Leading zeros.** An Employee No / Member No with no exact match is compared again with leading zeros stripped on
   both sides (a CSV re-saved in Excel turns `001747` into `1747`); still unique-or-error.
 - **Files.** `BusinessLogic/Concrete/EcsRecoverySheetReader.cs` (Excel → rows; header found by text in the first 10 rows,

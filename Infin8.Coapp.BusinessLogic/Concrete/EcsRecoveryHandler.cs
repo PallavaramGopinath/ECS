@@ -389,14 +389,12 @@ namespace Infin8.Coapp.BusinessLogic
             var (master, _, _, error) = await LoadOfficeAsync(demandId, officeId, brCode);
             if (error != null) return null;
 
-            var members = await _unitOfWork.EcsRecovery.GetOfficeMembersAsync(officeId, brCode);
             var amounts = (await _unitOfWork.EcsRecovery.GetMemberStatsAsync(demandId, brCode, officeId))
-                .Where(s => s.HasDemand).ToDictionary(s => s.MemId, s => s.Demand);
-            // Keep a closed member's posted demand on the specimen as a reference. Upload accepts only open members.
-            members.AddRange(await _unitOfWork.EcsRecovery.GetMembersByIdAsync(amounts.Keys.Except(members.Select(m => m.MemId)), brCode));
+                .ToDictionary(s => s.MemId, s => s.Demand);
+            var members = await _unitOfWork.EcsRecovery.GetMembersByIdAsync(amounts.Keys, brCode);
             var rows = members.OrderBy(m => m.MemberNo, StringComparer.OrdinalIgnoreCase)
                 .Select(m => new EcsSpecimenRow(m.PerNo?.Trim(), m.MemberNo?.Trim(),
-                    m.IsOpen ? m.MemberName?.Trim() : $"{m.MemberName?.Trim()} (closed, demand only)", amounts.GetValueOrDefault(m.MemId)))
+                    m.IsOpen ? m.MemberName?.Trim() : $"{m.MemberName?.Trim()} (closed, demand only)", amounts[m.MemId]))
                 .ToList();
 
             var due = master!.DemandDate!.Value.Date;
