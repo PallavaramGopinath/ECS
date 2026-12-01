@@ -29,7 +29,7 @@
                 <div class="row g-3 align-items-end">
                     <div class="col-md-4">
                         <label class="form-label" for="reportType">Report</label>
-                        <select id="reportType" class="form-select" @bind="reportId" @bind:after="LoadReportAsync">
+                        <select id="reportType" class="form-select" @bind="reportId" @bind:after="LoadReportAsync" disabled="@(loading || exporting)">
                             <option value="22">Demand vertical</option>
                             <option value="23">Demand horizontal</option>
                             <option value="24">Demand member-wise abstract</option>
@@ -42,14 +42,14 @@
                     {
                         <div class="col-md-3">
                             <label class="form-label" for="stopDate">Due date</label>
-                            <input id="stopDate" type="date" class="form-control" @bind="stopDate" @bind:after="LoadReportAsync" />
+                            <input id="stopDate" type="date" class="form-control" @bind="stopDate" @bind:after="LoadReportAsync" disabled="@(loading || exporting)" />
                         </div>
                     }
                     else
                     {
                         <div class="col-md-4">
                             <label class="form-label" for="demandId">Saved demand</label>
-                            <select id="demandId" class="form-select" @bind="demandId" @bind:after="LoadReportAsync">
+                            <select id="demandId" class="form-select" @bind="demandId" @bind:after="LoadReportAsync" disabled="@(loading || exporting)">
                                 @foreach (var demand in history)
                                 {
                                     <option value="@demand.DemandId">@demand.DueDate.ToString("dd-MM-yyyy") — @demand.State</option>
@@ -57,9 +57,12 @@
                             </select>
                         </div>
                     }
-                    <div class="col-auto">
-                        <button class="btn btn-primary" disabled="@(loading || !HasRows)" @onclick="PrintAsync">
+                    <div class="col-auto d-flex flex-wrap gap-2">
+                        <button class="btn btn-primary" disabled="@(loading || error != null || !HasRows)" @onclick="PrintAsync">
                             <i class="bi bi-printer me-1"></i>Print
+                        </button>
+                        <button type="button" class="btn btn-outline-primary" disabled="@(exporting || loading || error != null || !HasRows)" @onclick="DownloadExcelAsync">
+                            <i class="bi bi-file-earmark-excel me-1"></i>@(exporting ? "Preparing Excel…" : "Download Excel")
                         </button>
                     </div>
                 </div>
@@ -114,9 +117,14 @@
         <div class="alert alert-danger report-error">@error</div>
     }
 
+    @if (exportError != null)
+    {
+        <div class="alert alert-danger report-error" role="alert">@exportError</div>
+    }
+
     @if (ready && institution == InstitutionType.ECS && !loading && error == null)
     {
-        <section class="print-sheet @(reportId == 22 ? "vertical-sheet" : "")">
+        <section @ref="reportSheet" class="print-sheet @(reportId == 22 ? "vertical-sheet" : "")">
             @if (reportId != 22)
             {
                 <header class="text-center mb-3">
@@ -142,7 +150,7 @@
                             <tr><td>@member.OfficeName</td><td>@member.MemberNo</td><td>@member.MemberName</td><td>@(member.IsInactive ? "Inactive" : "Stopped")</td></tr>
                         }
                     </tbody>
-                    <tfoot><tr><th colspan="3">Members</th><th>@stopList.Members.Count</th></tr></tfoot>
+                    <tfoot><tr><th colspan="3">Members</th><th class="text-end">@stopList.Members.Count</th></tr></tfoot>
                 </table>
             }
             else if (reportId == 22)
@@ -186,7 +194,7 @@
                                     </tr>
                                 }
                                 <tr class="member-total">
-                                    <td>@(++serial)</td><td></td><td></td><td>Total</td><td></td><td></td><td></td><td></td>
+                                    <td class="num">@(++serial)</td><td></td><td></td><td>Total</td><td></td><td></td><td></td><td></td>
                                     @foreach (var column in VerticalColumns)
                                     {
                                         <td class="num">@VerticalMoney(MemberAmount(member, column))</td>
@@ -322,6 +330,9 @@
 @code {
     private bool ready;
     private bool loading;
+    private bool exporting;
+    private string? exportError;
+    private ElementReference reportSheet;
     private InstitutionType institution = InstitutionType.Unknown;
     private List<EcsDemandMasterVM> history = new();
     private EcsDemandSummaryVM? summary;
@@ -382,6 +393,7 @@
     private async Task LoadReportAsync()
     {
         loading = true;
+        exportError = null;
         error = null;
         try
         {
@@ -412,6 +424,27 @@
     }
 
     private void ClearAllOffices() => selectedOffices.Clear();
+
+    private async Task DownloadExcelAsync()
+    {
+        if (exporting || loading || error != null || !HasRows) return;
+        exporting = true;
+        exportError = null;
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/demandReportExcel.js");
+            var format = System.Globalization.CultureInfo.CurrentCulture.NumberFormat;
+            var worksheet = await module.InvokeAsync<string>("readWorksheet", reportSheet,
+                format.NumberGroupSeparator, format.NumberDecimalSeparator, format.NegativeSign);
+            var workbook = SingleSheetWorkbook.Create(ReportTitle, worksheet);
+            await JS.InvokeVoidAsync("saveAsFile", $"{ReportTitle} {SelectedDate:yyyy-MM-dd}.xlsx", workbook, SingleSheetWorkbook.ContentType);
+        }
+        catch (Exception)
+        {
+            exportError = "Could not download the Excel report. Please try again.";
+        }
+        finally { exporting = false; }
+    }
 
     private async Task PrintAsync() => await JS.InvokeVoidAsync("print");
     private static string Money(double value) => value.ToString("N2");
