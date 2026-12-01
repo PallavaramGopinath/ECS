@@ -211,17 +211,21 @@ else
                         @* Specimen download is always available; upload only while the office is Pending (in the body below). *@
                         <span class="ms-auto small text-muted">Specimen sheet</span>
                         <div class="btn-group btn-group-sm" role="group">
-                            <a class="btn btn-outline-success" href="@SpecimenUrl("xlsx")" download
+                            <button type="button" class="btn btn-outline-success" disabled="@busy" @onclick='() => DownloadSpecimenAsync("xlsx")'
                                title="The office's members with their demand; the pay office fills in the amount recovered">
                                 <i class="bi bi-file-earmark-excel me-1"></i>Excel
-                            </a>
-                            <a class="btn btn-outline-success" href="@SpecimenUrl("csv")" download title="The same sheet as CSV">
+                            </button>
+                            <button type="button" class="btn btn-outline-success" disabled="@busy" @onclick='() => DownloadSpecimenAsync("csv")' title="The same sheet as CSV">
                                 <i class="bi bi-filetype-csv me-1"></i>CSV
-                            </a>
+                            </button>
                         </div>
                     }
                     <button type="button" class="btn-close @(canMake && o.IsAppropriated ? "ms-2" : "ms-auto")" disabled="@busy" aria-label="Close office" @onclick="CloseOffice"></button>
                 </div>
+                @if (specimenError != null)
+                {
+                    <div class="alert alert-danger m-2" role="alert">@specimenError</div>
+                }
                 <div class="card-body">
                     <div class="d-flex flex-wrap gap-3 mb-2 small">
                         <span>Members with demand <strong>@o.Members</strong></span>
@@ -269,13 +273,13 @@ else
                             <div class="col-auto">
                                 <label class="form-label small mb-0 d-block">Specimen sheet</label>
                                 <div class="btn-group btn-group-sm" role="group">
-                                    <a class="btn btn-outline-success" href="@SpecimenUrl("xlsx")" download
+                                    <button type="button" class="btn btn-outline-success" disabled="@busy" @onclick='() => DownloadSpecimenAsync("xlsx")'
                                        title="The office's members with their demand; the pay office fills in the amount recovered">
                                         <i class="bi bi-file-earmark-excel me-1"></i>Excel
-                                    </a>
-                                    <a class="btn btn-outline-success" href="@SpecimenUrl("csv")" download title="The same sheet as CSV">
+                                    </button>
+                                    <button type="button" class="btn btn-outline-success" disabled="@busy" @onclick='() => DownloadSpecimenAsync("csv")' title="The same sheet as CSV">
                                         <i class="bi bi-filetype-csv me-1"></i>CSV
-                                    </a>
+                                    </button>
                                 </div>
                             </div>
                             <div class="col-auto">
@@ -633,6 +637,7 @@ else
 @code {
     private bool isReady;
     private bool busy;
+    private string? specimenError;
     private InstitutionType institution = InstitutionType.Unknown;
     private DateTime currentDate = DateTime.Today;
 
@@ -780,6 +785,7 @@ else
     private void CloseOffice()
     {
         selectedKey = null;
+        specimenError = null;
         officeError = null;
         focusHeading = false;
         detail = null;
@@ -904,8 +910,43 @@ else
         ChequeDate = currentDate
     });
 
-    private string SpecimenUrl(string format) =>
-        detail == null ? "#" : $"api/ecsrecovery/Specimen/{detail.DemandId}/{detail.Office.OfficeId}?format={format}";
+    private async Task DownloadSpecimenAsync(string format)
+    {
+        if (detail == null || busy) return;
+        busy = true;
+        specimenError = null;
+        try
+        {
+            using var response = await _httpClient.GetAsync($"api/ecsrecovery/Specimen/{detail.DemandId}/{detail.Office.OfficeId}?format={format}");
+            if (!response.IsSuccessStatusCode)
+            {
+                specimenError = response.StatusCode == HttpStatusCode.Unauthorized
+                    ? "Your session has expired. Sign in again to download the specimen."
+                    : $"Could not download the specimen. {await ReadMessageAsync(response)}";
+                return;
+            }
+
+            var headers = response.Content.Headers;
+            var filename = headers.ContentDisposition?.FileNameStar ?? headers.ContentDisposition?.FileName?.Trim('"');
+            var expectedType = format == "csv" ? "text/csv" : SingleSheetWorkbook.ContentType;
+            if (string.IsNullOrWhiteSpace(filename) || headers.ContentType?.MediaType != expectedType)
+            {
+                specimenError = "The server did not return the requested specimen sheet.";
+                return;
+            }
+
+            var content = await response.Content.ReadAsByteArrayAsync();
+            await JSRuntime.InvokeVoidAsync("saveAsFile", filename, content, expectedType);
+        }
+        catch (Exception ex)
+        {
+            specimenError = $"Could not download the specimen. {ex.Message}";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
 
     private bool IsBank(decimal ledId) => detail?.Ledgers.Any(l => l.LedId == ledId && l.IsBank) == true;
 
