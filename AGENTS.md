@@ -37,6 +37,8 @@ have resolved.
   should be pushed to this repository.
 - Keep unrelated local files out of commits. Record the branch, commit, and push
   result when reporting completed work.
+- Never stage or commit changes to `Infin8.Coapp.UI/appsettings.json`. The owner
+  uses this file locally to switch between the live `ECS` database and `ecs_test`.
 
 ## Data and deployment constraints
 
