@@ -10,17 +10,17 @@ namespace Infin8.Coapp.Repository
     {
         // ----- calculation inputs -----
         Task<List<EcsDemandMemberRow>> GetMembersAsync(string brCode);
-        Task<List<decimal>> GetStoppedMemberIdsAsync(DateTime dueDate, string brCode);
-        Task<List<EcsDemandLoanRow>> GetOpenLoansAsync(string brCode);
-        Task<List<EcsDemandLoanSumRow>> GetLoanSumsAsync(string brCode, DateTime dueDate);
+        Task<List<decimal>> GetStoppedMemberIdsAsync(DateTime dueDate, string brCode, decimal? memberId = null);
+        Task<List<EcsDemandLoanRow>> GetOpenLoansAsync(string brCode, decimal? memberId = null);
+        Task<List<EcsDemandLoanSumRow>> GetLoanSumsAsync(string brCode, DateTime dueDate, List<decimal>? loanIds = null);
         Task<List<Loan_Trn>> GetLoanTrnRowsAsync(IEnumerable<decimal> loanIds, string brCode, DateTime dueDate);
         Task<List<Loan_Roi>> GetRoiRowsAsync(IEnumerable<decimal> loanIds, string brCode, DateTime dueDate);
         Task<List<Deposit_Masters>> GetDepositMastersAsync(string brCode);
-        Task<List<Deposit_Options>> GetDepositOptionsAsync(string brCode, DateTime dueDate);
+        Task<List<Deposit_Options>> GetDepositOptionsAsync(string brCode, DateTime dueDate, decimal? memberId = null);
         Task<List<Deposit_Roi_Templates>> GetDepositRoiAsync(string brCode);
-        Task<List<EcsDemandDepositSumRow>> GetDepositSumsAsync(string brCode, DateTime dueDate);
-        Task<List<EcsDemandRdRow>> GetOpenRdsAsync(string brCode, DateTime dueDate);
-        Task<List<EcsDemandDueToRow>> GetDueToSumsAsync(string brCode, DateTime dueDate);
+        Task<List<EcsDemandDepositSumRow>> GetDepositSumsAsync(string brCode, DateTime dueDate, decimal? memberId = null);
+        Task<List<EcsDemandRdRow>> GetOpenRdsAsync(string brCode, DateTime dueDate, decimal? memberId = null);
+        Task<List<EcsDemandDueToRow>> GetDueToSumsAsync(string brCode, DateTime dueDate, decimal? memberId = null);
 
         // ----- saved demands -----
         Task<List<Mem_Demand_Master>> GetLiveMastersAsync(string brCode, int take);

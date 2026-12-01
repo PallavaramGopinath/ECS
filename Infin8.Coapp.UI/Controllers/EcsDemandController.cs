@@ -125,6 +125,24 @@ namespace Infin8.Coapp.API.Controllers
         public Task<ActionResult> StopList([FromQuery] DateTime dueDate) =>
             Run(ctx => _demandHandler.GetStopListAsync(dueDate, ctx.BrCode));
 
+        [HttpGet("StopPreview")]
+        public async Task<ActionResult> StopPreview([FromQuery] string memberNo, [FromQuery] DateTime dueDate)
+        {
+            var ctx = UserContext();
+            if (!await IsEcsAsync(ctx.BrCode)) return NotEcs();
+            try
+            {
+                var member = await _demandHandler.PreviewStopAsync(memberNo, dueDate, ctx);
+                return member == null
+                    ? NotFound(new EcsDemandResultVM { Message = $"No open member {memberNo} in this branch." })
+                    : Ok(member);
+            }
+            catch (Exception ex)
+            {
+                return ServerError(ex);
+            }
+        }
+
         [HttpPost("Stop")]
         public Task<ActionResult> Stop([FromBody] EcsStopDemandRequestVM request) =>
             Run(ctx => _demandHandler.AddStopAsync(request, ctx));

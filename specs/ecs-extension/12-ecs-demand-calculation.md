@@ -258,7 +258,10 @@ uploads, the day-end hook (§14).
   DeletePosted/{id}|Lines/{id}`), `UI.Client/Pages/ECSLoan/ECSDemandCalculation.razor`.
 - **Stop Demand page** (`Pages/ECSLoan/ECSStopDemand.razor`, `/ecs-stop-demand`, Admin): add or remove members in
   `mem_demand_stop` for a due date (§4.6). Refused once that due date's demand is calculated (delete the calculation
-  first) or posted. Removing clears every active row of the member for the date (legacy data has duplicates).
+  first) or posted. Entering a member number and pressing Enter or choosing **View demand** previews that member's
+  account lines and total for the selected date using the monthly calculation rules. Only **Stop demand** records
+  the stop after review. Changing the member or due date clears the preview. Removing clears every active row of
+  the member for the date (legacy data has duplicates).
 - **Delete Demand for Expired Members page** (`Pages/ECSLoan/ECSExpiredMemberDemand.razor`, `/ecs-expired-demand`,
   Admin), a port of TSIS `frmLoanDemandDeleteForExpiredMembers`. For one loan of a member, it lists `loan_trn` rows from
   the last one on or before the expiry date onwards; a row can be soft-deleted (`TrnTr_Delete` + `ExpiredDeletion`)

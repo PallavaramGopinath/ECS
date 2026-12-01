@@ -4,6 +4,7 @@
 @using Infin8.Coapp.Utility.Enums
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using System.Globalization
 @using System.Net
 @rendermode InteractiveWebAssembly
 @attribute [Authorize(Roles = "Admin")]
@@ -61,20 +62,69 @@ else
             <div class="row g-3 align-items-end">
                 <div class="col-auto">
                     <label class="form-label small mb-1" for="dueDate">Due date</label>
-                    <input id="dueDate" type="date" class="form-control" @bind="dueDate" @bind:after="LoadListAsync" />
+                    <input id="dueDate" type="date" class="form-control" @bind="dueDate" @bind:after="ChangeDateAsync" disabled="@busy" />
                 </div>
                 <div class="col-auto">
                     <label class="form-label small mb-1" for="memberNo">Member no.</label>
                     <input id="memberNo" class="form-control" @bind="memberNo" @bind:event="oninput"
-                           @onkeydown="OnMemberKeyAsync" disabled="@(busy || Locked)" />
+                           @bind:after="ClearPreview" @onkeydown="OnMemberKeyAsync" disabled="@(busy || Locked)" />
                 </div>
                 <div class="col-auto">
-                    <button class="btn btn-primary" disabled="@(busy || Locked || string.IsNullOrWhiteSpace(memberNo))" @onclick="AddAsync">
+                    <button class="btn btn-primary" disabled="@(!CanPreview)" @onclick="PreviewAsync">
                         @if (busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
-                        <i class="bi bi-plus-lg me-1"></i>Stop demand
+                        View demand
                     </button>
                 </div>
             </div>
+            @if (preview != null)
+            {
+                <section class="mt-3 border-top pt-3" aria-label="Member demand preview">
+                    <h5 class="h6">Demand preview for @dueDate?.ToString("dd-MM-yyyy")</h5>
+                    <p><strong>@preview.MemberNo @preview.MemberName</strong> · @preview.OfficeName</p>
+                    @if (preview.Lines.Count > 0)
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle text-end">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="text-start">Account</th>
+                                        <th>Principal / deposit arrears</th><th>Principal / deposit current</th>
+                                        <th>Interest arrears</th><th>Interest current</th>
+                                        <th>Penal arrears</th><th>Penal current</th><th>Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var line in preview.Lines)
+                                    {
+                                        <tr>
+                                            <td class="text-start">@(line.Account ?? line.AccountId.ToString())</td>
+                                            <td>@Amount(line.PrincipalArrear)</td><td>@Amount(line.PrincipalCurrent)</td>
+                                            <td>@Amount(line.InterestArrear)</td><td>@Amount(line.InterestCurrent)</td>
+                                            <td>@Amount(line.PenalArrear)</td><td>@Amount(line.PenalCurrent)</td>
+                                            <td>@Amount(line.Total)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                                <tfoot class="fw-semibold">
+                                    <tr><th colspan="7" class="text-start">Total demand</th><td>@Amount(preview.Total)</td></tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    }
+                    else
+                    {
+                        <p>No demand is currently due for this member on the selected date.</p>
+                    }
+                    @if (preview.Stopped)
+                    {
+                        <p class="mb-0">Salary recovery is already stopped for this member on this date.</p>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-danger" disabled="@busy" @onclick="AddAsync">Stop demand</button>
+                    }
+                </section>
+            }
             @if (list?.LockedReason != null)
             {
                 <div class="alert alert-light border small py-2 mt-3 mb-0">
@@ -146,7 +196,24 @@ else
     private DateTime? dueDate;
     private string memberNo = "";
     private EcsStopDemandListVM? list;
-    private bool Locked => list?.IsLocked == true;
+    private EcsDemandMemberVM? preview;
+    private bool Locked => list == null || list.IsLocked;
+    private bool CanPreview => !busy && !Locked && dueDate.HasValue && !string.IsNullOrWhiteSpace(memberNo);
+    private static string Amount(double amount) => amount.ToString("N2", CultureInfo.GetCultureInfo("en-IN"));
+
+    private void ClearPreview()
+    {
+        preview = null;
+        alertMessage = null;
+    }
+
+    private async Task ChangeDateAsync()
+    {
+        ClearPreview();
+        busy = true;
+        try { await LoadListAsync(); }
+        finally { busy = false; }
+    }
 
     private string? alertMessage;
     private bool alertSuccess;
@@ -198,16 +265,44 @@ else
         }
     }
 
-    private async Task OnMemberKeyAsync(KeyboardEventArgs e)
+    private Task OnMemberKeyAsync(KeyboardEventArgs e) =>
+        e.Key == "Enter" && !e.Repeat ? PreviewAsync() : Task.CompletedTask;
+
+    private async Task PreviewAsync()
     {
-        if (e.Key == "Enter" && !busy && !Locked && !string.IsNullOrWhiteSpace(memberNo)) await AddAsync();
+        if (!CanPreview || dueDate == null) return;
+        ClearPreview();
+        busy = true;
+        var date = dueDate.Value;
+        var number = memberNo.Trim();
+        try
+        {
+            using var response = await _httpClient.GetAsync(
+                $"api/ecsdemand/StopPreview?dueDate={date:yyyy-MM-dd}&memberNo={Uri.EscapeDataString(number)}");
+            if (!response.IsSuccessStatusCode)
+            {
+                ShowAlert(false, await ReadMessageAsync(response));
+                return;
+            }
+            var member = await response.Content.ReadFromJsonAsync<EcsDemandMemberVM>();
+            if (date == dueDate && number == memberNo.Trim()) preview = member;
+        }
+        catch (Exception ex)
+        {
+            ShowAlert(false, "Could not load the demand preview: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
     }
 
     private async Task AddAsync()
     {
-        if (dueDate == null) return;
-        await WriteAsync(() => _httpClient.PostAsJsonAsync("api/ecsdemand/Stop",
-            new EcsStopDemandRequestVM { DueDate = dueDate.Value.Date, MemberNo = memberNo.Trim() }), clearMember: true);
+        if (!CanPreview || dueDate == null || preview is not { Stopped: false } member
+            || member.MemberNo?.Trim() != memberNo.Trim()) return;
+        var request = new EcsStopDemandRequestVM { DueDate = dueDate.Value.Date, MemberNo = memberNo.Trim() };
+        await WriteAsync(() => _httpClient.PostAsJsonAsync("api/ecsdemand/Stop", request), clearMember: true);
     }
 
     private async Task RemoveAsync(EcsStopDemandMemberVM m)
@@ -228,6 +323,7 @@ else
             if (response.IsSuccessStatusCode && result is { Success: true })
             {
                 ShowAlert(true, result.Message ?? "Done.");
+                preview = null;
                 if (clearMember) memberNo = "";
                 await LoadListAsync();
             }

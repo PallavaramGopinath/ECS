@@ -39,19 +39,19 @@ namespace Infin8.Coapp.Repository
                           }).AsNoTracking().ToListAsync();
         }
 
-        public async Task<List<decimal>> GetStoppedMemberIdsAsync(DateTime dueDate, string brCode)
+        public async Task<List<decimal>> GetStoppedMemberIdsAsync(DateTime dueDate, string brCode, decimal? memberId = null)
         {
             var due = DateOnly.FromDateTime(dueDate.Date);
             return await (from s in CSISContext.Mem_Demand_Stop
-                          where s.Demand_Date == due && s.Is_Active && s.BrCode == brCode
+                          where (memberId == null || s.Mem_Id == memberId) && s.Demand_Date == due && s.Is_Active && s.BrCode == brCode
                           select s.Mem_Id).Distinct().ToListAsync();
         }
 
-        public async Task<List<EcsDemandLoanRow>> GetOpenLoansAsync(string brCode)
+        public async Task<List<EcsDemandLoanRow>> GetOpenLoansAsync(string brCode, decimal? memberId = null)
         {
             return await (from m in CSISContext.Loan_Master
                           join s in CSISContext.Loan_Schemes on m.Scheme_Id equals s.Scheme_Id
-                          where m.Loan_Type == 1 && !m.Loan_Delete && !m.IsAccountClosed && m.Voc_Status == "V"
+                          where (memberId == null || m.Mem_Id == memberId) && m.Loan_Type == 1 && !m.Loan_Delete && !m.IsAccountClosed && m.Voc_Status == "V"
                                 && m.BrCode == brCode && s.BrCode == brCode
                           select new EcsDemandLoanRow
                           {
@@ -73,10 +73,12 @@ namespace Infin8.Coapp.Repository
                           }).AsNoTracking().ToListAsync();
         }
 
-        public async Task<List<EcsDemandLoanSumRow>> GetLoanSumsAsync(string brCode, DateTime dueDate)
+        public async Task<List<EcsDemandLoanSumRow>> GetLoanSumsAsync(string brCode, DateTime dueDate, List<decimal>? loanIds = null)
         {
             var due = dueDate.Date;
-            return await (from t in CSISContext.Loan_Trn
+            var transactions = CSISContext.Loan_Trn.AsQueryable();
+            if (loanIds != null) transactions = transactions.Where(t => loanIds.Contains(t.Loan_Id));
+            return await (from t in transactions
                           where !t.TrnTr_Delete && t.Voc_Status == "V" && t.Trn_Date < due && t.BrCode == brCode
                           group t by t.Loan_Id into g
                           select new EcsDemandLoanSumRow
@@ -122,11 +124,11 @@ namespace Infin8.Coapp.Repository
                           select d).AsNoTracking().ToListAsync();
         }
 
-        public async Task<List<Deposit_Options>> GetDepositOptionsAsync(string brCode, DateTime dueDate)
+        public async Task<List<Deposit_Options>> GetDepositOptionsAsync(string brCode, DateTime dueDate, decimal? memberId = null)
         {
             var due = dueDate.Date;
             return await (from o in CSISContext.Deposit_Options
-                          where o.Is_Active && o.Wef <= due && o.BrCode == brCode
+                          where (memberId == null || o.Mem_Id == memberId) && o.Is_Active && o.Wef <= due && o.BrCode == brCode
                           orderby o.Mem_Id, o.Deposit_Id, o.Wef, o.Option_Id
                           // Projected: the entity's Voc_Id has no column in deposit_options.
                           select new Deposit_Options
@@ -158,11 +160,11 @@ namespace Infin8.Coapp.Repository
                           }).ToListAsync();
         }
 
-        public async Task<List<EcsDemandDepositSumRow>> GetDepositSumsAsync(string brCode, DateTime dueDate)
+        public async Task<List<EcsDemandDepositSumRow>> GetDepositSumsAsync(string brCode, DateTime dueDate, decimal? memberId = null)
         {
             var due = dueDate.Date;
             return await (from t in CSISContext.Deposit_Trn
-                          where t.Is_Active && t.Trn_Date < due && t.BrCode == brCode
+                          where (memberId == null || t.Mem_Id == memberId) && t.Is_Active && t.Trn_Date < due && t.BrCode == brCode
                           group t by new { t.Mem_Id, t.Deposit_Id } into g
                           select new EcsDemandDepositSumRow
                           {
@@ -175,12 +177,12 @@ namespace Infin8.Coapp.Repository
                           }).ToListAsync();
         }
 
-        public async Task<List<EcsDemandRdRow>> GetOpenRdsAsync(string brCode, DateTime dueDate)
+        public async Task<List<EcsDemandRdRow>> GetOpenRdsAsync(string brCode, DateTime dueDate, decimal? memberId = null)
         {
             var due = dueDate.Date;
             var rds = await (from m in CSISContext.TermDeposit_Master
                              join s in CSISContext.TermDeposit_Schemes on m.TDScheme_Id equals s.TDScheme_Id
-                             where s.TDSchemeType == "R" && m.Status == "D" && !m.TD_Delete && !m.AccountClosed && m.Voc_Status == "V"
+                             where (memberId == null || m.Mem_Id == memberId) && s.TDSchemeType == "R" && m.Status == "D" && !m.TD_Delete && !m.AccountClosed && m.Voc_Status == "V"
                                    && m.ValueDate <= due && m.BrCode == brCode && s.BrCode == brCode
                              select new EcsDemandRdRow
                              {
@@ -233,12 +235,12 @@ namespace Infin8.Coapp.Repository
             return rds.Where(r => r.Paid <= 0).ToList();
         }
 
-        public async Task<List<EcsDemandDueToRow>> GetDueToSumsAsync(string brCode, DateTime dueDate)
+        public async Task<List<EcsDemandDueToRow>> GetDueToSumsAsync(string brCode, DateTime dueDate, decimal? memberId = null)
         {
             var due = dueDate.Date;
             return await (from t in CSISContext.Mem_Trn
                           join l in CSISContext.Fin_Ledger on t.Led_Id equals l.Led_Id
-                          where t.Trn_Type == 1 && !t.MemTrn_Delete && t.Voc_Status == "V" && t.Trn_Date < due
+                          where (memberId == null || t.Mem_Id == memberId) && t.Trn_Type == 1 && !t.MemTrn_Delete && t.Voc_Status == "V" && t.Trn_Date < due
                                 && t.BrCode == brCode && l.BrCode == brCode
                           group t by new { t.Mem_Id, t.Led_Id, l.Led_Name } into g
                           select new EcsDemandDueToRow

@@ -477,6 +477,26 @@ namespace Infin8.Coapp.BusinessLogic
             };
         }
 
+        public async Task<EcsDemandMemberVM?> PreviewStopAsync(string memberNo, DateTime dueDate, EcsUserContextVM ctx)
+        {
+            var member = await _unitOfWork.EcsDemand.FindMemberAsync(memberNo, ctx.BrCode);
+            if (member == null) return null;
+
+            var build = await CalculateAsync(dueDate.Date, ctx.CurrentDate, ctx.UsrId, ctx.YrId, ctx.BrCode, member);
+            var offices = await _unitOfWork.EcsRecovery.GetOfficeNamesAsync(ctx.BrCode);
+            return new EcsDemandMemberVM
+            {
+                MemId = member.MemId,
+                MemberNo = member.MemberNo,
+                MemberName = member.MemberName,
+                OfficeId = member.OfficeId,
+                OfficeName = offices.GetValueOrDefault(member.OfficeId),
+                Stopped = EcsDemandCalculator.IsStopped(member.MemberStatus, build.StopEntries.Contains(member.MemId)),
+                Total = EcsDemandCalculator.R2(build.Lines.Sum(l => l.Total_Demand)),
+                Lines = build.Lines.Select(l => ToLineVM(l, build.Labels)).ToList()
+            };
+        }
+
         public async Task<EcsDemandResultVM> AddStopAsync(EcsStopDemandRequestVM request, EcsUserContextVM ctx)
         {
             var due = request.DueDate.Date;
@@ -698,21 +718,26 @@ namespace Infin8.Coapp.BusinessLogic
         {
             public List<Mem_Demand> Lines { get; } = new();
             public Dictionary<decimal, EcsDemandMemberRow> Members { get; set; } = new();
+            public HashSet<decimal> StopEntries { get; set; } = new();
             public Dictionary<decimal, EcsDemandLoanRow> Loans { get; } = new();
             public Dictionary<string, string> Labels { get; } = new();
             public List<string> Warnings { get; } = new();
         }
 
-        private async Task<Build> CalculateAsync(DateTime due, DateTime calcDate, decimal usrId, decimal yrId, string brCode)
+        private async Task<Build> CalculateAsync(DateTime due, DateTime calcDate, decimal usrId, decimal yrId, string brCode,
+            EcsDemandMemberRow? member = null)
         {
             var repo = _unitOfWork.EcsDemand;
             var build = new Build();
             decimal zero = decimal.TryParse(brCode + "0000000", out var z) ? z : 0;
             var calculated = DateOnly.FromDateTime(calcDate.Date);
 
-            build.Members = (await repo.GetMembersAsync(brCode)).ToDictionary(m => m.MemId);
-            var stopRows = (await repo.GetStoppedMemberIdsAsync(due, brCode)).ToHashSet();
-            bool Stopped(EcsDemandMemberRow m) => EcsDemandCalculator.IsStopped(m.MemberStatus, stopRows.Contains(m.MemId));
+            if (member == null)
+                build.Members = (await repo.GetMembersAsync(brCode)).ToDictionary(m => m.MemId);
+            else
+                build.Members.Add(member.MemId, member);
+            build.StopEntries = (await repo.GetStoppedMemberIdsAsync(due, brCode, member?.MemId)).ToHashSet();
+            bool Stopped(EcsDemandMemberRow m) => EcsDemandCalculator.IsStopped(m.MemberStatus, build.StopEntries.Contains(m.MemId));
             bool Active(EcsDemandMemberRow m) => m.MemberStatus == 1;
 
             Mem_Demand NewLine(string type, EcsDemandMemberRow m) => new()
@@ -734,8 +759,9 @@ namespace Infin8.Coapp.BusinessLogic
             };
 
             // ----- loans (§4.1, §4.2) -----
-            var loans = await repo.GetOpenLoansAsync(brCode);
-            var sums = (await repo.GetLoanSumsAsync(brCode, due)).ToDictionary(s => s.LoanId);
+            var loans = await repo.GetOpenLoansAsync(brCode, member?.MemId);
+            var loanIds = member == null ? null : loans.Select(l => l.LoanId).ToList();
+            var sums = (await repo.GetLoanSumsAsync(brCode, due, loanIds)).ToDictionary(s => s.LoanId);
             // An open loan can have unpaid booked interest or penal after its principal is repaid.
             // Keep those ledger balances in demand until they are collected or the loan is closed.
             var candidates = loans.Where(l => build.Members.ContainsKey(l.MemId) && sums.TryGetValue(l.LoanId, out var s)
@@ -788,12 +814,12 @@ namespace Infin8.Coapp.BusinessLogic
             var masters = await repo.GetDepositMastersAsync(brCode);
             if (masters.Count > 0 && active.Count > 0)
             {
-                var options = (await repo.GetDepositOptionsAsync(brCode, due))
+                var options = (await repo.GetDepositOptionsAsync(brCode, due, member?.MemId))
                     .GroupBy(o => (o.Mem_Id, o.Deposit_Id))
                     .ToDictionary(g => g.Key, g => g.Last().Option_Amount);   // ordered by Wef, Option_Id
                 var dueOnly = DateOnly.FromDateTime(due);
                 var rates = await repo.GetDepositRoiAsync(brCode);
-                var depSums = (await repo.GetDepositSumsAsync(brCode, due)).ToDictionary(s => (s.MemId, s.DepositId));
+                var depSums = (await repo.GetDepositSumsAsync(brCode, due, member?.MemId)).ToDictionary(s => (s.MemId, s.DepositId));
 
                 foreach (var dm in masters)
                 {
@@ -829,7 +855,7 @@ namespace Infin8.Coapp.BusinessLogic
 
             // ----- recurring deposits (§4.4) -----
             var activeIds = active.Select(m => m.MemId).ToHashSet();
-            foreach (var rd in (await repo.GetOpenRdsAsync(brCode, due)).Where(r => activeIds.Contains(r.MemId)))
+            foreach (var rd in (await repo.GetOpenRdsAsync(brCode, due, member?.MemId)).Where(r => activeIds.Contains(r.MemId)))
             {
                 var m = build.Members[rd.MemId];
                 build.Labels[$"R:{rd.TdId}"] = $"RD {rd.TdNo}";
@@ -851,7 +877,7 @@ namespace Infin8.Coapp.BusinessLogic
             }
 
             // ----- due-to (§4.5) -----
-            foreach (var d in (await repo.GetDueToSumsAsync(brCode, due)).Where(d => activeIds.Contains(d.MemId)))
+            foreach (var d in (await repo.GetDueToSumsAsync(brCode, due, member?.MemId)).Where(d => activeIds.Contains(d.MemId)))
             {
                 double amount = EcsDemandCalculator.DueTo(d.Payments, d.Receipts);
                 if (amount <= 0) continue;

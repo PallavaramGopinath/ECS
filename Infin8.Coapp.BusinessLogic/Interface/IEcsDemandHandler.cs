@@ -18,6 +18,7 @@ namespace Infin8.Coapp.BusinessLogic
 
         // ----- stop demand -----
         Task<EcsStopDemandListVM> GetStopListAsync(DateTime dueDate, string brCode);
+        Task<EcsDemandMemberVM?> PreviewStopAsync(string memberNo, DateTime dueDate, EcsUserContextVM ctx);
         Task<EcsDemandResultVM> AddStopAsync(EcsStopDemandRequestVM request, EcsUserContextVM ctx);
         Task<EcsDemandResultVM> RemoveStopAsync(decimal stopId, EcsUserContextVM ctx);
 
