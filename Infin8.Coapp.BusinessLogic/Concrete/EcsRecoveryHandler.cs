@@ -96,15 +96,14 @@ namespace Infin8.Coapp.BusinessLogic
             };
 
             bool revised = status.Is_Appropriated;
-            var byMember = lines.ToLookup(l => l.Mem_Id);
+            var byMember = lines.GroupBy(l => l.Mem_Id);
             var memberRows = members.ToDictionary(m => m.MemId);
             foreach (var m in await _unitOfWork.EcsRecovery.GetMembersByIdAsync(lines.Select(l => l.Mem_Id).Except(memberRows.Keys), brCode))
                 memberRows[m.MemId] = m;
-            var memIds = members.Select(m => m.MemId).Union(lines.Select(l => l.Mem_Id)).Distinct();
-            foreach (var memId in memIds)
+            foreach (var ml in byMember)
             {
+                var memId = ml.Key;
                 memberRows.TryGetValue(memId, out var mr);
-                var ml = byMember[memId].ToList();
                 var vm = new EcsRecoveryMemberVM
                 {
                     MemId = memId,
