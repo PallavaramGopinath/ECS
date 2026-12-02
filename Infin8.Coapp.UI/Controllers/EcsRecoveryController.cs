@@ -4,6 +4,8 @@ using Infin8.Coapp.UI.Controllers; // ControllerExtensions.GetUserInfoDto
 using Infin8.Coapp.Utility.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Infin8.Coapp.UI.Components;
 
 namespace Infin8.Coapp.API.Controllers
 {
@@ -153,6 +155,27 @@ namespace Infin8.Coapp.API.Controllers
         [HttpPost("Save")]
         public Task<ActionResult> Save([FromBody] EcsSaveRecoveryRequestVM request) =>
             Run(ctx => _recoveryHandler.SaveAsync(request, ctx));
+
+        [Authorize(Roles = AnyRole)]
+        [HttpGet("Voucher/{vocId:decimal}")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IResult> Voucher(decimal vocId)
+        {
+            var branch = UserContext().BrCode;
+            var society = await _generalHandler.GetSocietyData(branch);
+            if (string.IsNullOrEmpty(branch) || (society?.Bank_Type ?? 0).ToInstitutionType() != InstitutionType.ECS)
+                return Results.Forbid();
+
+            var voucher = await _recoveryHandler.GetPostedVoucherAsync(vocId, branch);
+            if (voucher == null)
+                return Results.Text("This saved recovery voucher is unavailable.", statusCode: StatusCodes.Status404NotFound);
+            if (voucher.Amount <= 0 || string.IsNullOrWhiteSpace(voucher.Voc_Rpt_No) || string.IsNullOrWhiteSpace(voucher.Voc_Pmt_No)
+                || Math.Round(voucher.Transactions.Sum(t => t.Voc_Rpt), 2) != Math.Round(voucher.Amount, 2)
+                || Math.Round(voucher.Transactions.Sum(t => t.Voc_Pmt), 2) != Math.Round(voucher.Amount, 2))
+                return Results.Text("The posted numbers or totals need review before printing.", statusCode: StatusCodes.Status409Conflict);
+
+            return new RazorComponentResult<RecoveryVoucherPrint>(new { Voucher = voucher, SocietyName = society!.Bank_Name });
+        }
 
         [Authorize(Roles = CheckerRoles)]
         [HttpPost("DeleteSaved")]

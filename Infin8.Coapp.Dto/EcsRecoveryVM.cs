@@ -7,6 +7,7 @@ namespace Infin8.Coapp.Dto
         public bool Success { get; set; }
         public string? Message { get; set; }
         public List<string> Reasons { get; set; } = new();
+        public decimal? PostedVoucherId { get; set; }
         public string? VocNo { get; set; }
     }
 

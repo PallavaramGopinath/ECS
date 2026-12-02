@@ -139,6 +139,9 @@ namespace Infin8.Coapp.BusinessLogic
             return detail;
         }
 
+        public Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode) =>
+            _unitOfWork.EcsRecovery.GetPostedVoucherAsync(vocId, brCode);
+
         // =====================================================================
         // Appropriate (§4)
         // =====================================================================
@@ -892,6 +895,7 @@ namespace Infin8.Coapp.BusinessLogic
                 {
                     Success = true,
                     VocNo = p.Voucher.Voc_No,
+                    PostedVoucherId = vocId,
                     Message = $"Recovery of {officeName} saved: {total:N2}, voucher {p.Voucher.Voc_No} "
                               + $"({p.LoanTrns.Count} loan, {p.DepositTrns.Count} deposit, {p.MemTrns.Count} member and {p.RdTrns.Count} RD receipts)."
                 };

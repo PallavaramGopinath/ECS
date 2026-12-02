@@ -24,6 +24,8 @@ have resolved.
    present; do not remove them without the owner's request.
 2. Read the relevant current code and spec. Check for existing patterns before adding
    a new vertical slice.
+   When developing a transaction that posts to the books of accounts, apply the
+   [posted book vouchers skill](.agents/skills/posted-book-vouchers/SKILL.md).
 3. Run `dotnet build Infin8.Coapp.sln` to establish the local baseline. The SDK is
    pinned in `global.json` to .NET 10.0.300 with minor roll-forward. There is no test
    project or CI workflow in this repository.

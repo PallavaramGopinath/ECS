@@ -39,6 +39,7 @@ namespace Infin8.Coapp.Repository
         Task<Dictionary<decimal, DateTime>> GetLastLoanTrnDatesAsync(IEnumerable<decimal> loanIds, string brCode);
         Task<Dictionary<decimal, (string? Combined, string? Receipt, string? Payment)>> GetVoucherNosAsync(IEnumerable<decimal> vocIds, string brCode);
         Task<EcsRecoveryIdAllocator> CreateIdAllocatorAsync(string brCode);
+        Task<Infin8.Coapp.Dto.PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode);
         Task AddLinesAsync(IEnumerable<Mem_Demand> lines);
         Task AddSaveAsync(EcsRecoverySavePosting posting);
 

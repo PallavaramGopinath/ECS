@@ -1,4 +1,5 @@
 using Infin8.Coapp.Models;
+using Infin8.Coapp.Dto;
 using Infin8.Coapp.Utility;
 using Microsoft.EntityFrameworkCore;
 
@@ -281,6 +282,39 @@ namespace Infin8.Coapp.Repository
                                     && CSISContext.Mem_Demand_Status.Count(s => s.BrCode == brCode && s.is_Active && s.Voc_Id == v.Voc_Id) == 1
                               select new { v.Voc_Id, v.Voc_No, v.Voc_Rpt_No, v.Voc_Pmt_No }).ToListAsync();
             return rows.ToDictionary(r => r.Voc_Id, r => ((string?)r.Voc_No, (string?)r.Voc_Rpt_No, (string?)r.Voc_Pmt_No));
+        }
+
+        public Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode)
+        {
+            var offices = CSISContext.Mem_Demand_Status.Where(s => s.BrCode == brCode && s.is_Active && s.Voc_Id == vocId);
+            // Read both sides and all bank references in one statement so the copies reflect the same posting.
+            return (from v in CSISContext.Fin_Voucher.AsNoTracking().AsSingleQuery()
+                    where v.Voc_Id == vocId && v.BrCode == brCode && !v.Voc_Delete && v.Voc_Status == "V"
+                          && v.Voc_Type == 2 && offices.Count() == 1 && offices.Any(s => s.Is_Recovery_Saved)
+                    select new PostedVoucherPrintVM
+                    {
+                        Voc_Id = v.Voc_Id, brCode = v.BrCode, Voc_Date = v.Voc_Date, Amount = v.Voc_Amt,
+                        Voc_Rpt_No = v.Voc_Rpt_No, Voc_Pmt_No = v.Voc_Pmt_No, Voc_Narration = v.Voc_Narration,
+                        Transactions = (from t in CSISContext.Fin_Voucher_Trn
+                                        join ledger in CSISContext.Fin_Ledger.Where(l => l.BrCode == brCode)
+                                            on t.Led_Id equals ledger.Led_Id into ledgers
+                                        from l in ledgers.DefaultIfEmpty()
+                                        where t.Voc_Id == v.Voc_Id && t.BrCode == brCode && !t.FinVocTr_Delete && t.Voc_Status == "V"
+                                        orderby t.Voc_Trn_Id
+                                        select new DtoVoucherTrn
+                                        {
+                                            Voc_Trn_Id = t.Voc_Trn_Id, Led_Id = t.Led_Id, Led_Name = l.Led_Name,
+                                            Voc_Rpt = t.Voc_Rpt, Voc_Pmt = t.Voc_Pmt
+                                        }).ToList(),
+                        BankReferences = (from b in CSISContext.Fin_Voucher_Bank
+                                          where b.Voc_Id == v.Voc_Id && b.BrCode == brCode && !b.Fvb_Delete && b.Voc_Status == "V"
+                                          orderby b.Fvb_Id
+                                          select new EcsRecoveryDebitVM
+                                          {
+                                              LedId = b.Led_Id, BankName = b.Fvb_Bank_Name, Amount = b.Fvb_Amount,
+                                              ChequeNo = b.Fvb_Cheque_No, ChequeDate = b.Fvb_Cheque_Date
+                                          }).ToList()
+                    }).SingleOrDefaultAsync();
         }
 
         // =====================================================================

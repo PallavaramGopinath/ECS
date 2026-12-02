@@ -69,6 +69,19 @@ else
         </div>
     }
 
+    @if (previewVoucherId is decimal voucherId)
+    {
+        var voucherUrl = $"api/ecsrecovery/Voucher/{voucherId}";
+        <section class="card mb-3" aria-labelledby="recoveryVoucherHeading">
+            <div class="card-header d-flex align-items-center gap-3">
+                <h5 class="mb-0" id="recoveryVoucherHeading" tabindex="-1" @ref="voucherHeading">Recovery vouchers</h5>
+                <a href="@voucherUrl" target="_blank" rel="noopener">Open in a new tab</a>
+                <button type="button" class="btn-close ms-auto" aria-label="Close vouchers" @onclick="() => previewVoucherId = null"></button>
+            </div>
+            <iframe @key="voucherId" title="Printable receipt and payment vouchers" src="@voucherUrl" style="width:100%; height:65vh; border:0"></iframe>
+        </section>
+    }
+
     @if (state == null)
     {
         <div class="text-muted">Could not load the recovery state.</div>
@@ -209,6 +222,10 @@ else
                     else if (o.IsSaved && !string.IsNullOrEmpty(o.VocNo))
                     {
                         <span class="text-muted small">Voucher @o.VocNo</span>
+                    }
+                    @if (o.IsSaved && (o.ReceiptNo != null || o.PaymentNo != null || o.VocNo != null))
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="() => ShowVouchers(o.VocId)">View / print vouchers</button>
                     }
                     @if (canMake && o.IsAppropriated)
                     {
@@ -653,10 +670,25 @@ else
     private string? officeError;
     private ElementReference detailHeading;
     private bool focusHeading;
+    private decimal? previewVoucherId;
+    private ElementReference voucherHeading;
+    private bool focusVouchers;
+
+    private void ShowVouchers(decimal vocId)
+    {
+        previewVoucherId = vocId;
+        focusVouchers = true;
+        focusHeading = false;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (focusHeading && detail != null)
+        if (focusVouchers && previewVoucherId.HasValue)
+        {
+            focusVouchers = false;
+            await voucherHeading.FocusAsync(preventScroll: false);
+        }
+        else if (focusHeading && detail != null)
         {
             focusHeading = false;
             await detailHeading.FocusAsync(preventScroll: false);
@@ -788,6 +820,8 @@ else
 
     private void CloseOffice()
     {
+        previewVoucherId = null;
+        focusVouchers = false;
         selectedKey = null;
         specimenError = null;
         officeError = null;
@@ -997,6 +1031,12 @@ else
             if (response.IsSuccessStatusCode && result is { Success: true })
             {
                 ShowAlert(true, result.Message ?? "Done.");
+                if (result.PostedVoucherId is decimal vocId)
+                {
+                    CloseOffice();
+                    ShowVouchers(vocId);
+                    StateHasChanged();
+                }
                 await LoadStateAsync();
                 if (detail != null) await OpenOfficeAsync(detail.DemandId, detail.Office.OfficeId, keepAlert: true);
             }
