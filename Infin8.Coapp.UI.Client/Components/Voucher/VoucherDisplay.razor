@@ -16,7 +16,7 @@
                 </div>
                 <div class="col-md-6">
                     <p><strong>Transaction Date:</strong> @Voucher.Voc_Date.ToShortDateString()</p>
-                    <p><strong>Transaction Type:</strong> @TransactionType </p>
+                    <p><strong>Transaction Type:</strong> @Voucher.GetTransactionTypeName() </p>
                 </div>
             </div>
             
@@ -79,43 +79,7 @@ else
     [Parameter]
     public DtoVoucher? Voucher { get; set; }
 
-    private string? TransactionType  { get; set; }
 
-    protected override void OnInitialized()
-    {
-        GetTransactionTypeTransactionType();
-    }
-
-    private void GetTransactionTypeTransactionType()
-    {
-        switch(Voucher!.Voc_Type)
-        {
-            case 1:
-                TransactionType = "Loan Disbursement";
-                break;
-            case 2:
-                TransactionType = "Recovery Appropriation";
-                break;
-            case 5:
-                TransactionType = "Member Transaction";
-                break;
-            case 14:
-                TransactionType = "Loan Disbursement by ECS";
-                break;
-            case 40:
-                TransactionType = "Account Transaction";
-                break;
-            case 50:
-                TransactionType = "Employee Transaction";
-                break;
-            case 81:
-                TransactionType = "Fixed Deposit Payment By ECS";
-                break;
-            case 91:
-                TransactionType = "Recurring Deposit Payment by ECX";
-                break;
-        }
-    }
 }
 
 <style>

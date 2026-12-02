@@ -12,7 +12,7 @@ using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace Infin8.Coapp.Repository
 {
-    public class AccountsRepository : Repository<Account_Transactions>, IAccountsRepository
+    public partial class AccountsRepository : Repository<Account_Transactions>, IAccountsRepository
     {
         public CSISContext CSISContext => (CSISContext)Context;
         public AccountsRepository(CSISContext context) : base(context)

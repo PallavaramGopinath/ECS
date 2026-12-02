@@ -1,0 +1,137 @@
+@page "/account-transaction-explorer"
+@page "/rnc"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles = "Admin,Maker,Checker")]
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+
+<PageTitle>Account Transaction Explorer</PageTitle>
+<div class="container-fluid py-3">
+    <h1 class="h3">Account Transaction Explorer</h1>
+    <div class="d-flex flex-wrap align-items-end gap-2 mb-3">
+        <div>
+            <label for="account-as-of" class="form-label">Balances as of</label>
+            <input id="account-as-of" type="date" class="form-control" @bind="requestedDate"
+                   min="@Iso(yearStart)" max="@Iso(lastDate)" disabled="@busy" />
+        </div>
+        <button type="button" class="btn btn-primary" disabled="@busy" @onclick="LoadBalances">Show balances</button>
+        @if (loaded)
+        {
+            <button type="button" class="btn btn-outline-secondary ms-auto" disabled="@busy" @onclick="Print">
+                <i class="bi bi-printer" aria-hidden="true"></i> Print @Titles[(int)level].ToLowerInvariant()
+            </button>
+        }
+    </div>
+    @if (error != null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+    @if (busy)
+    {
+        <p role="status">Loading account records…</p>
+    }
+    @if (loaded)
+    {
+        <nav aria-label="Account drill-down" class="mb-2">
+            <ol class="breadcrumb mb-0">
+                @for (int i = 0; i < (int)level; i++)
+                {
+                    var ancestor = (Level)i;
+                    <li class="breadcrumb-item"><button class="btn btn-link p-0" disabled="@busy"
+                        @onclick="() => GoBack(ancestor)">@Titles[i]</button></li>
+                }
+                <li class="breadcrumb-item active" aria-current="page">@Titles[(int)level]</li>
+            </ol>
+        </nav>
+        <section id="account-explorer-report" aria-label="@Titles[(int)level]">
+            <style>
+                #account-explorer-report { color: #182837; font-family: system-ui,sans-serif; }
+                #account-explorer-report header { padding: 1rem 0 .6rem; }
+                #account-explorer-report h2 { font-size: 1.35rem; margin: 0 0 .35rem; }
+                #account-explorer-report .period { font-size: .9rem; color: #475569; margin: .2rem 0; }
+                #account-explorer-report .grid-wrap { overflow-x: auto; }
+                #account-explorer-report table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+                #account-explorer-report th, #account-explorer-report td { border-bottom: 1px solid #cbd5df; padding: .5rem; text-align: left; }
+                #account-explorer-report thead, #account-explorer-report tfoot { background: #edf2f6; }
+                #account-explorer-report .amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+                #account-explorer-report button { text-align: left; }
+                @@media print {
+                    #account-explorer-report .grid-wrap { overflow: visible; }
+                    #account-explorer-report button { border: 0; background: none; padding: 0; color: inherit; font: inherit; }
+                    #account-explorer-report table { font-size: 9pt; }
+                    #account-explorer-report tr { break-inside: avoid; }
+                    #account-explorer-report tfoot { display: table-row-group; }
+                }
+            </style>
+            <header>
+                <h2>@Titles[(int)level]</h2>
+                <p class="period">Branch @branch · @DisplayDate(yearStart) to @DisplayDate(asOf) · Amounts in ₹</p>
+                @if (level > Level.Groups)
+                {
+                    <p class="mb-1">@string.Join(" › ", PathLabels())</p>
+                }
+            </header>
+            @if (level == Level.Voucher && voucher != null)
+            {
+                <p>
+                    <strong>Voucher @selectedVoucherNumber</strong> · @DisplayDate(voucher.Voc_Date)
+                    · Amount ₹@Money((decimal)voucher.Amount)<br />
+                    Transaction ID @voucher.Voc_Id · @(voucher.GetTransactionTypeName() ?? $"Voucher type {voucher.Voc_Type}")<br />
+                    Receipt no. @(string.IsNullOrWhiteSpace(voucher.Voc_Rpt_No) ? "—" : voucher.Voc_Rpt_No) · Payment no. @(string.IsNullOrWhiteSpace(voucher.Voc_Pmt_No) ? "—" : voucher.Voc_Pmt_No)
+                    @if (!string.IsNullOrWhiteSpace(voucher.Member)) { <br /><span>Member @voucher.Member</span> }
+                </p>
+                <p>@voucher.Voc_Narration</p>
+                <div class="grid-wrap"><table>
+                    <thead><tr><th>Ledger</th><th>Mode</th><th>Line narration</th><th class="amount">Receipts</th><th class="amount">Payments</th></tr></thead>
+                    <tbody>
+                        @foreach (var line in voucher.Transactions)
+                        {
+                            <tr><td>@(line.Led_Name ?? $"Ledger {line.Led_Id}")</td><td>@(line.Voc_Trn_Type switch { 1 => "Cash", 2 => "Adjustment", _ => "—" })</td><td>@line.Voc_Narr</td>
+                                <td class="amount">@Money((decimal)line.Voc_Rpt)</td><td class="amount">@Money((decimal)line.Voc_Pmt)</td></tr>
+                        }
+                    </tbody>
+                    <tfoot><tr><th colspan="3">Voucher totals</th><td class="amount">@Money(voucher.Transactions.Sum(t => (decimal)t.Voc_Rpt))</td>
+                        <td class="amount">@Money(voucher.Transactions.Sum(t => (decimal)t.Voc_Pmt))</td></tr></tfoot>
+                </table></div>
+                @if (voucher.BankReferences.Any())
+                {
+                    <h3 class="h6 mt-3">Remittance references</h3>
+                    @foreach (var bank in voucher.BankReferences)
+                    {
+                        <div>@bank.BankName · @bank.ChequeNo · @bank.ChequeDate?.ToString("dd MMM yyyy") · ₹@Money((decimal)bank.Amount)</div>
+                    }
+                }
+            }
+            else if (rows.Count == 0)
+            {
+                <p>@(level == Level.Groups ? "No ledger balances for this period." : "No posted transactions for this selection.")</p>
+            }
+            else
+            {
+                <div class="grid-wrap"><table>
+                    <thead><tr><th>@RowLabels[(int)level]</th>
+                        @if (level == Level.Vouchers) { <th>Receipt / payment no.</th><th>Narration</th> }
+                        else { <th class="amount">Opening balance</th> }
+                        <th class="amount">Receipts</th><th class="amount">Payments</th>
+                        @if (level != Level.Vouchers) { <th class="amount">Closing balance</th> }
+                    </tr></thead>
+                    <tbody>
+                        @foreach (var row in rows)
+                        {
+                            <tr><td><button type="button" class="btn btn-link p-0" disabled="@busy" @onclick="() => SelectRow(row)">@row.Label</button></td>
+                                @if (level == Level.Vouchers) { <td>@row.SlipNumbers</td><td>@row.Narration</td> }
+                                else { <td class="amount">@Money(row.Opening)</td> }
+                                <td class="amount">@Money(row.Receipts)</td><td class="amount">@Money(row.Payments)</td>
+                                @if (level != Level.Vouchers) { <td class="amount">@Money(row.Closing)</td> }
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot><tr><th colspan="@(level == Level.Vouchers ? 3 : 1)">Total</th>
+                        @if (level != Level.Vouchers) { <td class="amount">@Money(TotalOpening)</td> }
+                        <td class="amount">@Money(rows.Sum(r => r.Receipts))</td><td class="amount">@Money(rows.Sum(r => r.Payments))</td>
+                        @if (level != Level.Vouchers) { <td class="amount">@Money(TotalClosing)</td> }
+                    </tr></tfoot>
+                </table></div>
+            }
+        </section>
+    }
+</div>

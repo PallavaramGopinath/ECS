@@ -18,6 +18,18 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork = unitOfWork;
         }
 
+        public Task<List<AccountLedgerBalance>> ExplorerLedgers(string branch, decimal year, DateTime start, DateTime through) =>
+            _unitOfWork.Accounts.ExplorerLedgers(branch, year, start, through);
+
+        public Task<List<AccountDayMovement>> ExplorerDays(string branch, decimal year, DateTime start, DateTime through, decimal ledgerId) =>
+            _unitOfWork.Accounts.ExplorerDays(branch, year, start, through, ledgerId);
+
+        public Task<List<AccountVoucherMovement>> ExplorerVouchers(string branch, decimal year, DateTime start, DateTime through, decimal ledgerId) =>
+            _unitOfWork.Accounts.ExplorerVouchers(branch, year, start, through, ledgerId);
+
+        public Task<PostedVoucherPrintVM?> ExplorerVoucher(string branch, decimal year, DateTime start, DateTime through, decimal voucherId) =>
+            _unitOfWork.Accounts.ExplorerVoucher(branch, year, start, through, voucherId);
+
         public async Task<bool> AddAccountsTransaction(Account_Transactions accountTransaction)
         {
             return await _unitOfWork.Accounts.AddAccountsTransaction(accountTransaction);
