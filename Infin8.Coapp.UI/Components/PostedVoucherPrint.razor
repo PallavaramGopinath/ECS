@@ -5,7 +5,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Vouchers · @string.Join(" · ", new[] { Voucher.Voc_Rpt_No, Voucher.Voc_Pmt_No }.Where(n => !string.IsNullOrWhiteSpace(n)))</title>
+    <title>@string.Join(" · ", IssuedSides.Select(side => $"{side} voucher {Number(side)}"))</title>
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; padding: 1rem; color: #17212b; background: #f4f6f8; font: 1rem/1.45 system-ui, sans-serif; }
@@ -37,13 +37,13 @@
         <button type="button" onclick="window.print()">Print customer and audit copies</button>
         @foreach (var copy in new[] { "Customer copy", "Office audit copy" })
         {
-            @foreach (var receipt in new[] { true, false })
+            @foreach (var side in IssuedSides)
             {
-                if (!(receipt ? Voucher.HasReceipt : Voucher.HasPayment)) continue;
+                bool receipt = side == VoucherSide.Receipt;
                 var banks = Voucher.BankReferences.Where(b => !Voucher.HasReceipt || !Voucher.HasPayment || b.IsReceipt == receipt).ToList();
                 <article>
                     <header><strong>@SocietyName</strong><span>@copy</span></header>
-                    <h1>@(receipt ? "Receipt voucher" : "Payment voucher") · @(receipt ? Voucher.Voc_Rpt_No : Voucher.Voc_Pmt_No)</h1>
+                    <h1>@side voucher · @Number(side)</h1>
                     <div>Branch @Voucher.brCode · @Voucher.Voc_Date.ToString("dd MMM yyyy", India)</div>
                     @if (!string.IsNullOrWhiteSpace(Voucher.Member))
                     {
@@ -85,6 +85,19 @@
 @code {
     [Parameter, EditorRequired] public PostedVoucherPrintVM Voucher { get; set; } = default!;
     [Parameter] public string? SocietyName { get; set; }
+
+    [Parameter] public VoucherSide? Side { get; set; }
+
+    private IEnumerable<VoucherSide> IssuedSides
+    {
+        get
+        {
+            if (Side != VoucherSide.Payment && Voucher.HasReceipt) yield return VoucherSide.Receipt;
+            if (Side != VoucherSide.Receipt && Voucher.HasPayment) yield return VoucherSide.Payment;
+        }
+    }
+
+    private string? Number(VoucherSide side) => side == VoucherSide.Receipt ? Voucher.Voc_Rpt_No : Voucher.Voc_Pmt_No;
 
     private static readonly CultureInfo India = CultureInfo.GetCultureInfo("en-IN");
     private static string Money(decimal value) => value.ToString("N2", India);

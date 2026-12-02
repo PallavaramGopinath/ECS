@@ -13,7 +13,7 @@ namespace Infin8.Coapp.BusinessLogic
         Task<List<AccountLedgerBalance>> ExplorerLedgers(string branch, decimal year, DateTime start, DateTime through);
         Task<List<AccountDayMovement>> ExplorerDays(string branch, decimal year, DateTime start, DateTime through, decimal ledgerId);
         Task<List<AccountVoucherMovement>> ExplorerVouchers(string branch, decimal year, DateTime start, DateTime through, decimal ledgerId);
-        Task<PostedVoucherPrintVM?> ExplorerVoucher(string branch, decimal year, DateTime start, DateTime through, decimal voucherId);
+        Task<PostedVoucherPrintVM?> ExplorerVoucher(string branch, decimal year, DateTime start, DateTime through, decimal voucherId, bool forPrint = false);
 
         Task<bool> AddAccountsTransaction(Account_Transactions accountTransaction);
         Task<bool> EditAccountsTransaction(Account_Transactions accountTransaction);

@@ -27,8 +27,8 @@ namespace Infin8.Coapp.BusinessLogic
         public Task<List<AccountVoucherMovement>> ExplorerVouchers(string branch, decimal year, DateTime start, DateTime through, decimal ledgerId) =>
             _unitOfWork.Accounts.ExplorerVouchers(branch, year, start, through, ledgerId);
 
-        public Task<PostedVoucherPrintVM?> ExplorerVoucher(string branch, decimal year, DateTime start, DateTime through, decimal voucherId) =>
-            _unitOfWork.Accounts.ExplorerVoucher(branch, year, start, through, voucherId);
+        public Task<PostedVoucherPrintVM?> ExplorerVoucher(string branch, decimal year, DateTime start, DateTime through, decimal voucherId, bool forPrint = false) =>
+            _unitOfWork.Accounts.ExplorerVoucher(branch, year, start, through, voucherId, forPrint);
 
         public async Task<bool> AddAccountsTransaction(Account_Transactions accountTransaction)
         {

@@ -19,6 +19,20 @@
             <button type="button" class="btn btn-outline-secondary ms-auto" disabled="@busy" @onclick="Print">
                 <i class="bi bi-printer" aria-hidden="true"></i> Print @Titles[(int)level].ToLowerInvariant()
             </button>
+            @if (!busy && level == Level.Voucher && voucher is { Amount: > 0 })
+            {
+                var printUrl = $"api/account-explorer/vouchers/{voucher.Voc_Id}/print";
+                @if (voucher.HasReceipt)
+                {
+                    <a class="btn btn-outline-primary" href="@($"{printUrl}/receipt?day={Iso(voucher.Voc_Date)}")"
+                       target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Print receipt</a>
+                }
+                @if (voucher.HasPayment)
+                {
+                    <a class="btn btn-outline-primary" href="@($"{printUrl}/payment?day={Iso(voucher.Voc_Date)}")"
+                       target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Print payment</a>
+                }
+            }
         }
     </div>
     @if (error != null)

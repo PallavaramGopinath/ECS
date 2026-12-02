@@ -1,5 +1,7 @@
 namespace Infin8.Coapp.Dto;
 
+public enum VoucherSide { Receipt, Payment }
+
 public class PostedVoucherPrintVM : DtoVoucher
 {
     public double Amount { get; set; }

@@ -82,7 +82,15 @@ public partial class AccountsRepository
              Receipts = g.Sum(t => t.Receipts), Payments = g.Sum(t => t.Payments)
          }).ToListAsync();
 
-    public Task<PostedVoucherPrintVM?> ExplorerVoucher(string branch, decimal year, DateTime start, DateTime through, decimal voucherId) =>
-        PostedVoucherQuery.ReadAsync(CSISContext, ExplorerHeaders(branch, year, start, through),
-            ExplorerLines(branch, year), voucherId, branch);
+    public Task<PostedVoucherPrintVM?> ExplorerVoucher(string branch, decimal year, DateTime start, DateTime through, decimal voucherId, bool forPrint = false)
+    {
+        var lines = ExplorerLines(branch, year);
+        if (forPrint)
+        {
+            // Cash postings also carry the same money on the control ledger. Older rows have no status marker.
+            var cashLedgers = CSISContext.Map_General.Where(m => m.BrCode == branch).Select(m => m.Cash_Led_Id);
+            lines = lines.Where(t => t.Voc_Trn_Type != 1 || !cashLedgers.Contains(t.Led_Id));
+        }
+        return PostedVoucherQuery.ReadAsync(CSISContext, ExplorerHeaders(branch, year, start, through), lines, voucherId, branch);
+    }
 }
