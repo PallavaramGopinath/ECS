@@ -71,6 +71,7 @@ namespace Infin8.Coapp.Dto
         public DateTime ApplicationDate { get; set; }
         /// <summary>The caller appropriated this office and is not Admin, so cannot save or reject it (spec 13a §6).</summary>
         public bool IsOwnAppropriation { get; set; }
+        public bool CanSaveRecovery { get; set; }
         public int OpenOfficeMembers { get; set; }
         public List<EcsRecoveryMemberVM> Members { get; set; } = new();
         public EcsRecoveryHeadTotalsVM Totals { get; set; } = new();

@@ -84,13 +84,15 @@ namespace Infin8.Coapp.BusinessLogic
             foreach (var kv in await _unitOfWork.EcsRecovery.GetLoanLabelsAsync(lines.Where(l => l.Demand_Type == "A").Select(l => l.Loan_Id), brCode))
                 labels[$"L:{kv.Key}"] = kv.Value;
 
+            var isOwnAppropriation = IsOwn(status, ctx);
             var detail = new EcsRecoveryOfficeDetailVM
             {
                 DemandId = demandId,
                 DueDate = master.DemandDate.Value.Date,
                 RecoveryDate = master.DemandDate.Value.Date,
                 ApplicationDate = ctx.CurrentDate.Date,
-                IsOwnAppropriation = IsOwn(status, ctx),
+                IsOwnAppropriation = isOwnAppropriation,
+                CanSaveRecovery = HasSaveRole(ctx) && !status.Is_Recovery_Saved && !isOwnAppropriation,
                 Office = office,
                 OpenOfficeMembers = members.Count
             };
@@ -529,6 +531,7 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<EcsRecoveryResultVM> SaveAsync(EcsSaveRecoveryRequestVM request, EcsUserContextVM ctx)
         {
+            if (!HasSaveRole(ctx)) return Fail("Only a Checker or Admin can save a recovery.");
             var brCode = ctx.BrCode;
             var guard = await CommonGuardsAsync(ctx);
             if (guard != null) return Fail(guard);
@@ -543,7 +546,7 @@ namespace Infin8.Coapp.BusinessLogic
                 if (IsOwn(status, ctx))
                 {
                     _unitOfWork.RollBack();
-                    return Fail("You appropriated this recovery, so another user (a Checker) must save it.");
+                    return Fail("You appropriated this recovery. A different Checker or Admin must save it.");
                 }
 
                 var alloc = await _unitOfWork.EcsRecovery.CreateIdAllocatorAsync(brCode);
@@ -1568,6 +1571,9 @@ namespace Infin8.Coapp.BusinessLogic
         // =====================================================================
 
         private static bool IsDemandLine(Mem_Demand l) => l.Demand_Type is "L" or "D" or "S" or "R";
+
+        private static bool HasSaveRole(EcsUserContextVM ctx) =>
+            ctx.Roles.Any(role => role is RoleConstants.Checker or RoleConstants.Admin);
 
         /// <summary>Spec 13a §6: the caller appropriated this office and is not Admin, so may not check it.</summary>
         private static bool IsOwn(Mem_Demand_Status s, EcsUserContextVM ctx) =>

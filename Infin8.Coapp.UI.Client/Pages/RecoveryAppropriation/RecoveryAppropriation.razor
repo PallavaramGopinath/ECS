@@ -412,7 +412,7 @@ else
                                     <i class="bi bi-diagram-3 me-1"></i>Appropriate
                                 </button>
                             }
-                            @if (canCheck)
+                            @if (detail.CanSaveRecovery)
                             {
                                 <button class="btn btn-outline-secondary" disabled="@(busy || !state.IsOpenBusinessDay)" @onclick="SaveNilAsync"
                                         title="The employer remitted nothing for this office">
@@ -538,16 +538,11 @@ else
                             </table>
                         </div>
 
-                        @if (!o.IsSaved && !canCheck)
+                        @if (!o.IsSaved && !detail.CanSaveRecovery)
                         {
-                            <div class="alert alert-info py-2 small">Awaiting check: a Checker saves or rejects this appropriation.</div>
-                            <button class="btn btn-outline-danger" disabled="@(busy || !state.IsOpenBusinessDay)" @onclick="DeleteAppropriationAsync">
-                                <i class="bi bi-trash me-1"></i>Delete appropriation
-                            </button>
-                        }
-                        else if (!o.IsSaved && detail.IsOwnAppropriation)
-                        {
-                            <div class="alert alert-warning py-2 small">You appropriated this recovery, so another user (a Checker) must save or reject it.</div>
+                            <div class="alert alert-info py-2 small">@(detail.IsOwnAppropriation
+                                ? "You appropriated this recovery. A different Checker or Admin must review it."
+                                : "Awaiting review by a Checker or Admin.")</div>
                             @if (canMake)
                             {
                                 <button class="btn btn-outline-danger" disabled="@(busy || !state.IsOpenBusinessDay)" @onclick="DeleteAppropriationAsync">
@@ -555,7 +550,7 @@ else
                                 </button>
                             }
                         }
-                        else if (!o.IsSaved)
+                        else if (detail.CanSaveRecovery)
                         {
                             <h6 class="mt-2">Save recovery — remittance received in</h6>
                             @if (detail.Totals.Total > 0)
@@ -703,7 +698,7 @@ else
     }
 
     private bool canMake;   // Admin or Maker: upload, appropriate, delete appropriation
-    private bool canCheck;  // Admin or Checker: save, reject, delete saved
+    private bool canCheck;  // Admin or Checker: delete saved
 
     // remittance list, keyed by member no
     private readonly Dictionary<string, double> amounts = new(StringComparer.OrdinalIgnoreCase);
@@ -909,7 +904,7 @@ else
             ? new EcsRecoveryItemVM { RowNo = r.RowNo, EmployeeNo = r.EmployeeNo, MemberNo = r.MemberNo, SheetName = r.SheetName, Amount = a.Value }
             : new EcsRecoveryItemVM { MemberNo = a.Key, Amount = a.Value }).ToList();
         var prompt = $"Appropriate the recovery of {detail.Office.OfficeName}?\n\n{items.Count} members, total {F(items.Sum(i => i.Amount))}.\n"
-                     + "Nothing is posted to the ledgers until a Checker saves it.";
+                     + "A Checker or Admin must save the recovery to post it to the ledgers.";
         if (!await JSRuntime.InvokeAsync<bool>("confirm", prompt)) return;
         await WriteAsync("api/ecsrecovery/Appropriate", new EcsAppropriateRequestVM
         {
@@ -930,7 +925,7 @@ else
 
     private async Task SaveNilAsync()
     {
-        if (detail == null) return;
+        if (detail?.CanSaveRecovery != true) return;
         if (!await JSRuntime.InvokeAsync<bool>("confirm", $"Record that {detail.Office.OfficeName} remitted nothing against this demand?")) return;
         await WriteAsync("api/ecsrecovery/Save", new EcsSaveRecoveryRequestVM { DemandId = detail.DemandId, OfficeId = detail.Office.OfficeId });
     }
@@ -990,7 +985,7 @@ else
 
     private async Task SaveAsync()
     {
-        if (detail == null) return;
+        if (detail?.CanSaveRecovery != true) return;
         var rows = detail.Totals.Total > 0 ? debits.Where(d => d.LedId != 0 || d.Amount != 0).ToList() : new List<DebitRow>();
         var prompt = detail.Totals.Total > 0
             ? $"Save the recovery of {detail.Office.OfficeName} as receipts?\n\nTotal {F(detail.Totals.Total)}. One voucher is created and the loan, deposit and member ledgers are updated."
