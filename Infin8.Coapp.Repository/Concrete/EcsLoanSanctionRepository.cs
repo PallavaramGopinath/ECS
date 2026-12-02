@@ -48,12 +48,12 @@ namespace Infin8.Coapp.Repository
             return await BuildMemberDataAsync(member, map, asOn, brCode);
         }
 
-        public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode, decimal? suretyFor = null)
+        public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode, decimal? suretyFor = null, bool includeClosed = false)
         {
             // Treat LIKE wildcards in a typed number or name as literal characters.
             var pattern = "%" + term.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
             var members = suretyFor.HasValue ? SuretyCandidates(suretyFor.Value, brCode)
-                : CSISContext.mem_master.Where(m => m.brcode == brCode && !m.memberdelete && !m.isaccountclosed);
+                : CSISContext.mem_master.Where(m => m.brcode == brCode && !m.memberdelete && (includeClosed || !m.isaccountclosed));
             return (from m in members
                     where (EF.Functions.ILike(m.memberno!, pattern, @"\") || EF.Functions.ILike(m.perno!, pattern, @"\")
                            || EF.Functions.ILike(m.membername!, pattern, @"\") || EF.Functions.ILike(m.fathername!, pattern, @"\"))

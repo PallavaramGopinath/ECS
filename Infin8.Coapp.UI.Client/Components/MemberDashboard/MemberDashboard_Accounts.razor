@@ -1,165 +1,67 @@
-﻿@* @page "/account-Ledger" *@
 @using Infin8.Coapp.Dto
-@using System.Reflection
-@using Infin8.Coapp.UI.Client.Components.ModalDialog
-@inject HttpClient _httpClient
-@inject IJSRuntime JSRuntime
-@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using static Infin8.Coapp.UI.Client.Components.MemberDashboard.PortfolioFormat
 
-<h3>Accounts Details</h3>
-
-@if (ledgerList != null && ledgerList.Any())
+@if (Rows.Count == 0)
 {
-    @if (Trn_Type == 3 || Trn_Type == 2 || Trn_Type == 6 || Trn_Type == 7)    /// share capital or suspense creditor or sb account
+    <p>No entries for this account.</p>
+}
+else
+{
+    @if (AccountType == 7 && FullRegister)
     {
-        <div class="table-responsive">
-            <table class="table table-bordered table-hover">
-                <thead class="table-light">
-                    <tr>
-                        <th>Ledger Name</th>
-                        <th>Date</th>
-                        <th>Transaction No</th>
-                        <th>Receipt Amount</th>
-                        <th>Payment Amount</th>
-                        <th>Closing Balance</th>
-                        <th>Display</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var ledger in ledgerList)
-                    {
-                        <tr>
-                            <td>@ledger.Led_Name</td>
-                            <td>@ledger.Trn_Date</td>
-                            <td>@ledger.Voc_No</td>
-                            <td>@ledger.Rpt_Amt</td>
-                            <td>@ledger.Pmt_Amt </td>
-                            <td>@ledger.Bal_Amt</td>
-                            <td>
-                                <button class="btn btn-outline-info" @onclick="() => ViewSlip(ledger)">
-                                    <i class="oi oi-eye"></i>
-                                    Display
-                                </button>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+        <p>Savings bank account no. @Value(string.Join(", ", Rows.Select(r => r.SavingsAccountNo).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct()))</p>
     }
-    else
+    @if (!FullRegister)
     {
-        <div class="table-responsive">
-            <table class="table table-bordered table-hover">
-                <thead class="table-light">
-                    <tr>
-                        <th>Ledger Name</th>
-                        <th>Date</th>
-                        <th>Transaction No</th>
-                        <th>Payment Amount</th>
-                        <th>Receipt Amount</th>
-                        <th>Closing Balance</th>
-                        <th>Display</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var ledger in ledgerList)
-                    {
-                        <tr>
-                            <td>@ledger.Led_Name</td>
-                            <td>@ledger.Trn_Date</td>
-                            <td>@ledger.Voc_No</td>
-                            <td>@ledger.Pmt_Amt</td>
-                            <td>@ledger.Rpt_Amt  </td>
-                            <td>@ledger.Bal_Amt</td>
-                            <td>
-                                <button type="button" class="btn btn-outline-warning" @onclick="() => ViewSlip(ledger)">
-                                    <i class="oi oi-eye"></i>
-                                    display
-                                </button>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    }
-
-    <ModalDialog @bind-Show="showModal" Title="Ledger">
-        <ChildContent>
-            @if (viewComponent != null)
+        <h3>Period totals by ledger</h3>
+        <div class="scroll"><table>
+            <thead><tr><th>Ledger</th><th>Opening</th><th>Receipts</th><th>Payments</th><th>Closing</th><th>Interest / dividend opening</th><th>Accrued</th><th>Paid</th><th>Interest / dividend closing</th></tr></thead>
+            <tbody>@foreach (var group in Rows.GroupBy(r => r.Led_Id))
             {
-                <DynamicComponent Type="viewComponent" Parameters="parameters" />
-            }
-        </ChildContent>
-    </ModalDialog>
+                var opening = group.FirstOrDefault(r => r.Voc_No == "OB" && r.Voc_Id == 0);
+                var period = group.Where(r => r != opening);
+                var sign = AccountType is 1 or 5 ? -1 : 1;
+                var ob = sign * ((opening?.Rpt_Amt ?? 0) - (opening?.Pmt_Amt ?? 0));
+                var receipts = period.Sum(r => r.Rpt_Amt) ?? 0;
+                var payments = period.Sum(r => r.Pmt_Amt) ?? 0;
+                var interestOb = (opening?.IntCalc_Amt ?? 0) - (opening?.IntPaid_Amt ?? 0);
+                var accrued = period.Sum(r => r.IntCalc_Amt) ?? 0;
+                var paid = period.Sum(r => r.IntPaid_Amt) ?? 0;
+                <tr><td>@(group.First().Led_Name ?? group.Key.ToString())</td><td>@Money(ob)</td><td>@Money(receipts)</td><td>@Money(payments)</td>
+                    <td>@Money(ob + sign * (receipts - payments))</td><td>@Money(interestOb)</td><td>@Money(accrued)</td><td>@Money(paid)</td><td>@Money(interestOb + accrued - paid)</td></tr>
+            }</tbody>
+        </table></div>
+    }
+    <h3>@(FullRegister ? "Register entries" : "Transaction detail")</h3>
+    <div class="scroll"><table>
+        <thead><tr><th>Date</th><th class="label">Ledger</th><th>Voucher</th>
+            @if (Shares) { <th>Shares allotted</th> }<th>Receipts</th>
+            @if (Shares) { <th>Shares withdrawn</th> }<th>Payments</th>
+            @if (Shares) { <th>Shares held</th> }<th>Balance</th>
+            <th>@Interest accrued</th><th>Calculated to</th><th>@Interest paid</th><th>@Interest balance</th>
+            @if (Shares) { <th>Signature</th> }
+        </tr></thead>
+        <tbody>@foreach (var r in Rows)
+        {
+            bool opening = r.Voc_No == "OB" && r.Voc_Id == 0;
+            <tr><td>@(opening ? "Opening" : Day(r.Trn_Date))</td><td class="label">@(r.Led_Name ?? r.Led_Id.ToString())</td>
+                <td><PortfolioVoucherLink Id="r.Voc_Id" Number="r.Voc_No" /></td>
+                @if (Shares) { <td>@ShareCount(r.Rpt_Amt)</td> }<td>@(opening ? "—" : Money(r.Rpt_Amt))</td>
+                @if (Shares) { <td>@ShareCount(r.Pmt_Amt)</td> }<td>@(opening ? "—" : Money(r.Pmt_Amt))</td>
+                @if (Shares) { <td>@ShareCount(r.Bal_Amt)</td> }<td>@Money(r.Bal_Amt)</td>
+                <td>@(opening ? "—" : Money(r.IntCalc_Amt))</td><td>@Day(r.IntCalc_Date)</td><td>@(opening ? "—" : Money(r.IntPaid_Amt))</td><td>@Money(r.IntBal_Amt)</td>
+                @if (Shares) { <td></td> }
+            </tr>
+        }</tbody>
+    </table></div>
+    @if (Shares) { <p class="context">Share counts are shown at ₹10 per share, as in the TSIS share register.</p> }
 }
 
-
 @code {
-    #region parameters
-    [Parameter] public decimal Mem_Id { get; set; }
-    [Parameter] public byte Trn_Type { get; set; }
-    [Parameter] public DateTime From_Date { get; set; }
-    [Parameter] public DateTime To_Date { get; set; }
-    [Parameter] public string? BrCode { get; set; }
-    #endregion
-
-    #region Modal
-    private bool showModal = false;
-    private string componentName = "";
-    private Type? viewComponent;
-    #endregion 
-
-    private Dictionary<string, object> parameters = new();
-
-    private List<MemberLedgerVM> ledgerList = new();
-
-    protected override async Task OnInitializedAsync()
-    {
-        string fromDateString = From_Date.ToString("yyyy-MM-dd");
-        string toDateString = To_Date.ToString("yyyy-MM-dd");
-        var response = await _httpClient.GetFromJsonAsync<List<MemberLedgerVM>>($"api/Dashboard/dashboard-accounts-ledger/{Mem_Id}/{Trn_Type}/{fromDateString}/{toDateString}/{BrCode}");
-        if (response != null && response.Any())
-        {
-            ledgerList = response.ToList();
-        }
-        StateHasChanged();
-    }
-
-    private void ViewSlip(MemberLedgerVM ledger)
-    {
-        if (ledger.Voc_Id > 0)
-        {
-            string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
-            var assemblyName = "Infin8.Coapp.UI.Client"; // Your assembly name without .dll
-            componentName = "SlipDashboard";
-            fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Pages.AccountsDashboard"}.{componentName},{assemblyName}";
-            Type? type = Type.GetType(fullyQualifiedName);
-            if (type == null)
-            {
-                Console.WriteLine($"Could not find type: {fullyQualifiedName}");
-                // Try loading the assembly first
-                var assembly = Assembly.Load(assemblyName);
-                type = assembly.GetType($"{componentName}");
-            }
-            if (type != null)
-            {
-                viewComponent = type;
-                if (viewComponent != null)
-                {
-                    parameters.Clear();
-                    parameters = new Dictionary<string, object>
-                {
-                    { "Voc_Id",ledger.Voc_Id  },
-                    { "Yr_Id",ledger.Yr_Id },
-                    { "BrCode" ,ledger.BrCode!}
-                };
-                }
-                showModal = true;
-            }
-            StateHasChanged();
-        }
-    }
-
+    [Parameter, EditorRequired] public List<MemberLedgerVM> Rows { get; set; } = [];
+    [Parameter] public byte AccountType { get; set; }
+    [Parameter] public bool FullRegister { get; set; }
+    private bool Shares => FullRegister && AccountType == 3;
+    private string Interest => AccountType == 3 ? "Dividend" : "Interest";
+    private static string ShareCount(double? amount) => ((amount ?? 0) / 10).ToString("0.##");
 }

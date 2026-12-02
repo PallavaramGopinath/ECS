@@ -1,123 +1,90 @@
-﻿
 using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.VisualBasic;
-using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc.Filters;
 
-namespace API.Controllers
+namespace API.Controllers;
+
+[Route("api/[controller]")]
+[ApiController]
+[Authorize(Roles = "Admin,Maker,Checker")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public class DashboardController(IDashboardMemberHandler dashboard) : Controller
 {
-    [Route("api/[controller]")]
-    [ApiController]
-    public class DashboardController : ControllerBase
+    private string Branch => User.FindFirst("BrCode")?.Value ?? "";
+
+    public override void OnActionExecuting(ActionExecutingContext context)
     {
-        readonly IDashboardMemberHandler _dashboardHandler;
-        public DashboardController(IDashboardMemberHandler dashboardHandler)
-        {
-            _dashboardHandler = dashboardHandler;
-        }
+        var args = context.ActionArguments;
+        if (string.IsNullOrWhiteSpace(Branch) || (args.TryGetValue("brCode", out var branch) && !Equals(branch, Branch)))
+            context.Result = Forbid();
+        else if (args.TryGetValue("fromDate", out var from) && args.TryGetValue("toDate", out var to)
+            && from is DateTime start && to is DateTime end && start.Date > end.Date)
+            context.Result = BadRequest("The start date must be on or before the end date.");
+    }
 
-        [HttpGet]
-        [Route("get-member-dashboard-acoount/{id:decimal}/{fromDate}/{toDate}/{brCode}")]
-        public ActionResult<List<MemberDashBoardAccountsDto>> GetMemberDashBoardAccounts(decimal id, string fromDate, string toDate,string brCode)
-        {
-            DateTime.TryParse(fromDate, out DateTime fromDateFormated);
-            DateTime.TryParse(toDate, out DateTime toDateFormated);
-            List<MemberDashBoardAccountsDto> memberDashBoardAccounts = new List<MemberDashBoardAccountsDto>();
-            memberDashBoardAccounts = _dashboardHandler.DashboardAccounts(id, fromDateFormated , toDateFormated,brCode );
-            if (memberDashBoardAccounts == null)
-                return NotFound();
-            else
-                return Ok(memberDashBoardAccounts);
-        }
+    [HttpGet("search-members")]
+    public async Task<ActionResult<List<SanctionMemberMatch>>> SearchMembers([FromQuery] string term)
+    {
+        if (string.IsNullOrWhiteSpace(term)) return BadRequest();
+        return await dashboard.SearchMembersAsync(term.Trim(), Branch);
+    }
 
-        [HttpGet]
-        [Route("get-member-dashboard-loans/{id:decimal}/{fromDate}/{toDate}/{brCode}")]
-        public async Task<ActionResult<List<MemberDashBoardLoans>>> GetMemberDashBoardLoans(decimal id, string fromDate, string toDate, string brCode)
-        {
-            DateTime.TryParse(fromDate, out DateTime fromDateFormated);
-            DateTime.TryParse(toDate, out DateTime toDateFormated);
-            List<MemberDashBoardLoans> loans = new ();
-            var result  = await  _dashboardHandler.GetMemberDashBoardLoans(id, fromDateFormated, toDateFormated, brCode);
-            loans = result.ToList();
-            return Ok(loans);
-            //if (result != null && result.Any())
-            //{
-            //    loans = result.ToList();
-            //    return Ok(loans);
-            //}
-            //else
-            //    return NotFound();
-        }
+    [HttpGet("portfolio/{id:decimal}/{fromDate}/{toDate}")]
+    public async Task<ActionResult<MemberPortfolio>> Portfolio(decimal id, DateTime fromDate, DateTime toDate)
+    {
+        var member = await dashboard.GetMemberDataDashBoard(id, Branch);
+        if (member.Mem_Id == 0) return NotFound();
+        return new MemberPortfolio(member, dashboard.DashboardAccounts(id, fromDate.Date, toDate.Date, Branch),
+            await dashboard.GetMemberDashBoardLoans(id, fromDate.Date, toDate.Date, Branch),
+            await dashboard.GetMemberDashBoardTDs(id, fromDate.Date, toDate.Date, Branch));
+    }
 
-        [HttpGet]
-        [Route("get-member-dashboard-td/{id:decimal}/{fromDate}/{toDate}/{brCode}")]
-        public async Task<ActionResult<List<MemberDashBoardTD>>> GetMemberDashBoardTDs(decimal id, string fromDate, string toDate, string brCode)
-        {
-            DateTime.TryParse(fromDate, out DateTime fromDateFormated);
-            DateTime.TryParse(toDate, out DateTime toDateFormated);
-            List<MemberDashBoardTD> tds = new();
-            var result = await _dashboardHandler.GetMemberDashBoardTDs(id, fromDateFormated, toDateFormated, brCode);
-            tds = result.ToList();
-            return Ok(tds);
-            //if (result != null && result.Any())
-            //{
-            //    tds = result.ToList();
-            //    return Ok(tds);
-            //}
-            //else
-            //    return NotFound();
-        }
+    [HttpGet("~/api/Member/Dashboard/{id:decimal}/{fromDate}/{toDate}/{brCode}")]
+    [HttpGet("get-member-dashboard-acoount/{id:decimal}/{fromDate}/{toDate}/{brCode}")]
+    public ActionResult<List<MemberDashBoardAccountsDto>> GetMemberDashBoardAccounts(decimal id, DateTime fromDate, DateTime toDate, string brCode)
+        => dashboard.DashboardAccounts(id, fromDate.Date, toDate.Date, Branch);
 
-        [HttpGet]
-        [Route("get-member-dashboard/{id:decimal}/{brCode}")]
-        public async Task<ActionResult<MemberDetailsVM2>> GetMemberDashBoard(decimal id,  string brCode)
-        {
-            MemberDetailsVM2 member = new();
-            var result = await _dashboardHandler.GetMemberDataDashBoard(id,  brCode);
-            if (result != null && result.Mem_Id >0)
-            {
-                member = result;
-                return Ok(member);
-            }
-            else
-                return NotFound();
-        }
+    [HttpGet("get-member-dashboard-loans/{id:decimal}/{fromDate}/{toDate}/{brCode}")]
+    public async Task<ActionResult<List<MemberDashBoardLoans>>> GetMemberDashBoardLoans(decimal id, DateTime fromDate, DateTime toDate, string brCode)
+        => await dashboard.GetMemberDashBoardLoans(id, fromDate.Date, toDate.Date, Branch);
 
-        [HttpGet]
-        [Route("dashboard-accounts-ledger/{memId:decimal}/{trnType:int}/{fromDate}/{toDate}/{brCode}")]
-        public async Task<ActionResult<List<MemberLedgerVM>>> GetMemberDashboardAccounts(decimal memId, int trnType,string fromDate, string toDate, string brCode)
-        {
-            List<MemberLedgerVM> accountsList = new List<MemberLedgerVM>();
-            DateTime.TryParse (fromDate , out DateTime fromDateFormated);
-            DateTime .TryParse(toDate , out DateTime toDateFormated);
-            var result = await _dashboardHandler.GetMemberLedger(memId, trnType, fromDateFormated, toDateFormated, brCode);
-            accountsList = result.ToList();
-            return Ok(accountsList!);
-        }
+    [HttpGet("get-member-dashboard-td/{id:decimal}/{fromDate}/{toDate}/{brCode}")]
+    public async Task<ActionResult<List<MemberDashBoardTD>>> GetMemberDashBoardTDs(decimal id, DateTime fromDate, DateTime toDate, string brCode)
+        => await dashboard.GetMemberDashBoardTDs(id, fromDate.Date, toDate.Date, Branch);
 
-        [HttpGet]
-        [Route("dashboard-loan-ledger/{loanId:decimal}/{fromDate}/{toDate}/{brCode}")]
-        public async Task<ActionResult<LoanLedgerVM>> GetMemberDashboardLoans(decimal loanId,  string fromDate, string toDate, string brCode)
-        {
-            LoanLedgerVM loan = new LoanLedgerVM();
-            DateTime.TryParse(fromDate, out DateTime fromDateFormated);
-            DateTime.TryParse(toDate, out DateTime toDateFormated);
-            var result = await _dashboardHandler.GetLoanLedger(loanId,  fromDateFormated, toDateFormated, brCode);
-            loan = result;
-            return Ok(loan);
-        }
+    [HttpGet("get-member-dashboard/{id:decimal}/{brCode}")]
+    public async Task<ActionResult<MemberDetailsVM2>> GetMemberDashBoard(decimal id, string brCode)
+    {
+        var member = await dashboard.GetMemberDataDashBoard(id, Branch);
+        return member.Mem_Id == 0 ? NotFound() : member;
+    }
 
-        [HttpGet]
-        [Route("dashboard-td-ledger/{tdId:decimal}/{fromDate}/{toDate}/{brCode}")]
-        public async Task<ActionResult<TDLedgerVM>> GetMemberDashboardTd(decimal tdId, string fromDate, string toDate, string brCode)
-        {
-            TDLedgerVM td = new TDLedgerVM();
-            DateTime.TryParse(fromDate, out DateTime fromDateFormated);
-            DateTime.TryParse(toDate, out DateTime toDateFormated);
-            var result = await _dashboardHandler.GetTDLedgerVM(tdId, fromDateFormated, toDateFormated, brCode);
-            td = result;
-            return Ok(td);
-        }
+    [HttpGet("dashboard-accounts-ledger/{memId:decimal}/{trnType:int}/{fromDate}/{toDate}/{brCode}")]
+    public async Task<ActionResult<List<MemberLedgerVM>>> GetMemberDashboardAccounts(decimal memId, int trnType,
+        DateTime fromDate, DateTime toDate, string brCode)
+        => await dashboard.GetMemberLedger(memId, trnType, fromDate.Date, toDate.Date, Branch);
+
+    // The WinForms share and SB registers cover the entire account history.
+    [HttpGet("register/{memId:decimal}/{trnType:int}")]
+    public async Task<ActionResult<List<MemberLedgerVM>>> Register(decimal memId, int trnType)
+    {
+        if (trnType is not (3 or 7)) return BadRequest();
+        return await dashboard.GetMemberLedger(memId, trnType, DateTime.MinValue, DateTime.MaxValue.Date, Branch);
+    }
+
+    [HttpGet("dashboard-loan-ledger/{loanId:decimal}/{fromDate}/{toDate}/{brCode}")]
+    public async Task<ActionResult<LoanLedgerVM>> GetMemberDashboardLoans(decimal loanId, DateTime fromDate, DateTime toDate, string brCode)
+    {
+        var ledger = await dashboard.GetLoanLedger(loanId, fromDate.Date, toDate.Date, Branch);
+        return ledger.Header?.SchemeId > 0 ? ledger : NotFound();
+    }
+
+    [HttpGet("dashboard-td-ledger/{tdId:decimal}/{fromDate}/{toDate}/{brCode}")]
+    public async Task<ActionResult<TDLedgerVM>> GetMemberDashboardTd(decimal tdId, DateTime fromDate, DateTime toDate, string brCode)
+    {
+        var ledger = await dashboard.GetTDLedgerVM(tdId, fromDate.Date, toDate.Date, Branch);
+        return ledger.TDMaster == null ? NotFound() : ledger;
     }
 }

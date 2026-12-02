@@ -13,7 +13,6 @@ namespace API.Controllers
     public class MemberController : ControllerBase
     {
         readonly ICRMHandler _memberHandler;
-        readonly IDashboardMemberHandler _dashboardHandler;
         readonly IMemTrnHandler _memTrnHandler;
         //private readonly IWebHostEnvironment _webHostEnvironment;
         //IConfiguration _configuration;
@@ -25,12 +24,9 @@ namespace API.Controllers
         //}
 
 
-        /// ,IDashboardHandler dashboardHandler
-
-        public MemberController(ICRMHandler memberHandler, IDashboardMemberHandler dashboardHandler, IMemTrnHandler memTrnHandler)
+        public MemberController(ICRMHandler memberHandler, IMemTrnHandler memTrnHandler)
         {
             _memberHandler = memberHandler;
-            _dashboardHandler = dashboardHandler;
             _memTrnHandler = memTrnHandler;
         }
         [HttpGet("{id}")]
@@ -277,33 +273,6 @@ namespace API.Controllers
         }
 
 
-
-        //[HttpGet("{id:decimal}/{fromDate}/{toDate}")]
-        //public ActionResult<List<MemberDashBoardAccountsDto>> GetMemberDashBoardAccounts(decimal id, string fromDate, string toDate)
-        //{
-        //    List<MemberDashBoardAccountsDto> memberDashBoardAccounts = new List<MemberDashBoardAccountsDto>();
-        //    DateTime.TryParse(fromDate, out DateTime fromDateFormated);
-        //    DateTime.TryParse(toDate, out DateTime toDateFormated);
-        //    memberDashBoardAccounts = _dashboardHandler.GetMemberDashBoardAccounts(id, fromDateFormated, toDateFormated);
-        //    if (memberDashBoardAccounts == null)
-        //        return NotFound();
-        //    else
-        //        return Ok(memberDashBoardAccounts);
-        //}
-
-        [HttpGet()]
-        [Route("Dashboard/{id:decimal}/{fromDate}/{toDate}/{brCode}")]
-        public ActionResult<List<MemberDashBoardAccountsDto>> GetDashboardAccounts(decimal id, string fromDate, string toDate, string brCode)
-        {
-            DateTime.TryParse(fromDate, out DateTime fromDateFormated);
-            DateTime.TryParse(toDate, out DateTime toDateFormated);
-            List<MemberDashBoardAccountsDto> memberDashBoardAccounts = new List<MemberDashBoardAccountsDto>();
-            memberDashBoardAccounts = _dashboardHandler.DashboardAccounts(id, fromDateFormated, toDateFormated,brCode );
-            if (memberDashBoardAccounts == null)
-                return NotFound();
-            else
-                return Ok(memberDashBoardAccounts);
-        }
 
         [HttpGet]
         [Route("MemTrn/sbAccountBalance/{accId:decimal}/{brCode}")]

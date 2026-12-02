@@ -5,6 +5,8 @@
         public decimal TD_Id { get; set; }
         public DateTime Trn_Date { get; set; }
         public string? Voc_No { get; set; }
+        public double DepositBalance { get; set; }
+        public double DepositDemandAmount { get; set; }
         public double DepositReceiptAmount { get; set; }
         public double InterestCalculatedAmount { get; set; }
         public DateTime? InterestAppliedDate { get; set; }

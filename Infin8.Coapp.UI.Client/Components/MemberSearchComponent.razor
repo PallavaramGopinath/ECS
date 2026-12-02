@@ -41,6 +41,7 @@
 </section>
 
 @code {
+    [Parameter] public string SearchEndpoint { get; set; } = "api/loansanction/SearchMembers";
     [Parameter] public decimal? SuretyFor { get; set; }
     [Parameter] public string InitialTerm { get; set; } = "";
     [Parameter] public EventCallback<SanctionMemberMatch> OnMemberSelected { get; set; }
@@ -71,7 +72,7 @@
         searching = true;
         try
         {
-            var url = $"api/loansanction/SearchMembers?term={Uri.EscapeDataString(term.Trim())}";
+            var url = $"{SearchEndpoint}?term={Uri.EscapeDataString(term.Trim())}";
             if (SuretyFor.HasValue) url += $"&suretyFor={SuretyFor.Value}";
             matches = await Http.GetFromJsonAsync<List<SanctionMemberMatch>>(url) ?? [];
         }

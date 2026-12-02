@@ -12,6 +12,9 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork = unitOfWork;
         }
 
+        public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode) =>
+            _unitOfWork.EcsLoanSanction.SearchMembersAsync(term, brCode, includeClosed: true);
+
         //public List<MemberDashBoardAccountsDto> GetMemberDashBoardAccounts(decimal id, DateTime fromDate, DateTime toDate)
         //{
         //    List<MemberDashBoardAccountsDto> memberDashBoardAccounts = new();

@@ -5,6 +5,8 @@ namespace Infin8.Coapp.BusinessLogic
 {
     public interface IDashboardMemberHandler
     {
+        Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode);
+
         //List<MemberDashBoardAccountsDto> GetMemberDashBoardAccounts(decimal id, DateTime fromDate, DateTime toDate);
         List<MemberDashBoardAccountsDto> DashboardAccounts(decimal id, DateTime fromDate, DateTime toDate, string brCode);
         Task<List<MemberDashBoardLoans>> GetMemberDashBoardLoans(decimal memId, DateTime fromDate, DateTime toDate,string brCode);

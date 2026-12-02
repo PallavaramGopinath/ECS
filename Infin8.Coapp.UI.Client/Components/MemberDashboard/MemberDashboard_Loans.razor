@@ -1,278 +1,64 @@
-﻿@using Infin8.Coapp.Dto
-@using System.Reflection
-@using Infin8.Coapp.UI.Client.Components.ModalDialog
-@inject HttpClient _httpClient
-@inject IJSRuntime JSRuntime
-@* @rendermode @(new InteractiveServerRenderMode(prerender: false)) *@
-@rendermode InteractiveWebAssembly
-<h3>Loan Details</h3>
+@using Infin8.Coapp.Dto
+@using static Infin8.Coapp.UI.Client.Components.MemberDashboard.PortfolioFormat
 
-@if (model.Header != null )
+@if (Model.Header is { } h)
 {
-    <!-- Header -->
-    <div class="row">
-        <div class="col-4">
-            <div class="card">
-                <div class="card-header">
-                    <h5>Loan Details</h5>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-hover">
-                            <tr>
-                                <td>Purpose</td>
-                                <td colspan="3">@model.Header.SchemeName</td>
-                            </tr>
-                            <tr>
-                                <td>Sanctioned Amount</td>
-                                <td>@model.Header.LoanAmount</td>
-                                <td>Rate of Interest</td>
-                                <td>@model.Header.RateOfInterest</td>
-                            </tr>
-                            <tr>
-                                <td>Sanctioned Date</td>
-                                <td>@model.Header.DisbursementDate</td>
-                                <td>Penal Rate</td>
-                                <td>@model.Header.PenalRate</td>
-                            </tr>
-                            <tr>
-                                <td>First Pricipal Due Date</td>
-                                <td>@model.Header.FirstPrlDueDate</td>
-                                <td>Principal Period</td>
-                                <td>@model.Header.PrlPrd</td>
-                            </tr>
-                            <tr>
-                                <td>First Interest Due Date</td>
-                                <td>@model.Header.FirstIntDueDate</td>
-                                <td>Interest Period</td>
-                                <td>@model.Header.IntPrd</td>
-                            </tr>
-                            <tr>
-                                <td>Instalment Amount</td>
-                                <td>@model.Header.InstalmentAmount</td>
-                            </tr>
-
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-4">
-            <div class="card">
-                <div class="card-header">
-                    <h5>Instalment Details</h5>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-hover">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Instalment w.e.f</th>
-                                    <th>Instalment Amount</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-
-                                @foreach (var inst in model.LoanInst!)
-                                {
-                                    <tr>
-                                        <td>@inst.Inst_Wef</td>
-                                        <td>@inst.Inst_Amt</td>
-                                    </tr>
-                                }
-
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-4">
-            <div class="card">
-                <div class="card-header">
-                    <h5>Rate of Interest Details</h5>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-hover">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Instalment w.e.f</th>
-                                    <th>Rate of Interest</th>
-                                    <th>Penal Rate</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                
-                                    @foreach (var roi in model.LoanROI!)
-                                    {
-                                    <tr>
-                                        <td>@roi.Roi_Wef</td>
-                                        <td>@roi.Roi</td>
-                                        <td>@roi.Pi</td>
-                                    </tr>
-                                    }
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Transactions -->
-    @if (model.Transactions != null && model.Transactions.Any())
-    {
-        <div class="card">
-            <div class="card-header">
-                <h5>Transactions</h5>
-            </div>
-            <div class="card-body">
-                <div class="table-responsive">
-                    <table class="table table-bordered table-hover">
-                        <thead class="table-light">
-                            <tr>
-                                <th>Date</th>
-                                <th>Status</th>
-                                <th>Trn No</th>
-                                <th>Disb Amount</th>
-                                <th>Prl.Demand</th>
-                                <th>Demand Date</th>
-                                <th>Int.Amount</th>
-                                <th>Int.Calc.Date</th>
-                                <th>PI Amount</th>
-                                <th>PI.Calc.Date</th>
-                                <th>Prl.Coll</th>
-                                <th>Int.Coll</th>
-                                <th>PI.Coll</th>
-                                <th>Prl.OS</th>
-                                <th>Int.Balance</th>
-                                <th>PI.Balance</th>
-                                <th>Prl.OD</th>
-                                <th>View</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            
-                                @foreach (var loan in model.Transactions)
-                                {
-                                <tr>
-                                    <td>@loan.Trn_Date</td>
-                                    <td>@loan.Trn_Status </td>
-                                    <td>@loan.Voc_No </td>
-                                    <td>@loan.Disb_Amt </td>
-                                    <td>@loan.Prl_Dem </td>
-                                    <td>@loan.Due_Date</td>
-                                    <td>@loan.IntCalc_Amt</td>
-                                    <td>@loan.IntCalc_Date</td>
-                                    <td>@loan.PICalc_Amt</td>
-                                    <td>@loan.PICalc_Date</td>
-                                    <td>@loan.PrlColl_Amt</td>
-                                    <td>@loan.IntColl_Amt</td>
-                                    <td>@loan.PIColl_Amt</td>
-                                    <td>@loan.Prl_OS</td>
-                                    <td>@loan.Int_Bal</td>
-                                    <td>@loan.PI_Bal</td>
-                                    <td>@loan.Prl_OD</td>
-                                    <td>
-                                        <button type="button" class="btn btn-outline-info" @onclick="() => ViewSlip(loan)">
-                                            <i class="oi oi-eye"></i>
-                                            View
-                                        </button>
-                                    </td>
-                                </tr>
-                                }
-                            
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    }
-
-    <ModalDialog @bind-Show="showModal" Title="Ledger">
-        <ChildContent>
-            @if (viewComponent != null)
-            {
-                <DynamicComponent Type="viewComponent" Parameters="parameters" />
-            }
-        </ChildContent>
-    </ModalDialog>
+    <dl class="facts">
+        <div><dt>Scheme</dt><dd>@h.SchemeName</dd></div><div><dt>Sanction date</dt><dd>@Day(h.DisbursementDate)</dd></div>
+        <div><dt>Sanctioned amount</dt><dd>@Money(h.LoanAmount)</dd></div><div><dt>Instalment</dt><dd>@Money(h.InstalmentAmount)</dd></div>
+        <div><dt>Interest / penal rate</dt><dd>@h.RateOfInterest% / @h.PenalRate%</dd></div>
+        <div><dt>First principal due</dt><dd>@Day(h.FirstPrlDueDate)</dd></div><div><dt>First interest due</dt><dd>@Day(h.FirstIntDueDate)</dd></div>
+        @if (!string.IsNullOrWhiteSpace(h.ApplicationNo)) { <div><dt>Application no.</dt><dd>@h.ApplicationNo</dd></div> }
+        @if (!string.IsNullOrWhiteSpace(h.ResolutionNo) || h.ResolutionDate != null) { <div><dt>Resolution</dt><dd>@h.ResolutionNo · @Day(h.ResolutionDate)</dd></div> }
+        @if (!string.IsNullOrWhiteSpace(h.MortgageSerialNo)) { <div><dt>Mortgage bond serial no.</dt><dd>@h.MortgageSerialNo</dd></div> }
+        @if (!string.IsNullOrWhiteSpace(h.RegistrationOffice)) { <div><dt>Registration office</dt><dd>@h.RegistrationOffice</dd></div> }
+        @if (!string.IsNullOrWhiteSpace(h.RefinanceLoanNo)) { <div><dt>Refinance loan no.</dt><dd>@h.RefinanceLoanNo</dd></div> }
+        @if (!string.IsNullOrWhiteSpace(h.RefinanceVoucherNo)) { <div><dt>Refinance voucher no.</dt><dd>@h.RefinanceVoucherNo</dd></div> }
+        <div><dt>Principal / interest period</dt><dd>@h.PrlPrd / @h.IntPrd</dd></div>
+    </dl>
 }
-
+@if (Model.LoanInst is { Count: > 0 } instalments)
+{
+    <h3>Instalment history</h3>
+    <table><thead><tr><th>Effective date</th><th>Instalment amount</th></tr></thead>
+        <tbody>@foreach (var i in instalments) { <tr><td>@Day(i.Inst_Wef)</td><td>@Money(i.Inst_Amt)</td></tr> }</tbody>
+    </table>
+}
+@if (Model.LoanROI is { Count: > 0 } rates)
+{
+    <h3>Interest rate history</h3>
+    <table><thead><tr><th>Effective date</th><th>Interest %</th><th>Penal %</th></tr></thead>
+        <tbody>@foreach (var r in rates) { <tr><td>@Day(r.Roi_Wef)</td><td>@r.Roi</td><td>@r.Pi</td></tr> }</tbody>
+    </table>
+}
+<h3>Loan transactions</h3>
+@if (Model.Transactions is { Count: > 0 } rows)
+{
+    var activity = rows.Where(r => r.Trn_Status != "OB");
+    var closing = rows[^1];
+    <div class="scroll"><table>
+        <thead><tr><th rowspan="2">Date / voucher</th><th rowspan="2">Entry</th><th rowspan="2">Disbursed</th>
+            <th colspan="4">Demand / accrual</th><th colspan="4">Collection</th><th colspan="5">Balance</th></tr>
+            <tr><th>Principal</th><th>Interest</th><th>Overdue interest</th><th>Penal</th><th>Principal</th><th>Interest</th><th>Overdue interest</th><th>Penal</th>
+                <th>Principal outstanding</th><th>Principal overdue</th><th>Interest</th><th>Overdue interest</th><th>Penal</th></tr></thead>
+        <tbody>@foreach (var r in rows)
+        {
+            bool ob = r.Trn_Status == "OB";
+            <tr><td>@(ob ? "Opening" : Day(r.Trn_Date))<br /><PortfolioVoucherLink Id="r.Voc_Id" Number="r.Voc_No" /></td><td>@r.Trn_Status</td>
+                <td>@Movement(ob, r.Disb_Amt)</td><td>@Movement(ob, r.Prl_Dem)<br />@Day(r.Due_Date)</td><td>@Movement(ob, r.IntCalc_Amt)<br />@Day(r.IntCalc_Date)</td>
+                <td>@Movement(ob, r.IODCalc_Amt)<br />@Day(r.IODCalc_Date)</td><td>@Movement(ob, r.PICalc_Amt)<br />@Day(r.PICalc_Date)</td>
+                <td>@Movement(ob, r.PrlColl_Amt)</td><td>@Movement(ob, r.IntColl_Amt)</td><td>@Movement(ob, r.IODColl_Amt)</td><td>@Movement(ob, r.PIColl_Amt)</td>
+                <td>@Money(r.Prl_OS)</td><td>@Money(r.Prl_OD)</td><td>@Money(r.Int_Bal)</td><td>@Money(r.IOD_Bal)</td><td>@Money(r.PI_Bal)</td></tr>
+        }</tbody>
+        <tfoot><tr><th colspan="2">Period totals / closing</th><td>@Money(activity.Sum(r => r.Disb_Amt))</td>
+            <td>@Money(activity.Sum(r => r.Prl_Dem))</td><td>@Money(activity.Sum(r => r.IntCalc_Amt))</td><td>@Money(activity.Sum(r => r.IODCalc_Amt))</td><td>@Money(activity.Sum(r => r.PICalc_Amt))</td>
+            <td>@Money(activity.Sum(r => r.PrlColl_Amt))</td><td>@Money(activity.Sum(r => r.IntColl_Amt))</td><td>@Money(activity.Sum(r => r.IODColl_Amt))</td><td>@Money(activity.Sum(r => r.PIColl_Amt))</td>
+            <td>@Money(closing.Prl_OS)</td><td>@Money(closing.Prl_OD)</td><td>@Money(closing.Int_Bal)</td><td>@Money(closing.IOD_Bal)</td><td>@Money(closing.PI_Bal)</td></tr></tfoot>
+    </table></div>
+}
+else { <p>No posted transactions for this period.</p> }
 
 @code {
-    #region parameters
-    [Parameter] public decimal Loan_Id { get; set; }
-    [Parameter] public DateTime From_Date { get; set; }
-    [Parameter] public DateTime To_Date { get; set; }
-    [Parameter] public string? BrCode { get; set; }
-    #endregion
-
-    #region Modal
-    private bool showModal = false;
-    private string componentName = "";
-    private Type? viewComponent;
-    private Dictionary<string, object> parameters = new();
-    #endregion
-
-    private LoanLedgerVM model = new();
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            try
-            {
-                if (Loan_Id > 0)
-                {
-                    string fromDateString = From_Date.ToString("yyyy-MM-dd");
-                    string toDateString = To_Date.ToString("yyyy-MM-dd");
-                    var empResponse = await _httpClient.GetFromJsonAsync<LoanLedgerVM>($"api/Dashboard/dashboard-loan-ledger/{Loan_Id}/{fromDateString}/{toDateString}/{BrCode}");
-                    if (empResponse != null && empResponse.Header!.SchemeId > 0) model = empResponse;
-                }
-                StateHasChanged();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-            }
-        }
-    }
-
-    private void ViewSlip(LoanTransactionVM ledger)
-    {
-        if (ledger.Voc_Id > 0)
-        {
-            string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
-            var assemblyName = "Infin8.Coapp.UI.Client"; // Your assembly name without .dll
-            componentName = "SlipDashboard";
-            fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Pages.AccountsDashboard"}.{componentName},{assemblyName}";
-            Type? type = Type.GetType(fullyQualifiedName);
-            if (type == null)
-            {
-                Console.WriteLine($"Could not find type: {fullyQualifiedName}");
-                // Try loading the assembly first
-                var assembly = Assembly.Load(assemblyName);
-                type = assembly.GetType($"{componentName}");
-            }
-            if (type != null)
-            {
-                viewComponent = type;
-                if (viewComponent != null)
-                {
-                    parameters.Clear();
-                    parameters = new Dictionary<string, object>
-                {
-                    { "Voc_Id",ledger.Voc_Id  },
-                    { "Yr_Id",ledger.Yr_Id },
-                    { "BrCode" ,ledger.BrCode!}
-                };
-                }
-                showModal = true;
-            }
-            StateHasChanged();
-        }
-    }
-
+    [Parameter, EditorRequired] public LoanLedgerVM Model { get; set; } = default!;
+    private static string Movement(bool opening, double value) => opening ? "—" : Money(value);
 }

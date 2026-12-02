@@ -1,763 +1,171 @@
-﻿@page "/member-dashboard"
+@page "/member-dashboard"
+@page "/member-account-portfolio"
 @using Infin8.Coapp.Dto
-@using Infin8.Coapp.Models
-@using Infin8.Coapp.Utility
-@using System.Net
-@using System.Reflection
-@using Infin8.Coapp.UI.Client.Components.ModalDialog
-@inject HttpClient _httpClient
-@inject IJSRuntime JSRuntime
-@* @rendermode @(new InteractiveServerRenderMode(prerender: false)) *@
-
-@inject TransactionStateService TransactionState
-@rendermode InteractiveWebAssembly
+@using Infin8.Coapp.UI.Client.Components.MemberDashboard
+@using static Infin8.Coapp.UI.Client.Components.MemberDashboard.PortfolioFormat
 @using Microsoft.AspNetCore.Authorization
-@using Microsoft.AspNetCore.Components.Authorization
-@inject AuthenticationStateProvider AuthenticationStateProvider
-
 @attribute [Authorize(Roles = "Admin,Maker,Checker")]
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
 
-@* You might want to add a CSS file for custom styles, e.g., MemberDashboard.razor.css *@
-
-<PageTitle>Member Dashboard</PageTitle>
-
-<div class="container-fluid mt-4">
-
-    <div class="card">
-        <div class="card-header">
-            <h5>Select Member to display dash board</h5>
+<PageTitle>Member Account Portfolio</PageTitle>
+<main class="container-fluid py-3">
+    <h1 class="h3">Member Account Portfolio</h1>
+    <fieldset disabled="@busy" class="border rounded p-3 mb-3">
+        <div class="d-flex flex-wrap gap-3 align-items-end">
+            <div>
+                <label for="portfolio-from" class="form-label">From date</label>
+                <input id="portfolio-from" type="date" class="form-control" @bind="from" @bind:after="ClearReport" />
+            </div>
+            <div>
+                <label for="portfolio-to" class="form-label">To date</label>
+                <input id="portfolio-to" type="date" class="form-control" @bind="to" @bind:after="ClearReport" />
+            </div>
+            @if (selected != null)
+            {
+                <div><small class="text-secondary">Selected member</small><br /><strong>@selected.MemberName</strong> · @selected.MemberNo</div>
+                <button class="btn btn-primary" @onclick="LoadPortfolio">Show portfolio</button>
+                <button class="btn btn-outline-secondary" @onclick="ChangeMember">Change member</button>
+            }
         </div>
-        <div class="card-body">
-            <div class="row">
-                <div class="col-md-3">
-                    <div class="form-group">
-                        <label for="memNo">Member No</label>
-                        <InputText class="form-control shadow-none" id="memNo" placeholder="Enter Member No" @bind-Value="memberDetails.MemberNo"
-                                   @onblur="() => handleMemNo(memberDetails)" />
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div class="form-group">
-                        <label for="memName">Member Name</label>
-                        <InputText class="form-control shadow-none" id="memName" disabled="true" @bind-Value="memberDetails.MemberName" readonly />
-                    </div>
-                </div>
-                <div class="col-md-3">
-                    <div class="form-group">
-                        <label for="fatherName">Father's Name</label>
-                        <InputText class="form-control shadow-none" id="fatherName" disabled="true" @bind-Value="memberDetails.FatherName" readonly />
-                    </div>
-                </div>
-
-                <div class="col-md-3 ">
-                    <div class="form-group">
-                        <label for="address">Address</label>
-                        <textarea class="form-control shadow-none" id="address" disabled @bind="memberDetails.Address" readonly rows="2"></textarea>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="form-group">
-                        <label for="fDate">Transaction Date</label>
-                        <InputDate class="form-control shadow-none" id="fDate" 
-                                   @bind-Value="@fromDate" />
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="form-group">
-                        <label for="eDate">Transaction Date</label>
-                        <InputDate class="form-control shadow-none" id="eDate" 
-                                   @bind-Value="@toDate" />
-                    </div>
-                </div>
-                <div class="col-md-4 mt-4">
-                    @if (memberDetails != null && memberDetails.Mem_Id >0)
+        @if (selected == null && !busy)
+        {
+            <MemberSearchComponent SearchEndpoint="api/dashboard/search-members" OnMemberSelected="SelectMember" />
+        }
+    </fieldset>
+    @if (error != null) { <p role="alert" class="alert alert-danger">@error</p> }
+    @if (busy) { <p role="status">Loading member records…</p> }
+    @if (portfolio is { Member: var m } && !busy)
+    {
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+            @if (detail != Detail.Summary)
+            {
+                <button class="btn btn-outline-secondary" @onclick="ShowSummary">Back to portfolio</button>
+            }
+            @if (detail == Detail.Account && account?.Trn_Type is 3 or 7 && !fullHistory)
+            {
+                <button class="btn btn-outline-primary" @onclick="() => OpenAccount(account, true)">Open full @RegisterName(account.Trn_Type).ToLowerInvariant()</button>
+            }
+            <button class="btn btn-outline-primary ms-auto" @onclick="Print"><i class="bi bi-printer" aria-hidden="true"></i> Print @PrintLabel</button>
+        </div>
+        <article id="member-portfolio-report" class="@PaperClass">
+            <style>
+                #member-portfolio-report { color:#172c41; font: 1rem/1.45 system-ui,sans-serif; }
+                #member-portfolio-report header { border-top:3px solid #256071; border-bottom:1px solid #becbd0; padding:.9rem 0; }
+                #member-portfolio-report h2 { font-size:1.45rem; margin:.15rem 0; }
+                #member-portfolio-report h3 { font-size:1.06rem; margin:1.4rem 0 .5rem; }
+                #member-portfolio-report .context { color:#435769; margin:.25rem 0; }
+                #member-portfolio-report .scroll { overflow:auto; }
+                #member-portfolio-report table { width:100%; border-collapse:collapse; font-size:.89rem; font-variant-numeric:tabular-nums; }
+                #member-portfolio-report th, #member-portfolio-report td { padding:.4rem; border-bottom:1px solid #ccd5db; vertical-align:top; text-align:right; }
+                #member-portfolio-report th { background:#eef3f5; }
+                #member-portfolio-report tr > :first-child, #member-portfolio-report .label { text-align:left; }
+                #member-portfolio-report .facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.55rem 1rem; margin:.75rem 0; }
+                #member-portfolio-report dt { color:#536374; font-weight:500; font-size:.85em; }
+                #member-portfolio-report dd { margin:0; overflow-wrap:anywhere; }
+                #member-portfolio-report img { max-height:5.5rem; max-width:5rem; object-fit:contain; float:right; }
+                @@page portfolioSummary { size:A4 landscape; margin:10mm; }
+                @@page portfolioDeposit { size:A4 portrait; margin:10mm; }
+                @@page portfolioLedger { size:legal landscape; margin:10mm; }
+                #member-portfolio-report.summary-paper { page:portfolioSummary; }
+                #member-portfolio-report.deposit-paper { page:portfolioDeposit; }
+                #member-portfolio-report.ledger-paper { page:portfolioLedger; }
+                @@media print {
+                    #member-portfolio-report { font-size:10pt; }
+                    #member-portfolio-report table { font-size:8.5pt; }
+                    #member-portfolio-report td, #member-portfolio-report th { padding:3px; }
+                    #member-portfolio-report .scroll { overflow:visible; }
+                    #member-portfolio-report .action, #member-portfolio-report .screen-only { display:none; }
+                    #member-portfolio-report a { text-decoration:none; color:inherit; }
+                    #member-portfolio-report h3 { break-after:avoid; }
+                    #member-portfolio-report tr { break-inside:avoid; }
+                    #member-portfolio-report thead { display:table-header-group; }
+                }
+            </style>
+            <header>
+                @if (!string.IsNullOrEmpty(m.PhotoImage)) { <img src="@m.PhotoImage" alt="Member photograph" /> }
+                <div>@m.SocietyName · Branch @branch</div>
+                <h2>@Title</h2>
+                <strong>@m.MemberName</strong> · Member no. @m.MemberNo
+                @if (!string.IsNullOrWhiteSpace(m.PerNo)) { <span> · Personnel no. @m.PerNo</span> }
+                <p class="context">@(fullHistory ? "Full account history" : $"{Day(from)} – {Day(to)}") · Amounts in ₹</p>
+            </header>
+            @if (detail == Detail.Loan)
+            {
+                <p class="context">@Value(m.Address) · Mobile @Value(m.MobileNo)</p>
+            }
+            @if (detail == Detail.Summary || fullHistory || detail == Detail.Deposit)
+            {
+                <dl class="facts @(detail == Detail.Summary ? "screen-only" : "")">
+                    <div><dt>Father’s name</dt><dd>@Value(m.FatherName)</dd></div>
+                    <div><dt>Address</dt><dd>@Value(m.Address)</dd></div>
+                    <div><dt>Date of birth</dt><dd>@Day(m.DateOfBirth)</dd></div>
+                    <div><dt>Mobile</dt><dd>@Value(m.MobileNo)</dd></div>
+                    <div><dt>Nominee</dt><dd>@Value(m.NomineeName) @m.NomineeRelationShip</dd></div>
+                    @if (m.NomineeAge > 0) { <div><dt>Nominee age</dt><dd>@m.NomineeAge</dd></div> }
+                    @if (detail == Detail.Summary)
                     {
-                        <button bype="button" class="btn btn-outline-primary" @onclick="LoadData">
-                            <i class="oi oi-reload me-1" aria-hidden="true"></i>
-                            Load data
-                        </button>
+                        <div><dt>Bank</dt><dd>@Value(m.BankName)</dd></div><div><dt>Bank account no.</dt><dd>@Value(m.SBAccountNo)</dd></div>
+                        <div><dt>IFSC</dt><dd>@Value(m.IFSCCode)</dd></div>
                     }
-                </div>
-            </div>
-        </div>
-    </div>
-
-    @if (isLoading)
-    {
-        <div class="d-flex justify-content-center align-items-center" style="min-height: 50vh;">
-            <div class="spinner-border text-primary" role="status">
-                <span class="visually-hidden">Loading...</span>
-            </div>
-            <strong class="ms-3">Loading dashboard data...</strong>
-        </div>
-    }
-    else if (!string.IsNullOrEmpty(errorMessage))
-    {
-        <div class="alert alert-danger" role="alert">
-            <i class="oi oi-warning me-2" aria-hidden="true"></i>@errorMessage
-        </div>
-    }
-    else
-    {
-        <!-- Row 1: Member Demographics & Key Summaries -->
-        <div class="row mb-4">
-            <div class="col-xl-7 col-lg-6">
-                <div class="card shadow-sm h-100">
-                    <div class="card-header bg-primary text-white">
-                        <h5 class="mb-0"><i class="oi oi-people me-2" aria-hidden="true"></i>Member Segment</h5>
-                    </div>
-                    <div class="card-body">
-                        @if (Member != null)
-                        {
-                            <div class="row">
-                                <div class="col-6">
-                                    @if (!string.IsNullOrEmpty(Member.PhotoImage))
-                                    {
-                                        <img src="@Member.PhotoImage" style="width: 60%; height:70%" />
-                                    }
-                                    else
-                                    {
-                                        <div class="text-center text-muted">
-                                            <i class="oi oi-image" style="font-size: 3rem;"></i>
-                                            <p>No image captured yet</p>
-                                        </div>
-                                    }
-                                </div>
-                                <div class="col-6">
-                                    <table class="table table-hover table-sm">
-                                        <tbody>
-                                            <tr>
-                                                <td>Nominee</td>
-                                                <td>@Member.NomineeName</td>
-                                            </tr>
-                                            <tr>
-                                                <td>Nominee Age</td>
-                                                <td>@Member.NomineeAge</td>
-                                            </tr>
-                                            <tr>
-                                                <td>Nominee Relationship</td>
-                                                <td>@Member.NomineeRelationShip</td>
-                                            </tr>
-                                            <tr>
-                                                <td>Bank Name</td>
-                                                <td>@Member.BankName</td>
-                                            </tr>
-                                            <tr>
-                                                <td>IFS Code</td>
-                                                <td>@Member.IFSCCode</td>
-                                            </tr>
-                                            <tr>
-                                                <td>Smart Card No</td>
-                                                <td>@Member.SmartCardNo</td>
-                                            </tr>
-                                            <tr>
-                                                <td>Aadhar No</td>
-                                                <td>@Member.AadharNo</td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
-                        }
-                        else
-                        {
-                            <p class="text-muted text-center">No member segment data available.</p>
-                        }
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-xl-5 col-lg-6">
-                <div class="card shadow-sm h-100">
-                    <div class="card-header bg-warning text-dark">
-                        <h5 class="mb-0"><i class="oi oi-info me-2" aria-hidden="true"></i>Member Accounts</h5>
-                    </div>
-                    <div class="card-body">
-                        @if (MemberAccounts != null && MemberAccounts.Any())
-                        {
-                            <table class="table table-hover table-sm">
-                                <thead class="table-light">
-                                    <tr>
-                                        <th>Type</th>
-                                        <th>Account Name</th>
-                                        <th class="text-end">OB</th>
-                                        <th class="text-end">Receipts</th>
-                                        <th class="text-end">Payments</th>
-                                        <th class="text-end">Net Balance</th>
-                                        <th>Display</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var suspense in MemberAccounts)
-                                    {
-                                        <tr>
-                                            <td>@suspense.Trn_Type</td>
-                                            <td>@suspense.Led_Name </td>
-                                            <td class="text-end">@suspense.OB.ToString("C")</td>
-                                            <td class="text-end">@suspense.Rpt_Amt.ToString("C")</td>
-                                            <td class="text-end">@suspense.Pmt_Amt.ToString("C")</td>
-                                            <td class="text-end @((suspense.CB) < 0 ? "text-danger" : "text-success")">
-                                                @((suspense.CB).ToString("C"))
-                                            </td>
-                                            <td>
-                                                <button type="button" class="btn btn-outline-info" @onclick="() => ViewAccountLedger(suspense)">
-                                                    <i class="oi oi-eye"></i>
-                                                    Display
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        }
-                        else
-                        {
-                            <p class="text-muted text-center">No suspense account data available.</p>
-                        }
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Row 2: Loans & Term Deposits -->
-        <div class="row mb-4">
-            <div class="col-lg-12">
-                <div class="card shadow-sm h-100">
-                    <div class="card-header bg-success text-white">
-                        <h5 class="mb-0"><i class="oi-custom oi-rupee me-2" aria-hidden="true"></i>Loans to Members</h5>
-                    </div>
-                    <div class="card-body">
-                        @if (MemberLoans !=  null && MemberLoans.Any())
-                        {
-                            <table class="table table-hover table-sm">
-                                <thead class="table-light">
-                                    <tr>
-                                        <th>Scheme Name</th>
-                                        <th class="text-start">Loan No</th>
-                                        <th class="text-start">Loan Date</th>
-                                        <th class="text-end">Loan Amount</th>
-                                        <th class="text-end">Loan Outstanding</th>
-                                        <th class="text-end">Principal Overdue</th>
-                                        <th class="text-end">Interest Overdue</th>
-                                        <th class="text-end">Penal Interest Balance</th>
-                                        <th class="text-start">Last Demand Date</th>
-                                        <th class="text-start">Display</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var loan in MemberLoans)
-                                    {
-                                        <tr>
-                                            <td>@loan.Scheme_Name</td>
-                                            <td class="text-start">@loan.Loan_No</td>
-                                            <td class="text-start">@loan.San_Date.ToString("dd-MM-yyyy")</td>
-                                            <td class="text-end">@loan.San_Amt.ToString("C")</td>
-                                            <td class="text-end">@loan.PrlOS.ToString("C")</td>
-                                            <td class="text-end">@loan.PrlOD.ToString("C")</td>
-                                            <td class="text-end">@loan.IntOD.ToString("C")</td>
-                                            <td class="text-end">@loan.PIBal.ToString("C")</td>
-                                            <td class="text-start">@loan.Due_Date</td>
-                                            <td>
-                                                <button type="button" class="btn btn-outline-info" @onclick="() => ViewLoanLedger(loan)">
-                                                    <i class="oi oi-eye"></i>
-                                                    Dispay
-                                                </button>
-                                            </td>
-
-                                        </tr>
-                                    }
-                                </tbody>
-                                <tfoot class="fw-bold">
-                                    <tr>
-                                        <td>Total</td>
-                                        <td colspan="2"></td>
-                                        <td class="text-end">@MemberLoans.Sum(l => l.San_Amt).ToString("C")</td>
-                                        <td class="text-end">@MemberLoans.Sum(l => l.PrlOS).ToString("C")</td>
-                                        <td class="text-end">@MemberLoans.Sum(l => l.PrlOD).ToString("C")</td>
-                                        <td class="text-end">@MemberLoans.Sum(l => l.IntOD).ToString("C")</td>
-                                        <td class="text-end">@MemberLoans.Sum(l => l.PIBal).ToString("C")</td>
-                                        <td></td>
-                                    </tr>
-                                </tfoot>
-                            </table>
-                            <!-- Placeholder for a Loan Distribution Chart -->
-                            <div class="text-center mt-3">
-                                <small class="text-muted_">[Chart: Loan Amount by Scheme Placeholder]</small>
-                            </div>
-                        }
-                        else
-                        {
-                            <p class="text-muted text-center">No loan data available.</p>
-                        }
-                    </div>
-                </div>
-            </div>
-            <div class="col-lg-12">
-                <div class="card shadow-sm h-100">
-                    <div class="card-header bg-info text-white">
-                        <h5 class="mb-0"><i class="oi oi-spreadsheet me-2" aria-hidden="true"></i>Term Deposits</h5>
-                    </div>
-                    <div class="card-body">
-                        @if (MemberTermDeposits != null && MemberTermDeposits.Any())
-                        {
-                            <table class="table table-hover table-sm">
-                                <thead class="table-light">
-                                    <tr>
-                                        <th class="text-start">Scheme Name</th>
-                                        <th class="text-start">Bond No</th>
-                                        <th class="text-end">Period</th>
-                                        <th class="text-end">Rate of Interest</th>
-                                        <th class="text-start">Value Date</th>
-                                        <th class="text-end">Deposit Amount</th>
-                                        <th class="text-start">Maturity Date</th>
-                                        <th class="text-end">Maturity Amount</th>
-                                        <th class="text-end">Interest Calculated</th>
-                                        <th class="text-end">Interest Paid</th>
-                                        <th class="text-start">Interest Applied Date</th>
-                                        <th>View</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var td in MemberTermDeposits)
-                                    {
-                                        <tr>
-                                            <td>@td.TDScheme_Name</td>
-                                            <td class="text-start">@td.TD_No</td>
-                                            <td class="text-end">@td.PeriodInMonths.ToString("N0")</td>
-                                            <td class="text-end">@td.RateOfInterest.ToString("0.00")%</td>
-                                            <td class="text-start">@td.ValueDate</td>
-                                            <td class="text-end">@td.TDAmt.ToString("C")</td>
-                                            <td class="text-start">@td.MaturityDate</td>
-                                            <td class="text-end">@td.MaturityAmount.ToString("C")</td>
-                                            <td class="text-end">@td.IntCalc.ToString("C")</td>
-                                            <td class="text-end">@td.IntPaid.ToString("C")</td>
-                                            <td class="text-start">@td.IntCalcDate</td>
-                                            <td>
-                                                <button type="button" class="btn btn-outline-info" @onclick="() => ViewTDLedger(td)">
-                                                    <i class="oi oi-eye"></i>
-                                                    Display
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                                <tfoot class="fw-bold">
-                                    <tr>
-                                        <td>Total</td>
-                                        <td colspan="4"></td>
-                                        <td class="text-end">@MemberTermDeposits.Sum(td => td.TDAmt).ToString("N0")</td>
-                                        <td onclose="1"></td>
-                                        <td class="text-end">@MemberTermDeposits.Sum(td => td.MaturityAmount).ToString("C")</td>
-                                        <td class="text-end">@MemberTermDeposits.Sum(td => td.IntCalc).ToString("C")</td>
-                                        <td class="text-end">@MemberTermDeposits.Sum(td => td.IntPaid).ToString("C")</td>
-                                        <td colspan="2"></td>
-                                    </tr>
-                                </tfoot>
-                            </table>
-                            <!-- Placeholder for a TD Distribution Chart -->
-                            <div class="text-center mt-3">
-                                <small class="text-muted">[Chart: Deposit Amount by Scheme Placeholder]</small>
-                            </div>
-                        }
-                        else
-                        {
-                            <p class="text-muted text-center">No term deposit data available.</p>
-                        }
-                    </div>
-                </div>
-            </div>
-        </div>
-    }
-
-
-    <ModalDialog @bind-Show="showModal" Title="Ledger">
-        <ChildContent>
-            @if (viewComponent != null)
-            {
-                <DynamicComponent Type="viewComponent" Parameters="parameters" />
+                    <div><dt>PAN</dt><dd>@Value(m.PANNo)</dd></div><div><dt>Aadhaar</dt><dd>@Value(m.AadharNo)</dd></div>
+                    <div><dt>Smart card no.</dt><dd>@Value(m.SmartCardNo)</dd></div>
+                </dl>
             }
-        </ChildContent>
-    </ModalDialog>
-
-</div>
-
-@code {
-    private MemberDetailsVM2 Member { get; set; } = new();
-    private List<MemberDashBoardAccountsDto> MemberAccounts { get; set; } = new();
-    private List<MemberDashBoardLoans> MemberLoans { get; set; } = new();
-    private List<MemberDashBoardTD> MemberTermDeposits { get; set; } = new();
-
-    #region Modl dialog variables
-    private bool showModal = false;
-    private string componentName = "JewelLoanRecovery";
-    private Type? viewComponent;
-    private Type? currentComponent;
-    private Dictionary<string, object> parameters = new();
-    #endregion 
-
-    private bool isLoading = false;
-    private string? errorMessage;
-
-    private MemberDetailsVM memberDetails = new();
-
-    // private decimal memId = 110010008478;
-    // member no = 1100110009991
-    private DateTime fromDate = DateTime.Now;
-    private DateTime toDate = DateTime.Now;
-
-    // private string brCode = "11001";
-    // private string userName = "Gopinath";
-    // private string password = "aaa123";
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-            memberDetails.BrCode = userInfoDto.BrCode;
-            // await LoadData();
-            // isLoading = false;
-        }
-    }
-
-    private async Task handleMemNo(MemberDetailsVM member)
-    {
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(member.MemberNo))
+            @switch (detail)
             {
-                var mem = await _httpClient.GetFromJsonAsync<MemberDetailsVM>($"api/Member/GetMemberDetails/{member.MemberNo}/{memberDetails.BrCode}");
-                if (mem != null && mem.Mem_Id > 0)
-                {
-                    memberDetails.Mem_Id = mem.Mem_Id;
-                    memberDetails.MemberNo = mem.MemberNo;
-                    memberDetails.MemberName = mem.MemberName;
-                    memberDetails.FatherName = mem.FatherName;
-                    memberDetails.Address = mem.Address;
-                    memberDetails.Dob = mem.Dob;
-                    memberDetails.Age = mem.Age;
-                    memberDetails.BrCode = mem.BrCode;
-                    StateHasChanged();
-                }
-                else
-                {
-                    await JSRuntime.InvokeVoidAsync("alert", "Member details not available");
-                    // memberDetails.MemberNo = string.Empty;
-                    memberDetails = new();
-                    StateHasChanged();
-                    return;
-                }
-            }
-            else
-            {
-                memberDetails = new();
-                StateHasChanged();
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine(ex.Message);
-        }
-    }
-
-    private async Task LoadData()
-    {
-        if (memberDetails.Mem_Id == 0)
-        {
-            await JSRuntime.InvokeVoidAsync("alert", "Member No is empty or error in fetching member data");
-            return;
-        }
-        isLoading = true;
-        string fromDateString = fromDate.ToString("yyyy-MM-dd");
-        string toDateString = toDate.ToString("yyyy-MM-dd");
-        var memReponse = await _httpClient.GetFromJsonAsync<MemberDetailsVM2>($"api/Dashboard/get-member-dashboard/{memberDetails.Mem_Id}/{memberDetails.BrCode}");
-        if (memReponse != null && memReponse.Mem_Id > 0)
-        {
-            Member = memReponse;
-            StateHasChanged();
-        }
-
-        var memAccounts = await _httpClient.GetFromJsonAsync<List<MemberDashBoardAccountsDto>>($"api/Dashboard/get-member-dashboard-acoount/{memberDetails.Mem_Id}/{fromDateString}/{toDateString}/{memberDetails.BrCode}");
-        if (memAccounts != null && memAccounts.Any())
-        {
-            MemberAccounts = memAccounts.OrderBy(x=> x.Trn_Type).ThenBy(x=> x.Led_Name).ToList();
-            foreach (var account in memAccounts)
-            {
-                switch (account.Trn_Type)
-                {
-                    case 1: /// member due to
-                        account.CB = account.OB + account.Pmt_Amt - account.Rpt_Amt;
-                        break;
-                    case 2: /// member due by
-                    case 3: /// member share capital
-                        account.CB = account.OB + account.Rpt_Amt - account.Pmt_Amt;
-                        break;
-                    case 4:
-                        break;
-                    case 5: /// staff due to
-                        account.CB = account.OB + account.Pmt_Amt - account.Rpt_Amt;
-                        break;
-                    case 6: /// staff due by
-                        account.CB = account.OB + account.Rpt_Amt - account.Pmt_Amt;
-                        break;
-                    case 7: /// sb account
-                        account.CB = account.OB + account.Rpt_Amt - account.Pmt_Amt;
-                        break;
-                }
-            }
-            StateHasChanged();
-        }
-
-        var memLoans = await _httpClient.GetFromJsonAsync<List<MemberDashBoardLoans>>($"api/Dashboard/get-member-dashboard-loans/{memberDetails.Mem_Id}/{fromDateString}/{toDateString}/{memberDetails.BrCode}");
-        if (memLoans != null && memLoans.Any())
-        {
-            MemberLoans = memLoans.OrderBy(x=> x.Scheme_Id).ThenBy(x=> x.Loan_No).ToList();
-            StateHasChanged();
-        }
-
-        var memTD = await _httpClient.GetFromJsonAsync<List<MemberDashBoardTD>>($"api/Dashboard/get-member-dashboard-td/{memberDetails.Mem_Id}/{fromDateString}/{toDateString}/{memberDetails.BrCode}");
-        if (memTD != null && memTD.Any())
-        {
-            MemberTermDeposits = memTD.OrderBy(x=> x.TDScheme_Id).ThenBy(x=>x.TD_No).ToList ();
-            StateHasChanged();
-        }
-        isLoading = false;
-    }
-
-    private void ViewAccountLedger(MemberDashBoardAccountsDto account)
-    {
-        string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
-        var assemblyName = "Infin8.Coapp.UI.Client"; // Your assembly name without .dll
-        componentName = "MemberDashboard_Accounts";
-        fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Components.MemberDashboard"}.{componentName},{assemblyName}";
-        Type? type = Type.GetType(fullyQualifiedName);
-        if (type == null)
-        {
-            Console.WriteLine($"Could not find type: {fullyQualifiedName}");
-            // Try loading the assembly first
-            var assembly = Assembly.Load(assemblyName);
-            type = assembly.GetType($"{componentName}");
-        }
-        if (type != null)
-        {
-            viewComponent = type;
-            if (viewComponent != null)
-            {
-                parameters.Clear();
-                parameters = new Dictionary<string, object>
-                {
-                    { "Mem_Id",memberDetails.Mem_Id },
-                    { "Trn_Type",account.Trn_Type },
-                    { "From_Date" ,fromDate},
-                    { "To_Date",toDate },
-                    { "BrCode", memberDetails.BrCode!}
-                };
-            }
-            showModal = true;
-        }
-        StateHasChanged();
-    }
-
-    private void ViewLoanLedger(MemberDashBoardLoans account)
-    {
-        string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
-        var assemblyName = "Infin8.Coapp.UI.Client"; // Your assembly name without .dll
-        componentName = "MemberDashboard_Loans";
-        fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Components.MemberDashboard"}.{componentName},{assemblyName}";
-        Type? type = Type.GetType(fullyQualifiedName);
-        if (type == null)
-        {
-            Console.WriteLine($"Could not find type: {fullyQualifiedName}");
-            // Try loading the assembly first
-            var assembly = Assembly.Load(assemblyName);
-            type = assembly.GetType($"{componentName}");
-        }
-        if (type != null)
-        {
-            viewComponent = type;
-            if (viewComponent != null)
-            {
-                parameters.Clear();
-                parameters = new Dictionary<string, object>
-                {
-                    { "Loan_Id",account.Loan_Id },
-                    { "From_Date" ,fromDate},
-                    { "To_Date",toDate },
-                    { "BrCode", memberDetails.BrCode!}
-                };
-            }
-            showModal = true;
-        }
-        StateHasChanged();
-    }
-
-    private void ViewTDLedger(MemberDashBoardTD account)
-    {
-        string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
-        var assemblyName = "Infin8.Coapp.UI.Client"; // Your assembly name without .dll
-        componentName = "MemberDashboard_Tds";
-        fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Components.MemberDashboard"}.{componentName},{assemblyName}";
-        Type? type = Type.GetType(fullyQualifiedName);
-        if (type == null)
-        {
-            Console.WriteLine($"Could not find type: {fullyQualifiedName}");
-            // Try loading the assembly first
-            var assembly = Assembly.Load(assemblyName);
-            type = assembly.GetType($"{componentName}");
-        }
-        if (type != null)
-        {
-            viewComponent = type;
-            if (viewComponent != null)
-            {
-                parameters.Clear();
-                parameters = new Dictionary<string, object>
-                {
-                    { "Td_Id",account.TD_Id },
-                    { "From_Date" ,fromDate},
-                    { "To_Date",toDate },
-                    { "BrCode", memberDetails.BrCode!}
-                };
-            }
-            showModal = true;
-        }
-        StateHasChanged();
-    }
-
-    private async Task GetViewComponentName(AccountTransactionVM account)
-    {
-        string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
-        try
-        {
-            var assemblyName = "Infin8.Coapp.UI.Client"; // Your assembly name without .dll
-            if (isComponent(account.AccountId))
-            {
-                var url = $"api/Transaction/GetViewComponentName/{account.AccountId}";
-                using var response = await _httpClient.GetAsync(url);
-                var jsonString = await response.Content.ReadAsStringAsync();
-                componentName = jsonString;
-                switch (account.AccountId)
-                {
-                    case 3:     /// Member suspense due by
-                    case 4:     /// Member suspense due to
-                    case 5:     /// Member share capital
-                    case 11:    /// bank ledger
-                    case 21:    /// Leder Entry
-                        fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Components.OtherTransactions"}.{componentName},{assemblyName}";
-                        break;
-                    case 7:     /// Fd Interest Payment
-                    case 8:     /// FD Refund
-                    case 9:     /// FD Renewal
-                    case 13:    /// Loan on Fixed Deposit
-                    case 16:    /// fd account creation
-                    case 24:    /// FD loan recovery
-                        fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Components.TermDeposit"}.{componentName},{assemblyName}";
-                        break;
-                    case 31:    /// Jewel Loan Recovery
-                    case 37:    /// Jewel Loan disbursement
-                        fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName},{assemblyName}";
-                        break;
-                    case 18: /// New SB Account creation
-                    case 36:    /// SB Account Transaction
-                        fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Components.SBAccount"}.{componentName},{assemblyName}";
-                        break;
-                    case 20:    /// PF contribution
-                    case 35:    /// PF withdrawn
-                    case 39:    /// Salary payment
-                    case 40:    /// DA arrears payment
-                    case 41:    /// SLS Payment
-                    case 33:    /// Ex-gratia payment
-                    case 34:    /// Bonus payment
-                    case 15:    /// Staff loan disbursement
-                    case 19:    /// Staff loan recovery
-                    case 42:    /// Staff security deposit receipt
-                        fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Components.Pay"}.{componentName},{assemblyName}";
-                        break;
-                    case 48:    /// Loan disbursement PLDB
-                        var staging = await _httpClient.GetFromJsonAsync<Staging_Details>($"api/Staging/GetStagingDetailsById/{account.Staging_Id}/{account.AccountId}");
-                        if (staging != null && staging.Staging_Id > 0)
-                        {
-                            if (staging.Security_Type == 1)
-                            {
-                                fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName},{assemblyName}";
-                            }
-                            else
-                            {
-                                string compName = "LoanDisbursementPLDB_View";
-                                fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Components.PLDBLoan"}.{compName},{assemblyName}";
-                            }
-                        }
-
-                        break;
-                    case 1000:  /// Account Transactions
-                        fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Components.AccountTransaction"}.{componentName},{assemblyName}";
-                        break;
-                }
-                Type? type = Type.GetType(fullyQualifiedName);
-                if (type == null)
-                {
-                    Console.WriteLine($"Could not find type: {fullyQualifiedName}");
-                    // Try loading the assembly first
-                    var assembly = Assembly.Load(assemblyName);
-                    type = assembly.GetType($"{componentName}");
-                }
-                if (type != null)
-                {
-                    viewComponent = type;
-                    if (viewComponent != null)
+                case Detail.Summary:
+                    <h3>Member accounts</h3>
+                    @if (portfolio.Accounts.Count == 0) { <p>No opening balance or activity in this period.</p> }
+                    else
                     {
-                        parameters.Clear();
-                        parameters = new Dictionary<string, object>
-                        {
-                            { "stagingId",account.Staging_Id },
-                            { "relatedAccountId",account.AccountId }
-                        };
+                        <div class="scroll"><table>
+                            <thead><tr><th>Account</th><th>Opening</th><th>Receipts / accrued</th><th>Payments / paid</th><th>Closing</th><th class="action"></th></tr></thead>
+                            <tbody>@foreach (var a in portfolio.Accounts)
+                            {
+                                <tr><td>@a.Led_Name</td><td>@Money(a.OB)</td><td>@Money(a.Rpt_Amt)</td><td>@Money(a.Pmt_Amt)</td><td>@Money(a.CB)</td>
+                                    <td class="action"><button class="btn btn-sm btn-link" @onclick="() => OpenAccount(a)">View ledger</button></td></tr>
+                            }</tbody>
+                        </table></div>
                     }
-                    showModal = true;
-                }
-                StateHasChanged();
+                    <h3>Loans with activity in the period</h3>
+                    @if (portfolio.Loans.Count == 0) { <p>No loan activity in this period.</p> }
+                    else
+                    {
+                        <div class="scroll"><table>
+                            <thead><tr><th>Scheme / loan no.</th><th>Sanction date</th><th>Sanctioned</th><th>Disbursed</th><th>Principal outstanding</th><th>Principal overdue</th><th>Interest due</th><th>Interest on overdue</th><th>Penal due</th><th>Due date</th><th>Status</th><th class="action"></th></tr></thead>
+                            <tbody>@foreach (var l in portfolio.Loans)
+                            {
+                                <tr><td>@l.Scheme_Name<br />@l.Loan_No</td><td>@Day(l.San_Date)</td><td>@Money(l.San_Amt)</td><td>@Money(l.Disb_Amt)</td><td>@Money(l.PrlOS)</td>
+                                    <td>@Money(l.PrlOD)</td><td>@Money(l.IntOD)</td><td>@Money(l.IODBal)</td><td>@Money(l.PIBal)</td><td>@Value(l.Due_Date)</td><td>@(l.IsLoanClosed ? "Settled" : "Outstanding")</td>
+                                    <td class="action"><button class="btn btn-sm btn-link" @onclick="() => OpenLoan(l)">View ledger</button></td></tr>
+                            }</tbody>
+                        </table></div>
+                    }
+                    <h3>Term deposits with activity in the period</h3>
+                    @if (portfolio.Deposits.Count == 0) { <p>No term deposit activity in this period.</p> }
+                    else
+                    {
+                        <div class="scroll"><table>
+                            <thead><tr><th>Scheme / deposit no.</th><th>Term</th><th>Rate %</th><th>Value date</th><th>Deposits received</th><th>Maturity date</th><th>Maturity amount</th><th>Interest accrued</th><th>Interest paid</th><th>Interest through</th><th>Current status</th><th class="action"></th></tr></thead>
+                            <tbody>@foreach (var d in portfolio.Deposits)
+                            {
+                                <tr><td>@d.TDScheme_Name<br />@d.TD_No</td><td>@Term(d.PeriodInMonths, d.PeriodInDays)</td><td>@d.RateOfInterest</td><td>@d.ValueDate</td><td>@Money(d.TDAmt)</td>
+                                    <td>@d.MaturityDate</td><td>@Money(d.MaturityAmount)</td><td>@Money(d.IntCalc)</td><td>@Money(d.IntPaid)</td><td>@Value(d.IntCalcDate)</td><td>@(d.AccountClosed ? "Closed" : "Open")</td>
+                                    <td class="action"><button class="btn btn-sm btn-link" @onclick="() => OpenDeposit(d)">View register</button></td></tr>
+                            }</tbody>
+                        </table></div>
+                    }
+                    break;
+                case Detail.Account:
+                    <MemberDashboard_Accounts Rows="accountRows" AccountType="account!.Trn_Type" FullRegister="fullHistory" />
+                    break;
+                case Detail.Loan:
+                    <MemberDashboard_Loans Model="loanLedger!" />
+                    break;
+                case Detail.Deposit:
+                    <MemberDashboard_Tds Model="depositLedger!" Recurring="@(deposit!.SchemeType == "R")" />
+                    break;
             }
-            else
-            {
-                showModal = false;
-                StateHasChanged();
-            }
-        }
-        catch (Exception)
-        {
-            showModal = false;
-            StateHasChanged();
-        }
+        </article>
     }
-
-    private bool isComponent(decimal Account_Id)
-    {
-        bool result = true;
-        switch (Account_Id)
-        {
-            case 3: /// membser suspense creditor receipt/payment
-                result = true;
-                break;
-            case 4: /// member suspense debtor receipt/payment
-                result = true;
-                break;
-            case 5: /// member share capital receipt/payment
-                result = true;
-                break;
-            case 11: /// bank name receipt/payment
-                result = true;
-                break;
-            case 21: /// ledger entry receipt/payment
-                result = true;
-                break;
-            case 22: /// Staff susepense Creditor receipt/payment
-                result = false;
-                break;
-            case 23: /// Staff suspense Debtor receipt/payment
-                result = false;
-                break;
-        }
-        return result;
-    }
-}
-
+</main>

@@ -6,6 +6,13 @@
         public decimal SanctionId { get; set; }
         public long SchemeId { get; set; }
         public int PurposeId { get; set; }
+        public string? ApplicationNo { get; set; }
+        public string? ResolutionNo { get; set; }
+        public DateTime? ResolutionDate { get; set; }
+        public string? MortgageSerialNo { get; set; }
+        public string? RegistrationOffice { get; set; }
+        public string? RefinanceLoanNo { get; set; }
+        public string? RefinanceVoucherNo { get; set; }
         public string? LoanNo { get; set; }
         public double LoanAppliedAmount { get; set; }
         public double LoanAmount { get; set; }

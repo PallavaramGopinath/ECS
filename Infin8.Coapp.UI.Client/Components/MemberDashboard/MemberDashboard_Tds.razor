@@ -1,177 +1,55 @@
-﻿@using Infin8.Coapp.Dto
-@using System.Reflection
-@using Infin8.Coapp.UI.Client.Components.ModalDialog
-@inject HttpClient _httpClient
-@inject IJSRuntime JSRuntime
-@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Infin8.Coapp.Dto
+@using static Infin8.Coapp.UI.Client.Components.MemberDashboard.PortfolioFormat
 
-<h3>Term Deposit Ledger</h3>
-
-@if(model.TDMaster!= null)
+@if (Model.TDMaster is { } d)
 {
-    <div class="card">
-        <div class="card-header">
-            <h5>Term Deposit Data</h5>
-        </div>
-        <div class="card-body">
-            <div class="table-responsive">
-                <table class="table table-bordered table-hover">
-                    <tr>
-                        <td>Bond No</td>
-                        <td>@model.TDMaster.TD_No</td>
-                        <td>Name</td>
-                        <td>@model.TDMaster.TDH_Name</td>
-                        <td>Age</td>
-                        <td>@model.TDMaster.TDH_Age</td>
-                    </tr>
-                    <tr>
-                        <td>Value Date</td>
-                        <td>@model.TDMaster.ValueDate</td>
-                        <td>Deposit Amount</td>
-                        <td>@model.TDMaster.DepositAmount</td>
-                        <td>Period</td>
-                        <td>@model.TDMaster.PeriodInMonths (Months) @model.TDMaster.PeriodInDays (Days)</td>
-                    </tr>
-                    <tr>
-                        <td>Rate of Interest</td>
-                        <td>@model.TDMaster.RateOfInterest</td>
-                        <td>Maturity Date</td>
-                        <td>@model.TDMaster.MaturityAmount</td>
-                        <td>Interest Payable Frequency</td>
-                        <td>@model.TDMaster.InterestPayableFrequency</td>
-                    </tr>
-                </table>
-            </div>
-        </div>
-    </div>
-
-    @if(model.TDTrnList!= null && model.TDTrnList.Any())
-    {
-        <div class="table-responsive">
-            <table class="table table-bordered table-hover">
-                <thead class="table-light">
-                    <tr>
-                        <th>Date</th>
-                        <th>Trn No</th>
-                        <th>Deposit Amount</th>
-                        <th>Int.Calc.Amt</th>
-                        <th>Int.Calc.Date</th>
-                        <th>Int.Paid Amt</th>
-                        <th>Int.Payable Amt</th>
-                        <th>Deposit Paid Amt</th>
-                        <th>Deposit Balance</th>
-                        <th>View</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var td in model.TDTrnList)
-                    {
-                        <tr>
-                            <td>@td.Trn_Date</td>
-                            <td>@td.Voc_No</td>
-                            <td>@td.DepositReceiptAmount</td>
-                            <td>@td.InterestCalculatedAmount</td>
-                            <td>@td.InterestAppliedDate</td>
-                            <td>@td.InterestPaidAmount</td>
-                            <td>@td.InterestPayableAmount</td>
-                            <td>@td.DepositPaidAmount</td>
-                            <td>@(td.DepositReceiptAmount - td.DepositPaidAmount)</td>
-                            <td>
-                                <button type="button" class="btn btn-sm btn-warning" @onclick="() => ViewSlip(td)">
-                                    <i class="oi oi-eye"></i>
-                                    View
-                                </button>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-                
-            </table>
-        </div>
-    }
-
-    <ModalDialog @bind-Show="showModal" Title="Ledger">
-        <ChildContent>
-            @if (viewComponent != null)
-            {
-                <DynamicComponent Type="viewComponent" Parameters="parameters" />
-            }
-        </ChildContent>
-    </ModalDialog>
+    <dl class="facts">
+        <div><dt>Scheme</dt><dd>@Model.TDScheme_Name</dd></div><div><dt>Holder / age</dt><dd>@d.TDH_Name · @d.TDH_Age</dd></div>
+        <div><dt>@(Recurring ? "Instalment amount" : "Deposit amount")</dt><dd>@Money(d.DepositAmount)</dd></div>
+        <div><dt>Value date</dt><dd>@Day(d.ValueDate)</dd></div><div><dt>Term</dt><dd>@Term(d.PeriodInMonths, d.PeriodInDays)</dd></div>
+        <div><dt>Maturity date</dt><dd>@Day(d.MaturityDate)</dd></div><div><dt>Maturity amount</dt><dd>@Money(d.MaturityAmount)</dd></div>
+        <div><dt>Rate of interest</dt><dd>@d.RateOfInterest%</dd></div><div><dt>Interest payment frequency</dt><dd>@(d.InterestPayableFrequency switch { 0 => "On maturity", 1 => "Monthly", 3 => "Quarterly", 6 => "Half-yearly", 12 => "Annually", _ => $"{d.InterestPayableFrequency} months" })</dd></div>
+        <div><dt>Deposit nominee</dt><dd>@Value(d.Nominee1Name) @d.Nominee1Relationship</dd></div>
+    </dl>
 }
-
+<h3>Deposit transactions</h3>
+@if (Model.TDTrnList is { Count: > 0 } rows)
+{
+    var period = rows.Where(r => !(r.Voc_Id == 0 && r.Voc_No == "OB"));
+    var closing = rows[^1];
+    <div class="scroll"><table>
+        <thead><tr><th>Date / voucher</th>@if (Recurring) { <th>Demand</th> }
+            <th>Deposits received</th><th>Deposits paid</th><th>Deposit balance</th><th>Interest accrued</th><th>Applied to</th><th>Interest paid</th><th>Interest payable</th></tr></thead>
+        <tbody>@foreach (var r in rows)
+        {
+            bool ob = r.Voc_No == "OB" && r.Voc_Id == 0;
+            <tr><td>@(ob ? "Opening" : Day(r.Trn_Date))<br /><PortfolioVoucherLink Id="r.Voc_Id" Number="r.Voc_No" /></td>
+                @if (Recurring) { <td>@Movement(ob, r.DepositDemandAmount)</td> }
+                <td>@Movement(ob, r.DepositReceiptAmount)</td><td>@Movement(ob, r.DepositPaidAmount)</td><td>@Money(r.DepositBalance)</td>
+                <td>@Movement(ob, r.InterestCalculatedAmount)</td><td>@Day(r.InterestAppliedDate)</td><td>@Movement(ob, r.InterestPaidAmount)</td><td>@Money(r.InterestPayableAmount)</td></tr>
+        }</tbody>
+        <tfoot><tr><th>Period totals / closing</th>@if (Recurring) { <td>@Money(period.Sum(r => r.DepositDemandAmount))</td> }
+            <td>@Money(period.Sum(r => r.DepositReceiptAmount))</td><td>@Money(period.Sum(r => r.DepositPaidAmount))</td><td>@Money(closing.DepositBalance)</td>
+            <td>@Money(period.Sum(r => r.InterestCalculatedAmount))</td><td></td><td>@Money(period.Sum(r => r.InterestPaidAmount))</td><td>@Money(closing.InterestPayableAmount)</td></tr></tfoot>
+    </table></div>
+    @if (Recurring)
+    {
+        <h3>Penal interest</h3>
+        <table><thead><tr><th>Date / voucher</th><th>Applied to</th><th>Calculated</th><th>Received</th><th>Balance</th></tr></thead>
+            <tbody>@foreach (var r in rows)
+            {
+                bool ob = r.Voc_No == "OB" && r.Voc_Id == 0;
+                <tr><td>@(ob ? "Opening" : Day(r.Trn_Date)) · <PortfolioVoucherLink Id="r.Voc_Id" Number="r.Voc_No" /></td>
+                    <td>@Day(r.PenalAppliedDate)</td><td>@Movement(ob, r.PenalCalculatedAmount)</td><td>@Movement(ob, r.PenalReceivedAmount)</td><td>@Money(r.PenalReceivableAmount)</td></tr>
+            }</tbody>
+            <tfoot><tr><th>Period totals / closing</th><td></td><td>@Money(period.Sum(r => r.PenalCalculatedAmount))</td><td>@Money(period.Sum(r => r.PenalReceivedAmount))</td><td>@Money(closing.PenalReceivableAmount)</td></tr></tfoot>
+        </table>
+    }
+}
+else { <p>No posted transactions for this period.</p> }
 
 @code {
-    #region parameters
-    [Parameter] public decimal Td_Id { get; set; }
-    [Parameter] public DateTime From_Date { get; set; }
-    [Parameter] public DateTime To_Date { get; set; }
-    [Parameter] public string? BrCode { get; set; }
-    #endregion
-
-    #region Modal
-    private bool showModal = false;
-    private string componentName = "";
-    private Type? viewComponent;
-    private Dictionary<string, object> parameters = new();
-    #endregion
-
-    private TDLedgerVM model = new();
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            try
-            {
-                if (Td_Id > 0)
-                {
-                    string fromDateString = From_Date.ToString("yyyy-MM-dd");
-                    string toDateString = To_Date.ToString("yyyy-MM-dd");
-                    var response = await _httpClient.GetFromJsonAsync<TDLedgerVM>($"api/Dashboard/dashboard-td-ledger/{Td_Id}/{fromDateString}/{toDateString}/{BrCode}");
-                    if (response != null && response.TDMaster!.TDScheme_Id > 0) model = response;
-                }
-                StateHasChanged();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-            }
-        }
-    }
-
-    private void ViewSlip(TDLedgerTrn ledger)
-    {
-        if (ledger.Voc_Id > 0)
-        {
-            string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
-            var assemblyName = "Infin8.Coapp.UI.Client"; // Your assembly name without .dll
-            componentName = "SlipDashboard";
-            fullyQualifiedName = $"{"Infin8.Coapp.UI.Client.Pages.AccountsDashboard"}.{componentName},{assemblyName}";
-            Type? type = Type.GetType(fullyQualifiedName);
-            if (type == null)
-            {
-                Console.WriteLine($"Could not find type: {fullyQualifiedName}");
-                // Try loading the assembly first
-                var assembly = Assembly.Load(assemblyName);
-                type = assembly.GetType($"{componentName}");
-            }
-            if (type != null)
-            {
-                viewComponent = type;
-                if (viewComponent != null)
-                {
-                    parameters.Clear();
-                    parameters = new Dictionary<string, object>
-                {
-                    { "Voc_Id",ledger.Voc_Id  },
-                    { "Yr_Id",ledger.Yr_Id },
-                    { "BrCode" ,ledger.BrCode!}
-                };
-                }
-                showModal = true;
-            }
-            StateHasChanged();
-        }
-    }
+    [Parameter, EditorRequired] public TDLedgerVM Model { get; set; } = default!;
+    [Parameter] public bool Recurring { get; set; }
+    private static string Movement(bool opening, double value) => opening ? "—" : Money(value);
 }

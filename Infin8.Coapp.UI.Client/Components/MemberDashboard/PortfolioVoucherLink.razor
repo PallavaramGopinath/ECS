@@ -1,0 +1,12 @@
+@if (Id > 0)
+{
+    <a href="@($"slip/{Id}")" target="_blank" rel="noopener">@(string.IsNullOrWhiteSpace(Number) ? Id.ToString() : Number)</a>
+}
+else
+{
+    @(Number ?? "—")
+}
+@code {
+    [Parameter] public decimal Id { get; set; }
+    [Parameter] public string? Number { get; set; }
+}

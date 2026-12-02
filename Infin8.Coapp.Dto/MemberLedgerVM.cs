@@ -7,6 +7,7 @@ namespace Infin8.Coapp.Dto
         public decimal Mem_Id { get; set; }
         public string? Led_Name { get; set; }
         public DateTime Trn_Date { get; set; }
+        public string? SavingsAccountNo { get; set; }
         public string? Voc_No { get; set; }
         public decimal Led_Id { get; set; }
         public int Trn_Type { get; set; }
