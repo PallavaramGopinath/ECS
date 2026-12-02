@@ -47,9 +47,10 @@ The pay office sends one sheet per office:
 
 - The user selects the demand and the **pay office**, then uploads the sheet (`.xlsx`; `.xls` too — see §10 Q5).
   The first row is a header; columns are found by header text, not position. Blank rows are ignored.
-- Match per row: Employee No → open member of the branch with that `perno`; else Member No. A row matching nothing,
-  matching a member of another office (by **current** `mem_master.office_id`, as 13 §4), or repeating a member
-  already listed, is reported. **Nothing is appropriated while any row is in error** (as today).
+- Upload and appropriation match each row against open members of the branch whose current `mem_master.office_id`
+  equals the selected pay office. Within that office, use Employee No first, then Member No if Employee No has no match.
+  A duplicate number in another office has no bearing on the match. An ambiguous number within the office, two numbers
+  identifying different office members, an unmatched row or a repeated member blocks appropriation.
 - A name mismatch (sheet name vs `mem_master` name) is a **warning**, not an error.
 - The page shows the sheet total, matched count and total, and the office's demand total before the Maker
   appropriates. The sheet total is what is appropriated.

@@ -169,7 +169,8 @@ namespace Infin8.Coapp.BusinessLogic
 
                 // --- the remittance list ---
                 var names = await _unitOfWork.EcsRecovery.GetOfficeNamesAsync(brCode);
-                var matchedRows = await MatchItemsAsync(request.Items, request.OfficeId, names, brCode);
+                var officeMembers = await _unitOfWork.EcsRecovery.GetOfficeMembersAsync(request.OfficeId, brCode);
+                var matchedRows = MatchItems(request.Items, officeMembers);
                 var reasons = matchedRows.Where(r => r.Status == "Error").Select(r => $"Row {r.RowNo}: {r.Message}").ToList();
                 var amounts = matchedRows.Where(r => r.Status != "Error").ToDictionary(r => r.MemId, r => r.Amount);
                 if (reasons.Count > 0)
@@ -209,7 +210,7 @@ namespace Infin8.Coapp.BusinessLogic
                 var byMember = lines.ToLookup(l => l.Mem_Id);
                 var newLines = new List<Mem_Demand>();
                 var unappropriated = new List<string>();
-                var memberNos = (await _unitOfWork.EcsRecovery.GetOfficeMembersAsync(request.OfficeId, brCode)).ToDictionary(m => m.MemId, m => m.MemberNo);
+                var memberNos = officeMembers.ToDictionary(m => m.MemId, m => m.MemberNo);
 
                 foreach (var memId in byMember.Select(g => g.Key).Union(amounts.Keys).Distinct())
                 {
@@ -294,17 +295,15 @@ namespace Infin8.Coapp.BusinessLogic
         };
 
         /// <summary>
-        /// Matches the recovery list (sheet rows or typed amounts) to members (spec 13a §3): Employee No → <c>perno</c>,
-        /// Member No → <c>memberno</c>; both given and naming different members, no match, a member of another office
-        /// (by current <c>office_id</c>) or a member listed twice is an error. A name differing from the sheet is a warning.
+        /// Matches sheet rows or typed amounts against open members of the selected pay office (spec 13a §3).
+        /// Employee and member numbers must resolve unambiguously within that office.
         /// </summary>
-        private async Task<List<EcsSheetPreviewRowVM>> MatchItemsAsync(IEnumerable<EcsRecoveryItemVM> items, decimal officeId,
-            Dictionary<decimal, string> officeNames, string brCode)
+        private static List<EcsSheetPreviewRowVM> MatchItems(IEnumerable<EcsRecoveryItemVM> items,
+            List<EcsRecoveryMemberRow> members)
         {
             static string Norm(string? x) => (x ?? "").Trim().ToUpperInvariant();
             static string NameKey(string? x) => new string(Norm(x).Where(char.IsLetter).ToArray());
 
-            var members = await _unitOfWork.EcsRecovery.GetBranchMembersAsync(brCode);
             // A CSV opened and re-saved in Excel loses leading zeros (001747 → 1747): when there is no exact match, the
             // ids are compared again with leading zeros stripped on both sides (still unique or an error).
             static string NoZeros(string x) => x.TrimStart('0') is { Length: > 0 } t ? t : "0";
@@ -342,8 +341,8 @@ namespace Infin8.Coapp.BusinessLogic
 
                 var byEmp = Find(emp, byPerNo, byPerNoLoose);
                 var byMem = Find(mem, byMemberNo, byMemberNoLoose);
-                if (emp.Length > 0 && byEmp.Count > 1) { Error($"Employee no {item.EmployeeNo} matches {byEmp.Count} members."); continue; }
-                if (mem.Length > 0 && byMem.Count > 1) { Error($"Member no {item.MemberNo} matches {byMem.Count} members."); continue; }
+                if (byEmp.Count > 1) { Error($"Employee no {item.EmployeeNo} matches {byEmp.Count} members in the selected pay office."); continue; }
+                if (byMem.Count > 1) { Error($"Member no {item.MemberNo} matches {byMem.Count} members in the selected pay office."); continue; }
                 EcsRecoveryMemberRow? e = byEmp.FirstOrDefault(), m = byMem.FirstOrDefault();
                 if (e != null && m != null && e.MemId != m.MemId)
                 {
@@ -354,19 +353,14 @@ namespace Infin8.Coapp.BusinessLogic
                 if (found == null)
                 {
                     Error(emp.Length > 0 && mem.Length > 0
-                        ? $"Neither employee no {item.EmployeeNo} nor member no {item.MemberNo} is an open member of this branch."
-                        : emp.Length > 0 ? $"Employee no {item.EmployeeNo} is not an open member of this branch."
-                                         : $"Member no {item.MemberNo} is not an open member of this branch.");
+                        ? $"Neither employee no {item.EmployeeNo} nor member no {item.MemberNo} matches an open member in the selected pay office."
+                        : emp.Length > 0 ? $"Employee no {item.EmployeeNo} has no open member in the selected pay office."
+                                         : $"Member no {item.MemberNo} has no open member in the selected pay office.");
                     continue;
                 }
                 row.MemId = found.MemId;
                 row.MatchedMemberNo = found.MemberNo;
                 row.MatchedName = found.MemberName;
-                if (found.OfficeId != officeId)
-                {
-                    Error($"Member {found.MemberNo} belongs to {officeNames.GetValueOrDefault(found.OfficeId) ?? "another office"}.");
-                    continue;
-                }
                 if (seen.TryGetValue(found.MemId, out var firstRow))
                 {
                     Error($"Member {found.MemberNo} is already listed on row {firstRow}.");
@@ -435,11 +429,11 @@ namespace Infin8.Coapp.BusinessLogic
 
             var (rows, errors) = EcsRecoverySheetReader.Read(file, fileName);
             preview.Errors.AddRange(errors);
-            var names = await _unitOfWork.EcsRecovery.GetOfficeNamesAsync(brCode);
-            preview.Rows = await MatchItemsAsync(rows.Select(r => new EcsRecoveryItemVM
+            var officeMembers = await _unitOfWork.EcsRecovery.GetOfficeMembersAsync(officeId, brCode);
+            preview.Rows = MatchItems(rows.Select(r => new EcsRecoveryItemVM
             {
                 RowNo = r.RowNo, EmployeeNo = r.EmployeeNo, MemberNo = r.MemberNo, SheetName = r.SheetName, Amount = r.Amount
-            }), officeId, names, brCode);
+            }), officeMembers);
 
             preview.SheetTotal = R(rows.Sum(r => r.Amount));
             var matched = preview.Rows.Where(r => r.Status != "Error").ToList();
