@@ -174,7 +174,7 @@ namespace Infin8.Coapp.API.Controllers
                 || Math.Round(voucher.Transactions.Sum(t => t.Voc_Pmt), 2) != Math.Round(voucher.Amount, 2))
                 return Results.Text("The posted numbers or totals need review before printing.", statusCode: StatusCodes.Status409Conflict);
 
-            return new RazorComponentResult<RecoveryVoucherPrint>(new { Voucher = voucher, SocietyName = society!.Bank_Name });
+            return new RazorComponentResult<PostedVoucherPrint>(new { Voucher = voucher, SocietyName = society!.Bank_Name });
         }
 
         [Authorize(Roles = CheckerRoles)]

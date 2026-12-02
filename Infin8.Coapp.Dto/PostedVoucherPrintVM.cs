@@ -3,5 +3,22 @@ namespace Infin8.Coapp.Dto;
 public class PostedVoucherPrintVM : DtoVoucher
 {
     public double Amount { get; set; }
-    public List<EcsRecoveryDebitVM> BankReferences { get; set; } = new();
+    public string? Member { get; set; }
+    public List<PostedVoucherBankReference> BankReferences { get; set; } = new();
+    public bool HasReceipt => !string.IsNullOrWhiteSpace(Voc_Rpt_No);
+    public bool HasPayment => !string.IsNullOrWhiteSpace(Voc_Pmt_No);
+
+    // A single issued number can include deductions, e.g. penal interest retained from an RD refund.
+    public decimal LineAmount(DtoVoucherTrn line, bool receipt)
+    {
+        decimal credit = (decimal)line.Voc_Rpt, debit = (decimal)line.Voc_Pmt;
+        return receipt ? credit - (HasPayment ? 0 : debit) : debit - (HasReceipt ? 0 : credit);
+    }
+
+    public decimal Total(bool receipt) => Transactions.Sum(line => LineAmount(line, receipt));
+}
+
+public class PostedVoucherBankReference : EcsRecoveryDebitVM
+{
+    public bool IsReceipt { get; set; }
 }

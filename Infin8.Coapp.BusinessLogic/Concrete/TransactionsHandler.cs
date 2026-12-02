@@ -190,7 +190,6 @@ namespace Infin8.Coapp.BusinessLogic
                                 rptPmtNo.Voc_Rpt_SlNo, rptPmtNo.Voc_Rpt_No, rptPmtNo.Voc_Rpt_Mode, rptPmtNo.Voc_Pmt_SlNo, rptPmtNo.Voc_Pmt_No, rptPmtNo.Voc_Pmt_Mode,
                                  Checked_By, yrId, brCode, Transacted_Member_Id);
                 (result, vocId) = await _unitOfWork.FinVoucher.AddFinVoucherAsync(voc);
-                voucherData.Voc_Id = vocId;
 
                 Map_General mapGeneral = await _unitOfWork.MapGeneral.GetMapGeneralAsync(brCode);
 
@@ -1831,6 +1830,9 @@ namespace Infin8.Coapp.BusinessLogic
                 result = true;
                 _unitOfWork.Complete();
                 _unitOfWork.CommitTransaction();
+                voucherData.Voc_Id = vocId;
+                voucherData.Voc_Rpt_No = voc.Voc_Rpt_No;
+                voucherData.Voc_Pmt_No = voc.Voc_Pmt_No;
             }
             catch (Exception ex)
             {
@@ -2113,7 +2115,6 @@ namespace Infin8.Coapp.BusinessLogic
                                 rptPmtNo.Voc_Rpt_SlNo, rptPmtNo.Voc_Rpt_No, rptPmtNo.Voc_Rpt_Mode, rptPmtNo.Voc_Pmt_SlNo, rptPmtNo.Voc_Pmt_No, rptPmtNo.Voc_Pmt_Mode,
                                  Checked_By, yrId, brCode, 0);
                 (result, vocId) = await _unitOfWork.FinVoucher.AddFinVoucherAsync(voc);
-                voucherData.Voc_Id = vocId;
                 Map_General mapGeneral = await _unitOfWork.MapGeneral.GetMapGeneralAsync(brCode);
 
                 /// cash transactions
@@ -2161,6 +2162,9 @@ namespace Infin8.Coapp.BusinessLogic
                 result = true;
                 _unitOfWork.Complete();
                 _unitOfWork.CommitTransaction();
+                voucherData.Voc_Id = vocId;
+                voucherData.Voc_Rpt_No = voc.Voc_Rpt_No;
+                voucherData.Voc_Pmt_No = voc.Voc_Pmt_No;
                 result = true;
             }
             catch (Exception ex)

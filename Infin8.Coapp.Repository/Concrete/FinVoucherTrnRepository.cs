@@ -17,6 +17,15 @@ namespace Infin8.Coapp.Repository
         {
         }
 
+        public Task<PostedVoucherPrintVM?> GetApprovedVoucherAsync(decimal vocId, string brCode)
+        {
+            var headers = CSISContext.Fin_Voucher.Where(v => CSISContext.Staging_Master.Any(s =>
+                s.BrCode == brCode && s.Staging_Status == "V" && s.Voc_Id == v.Voc_Id));
+            // The checker posting adds a cash control row alongside the itemised entries.
+            var lines = CSISContext.Fin_Voucher_Trn.Where(t => !(t.Status == "C" && t.Voc_Trn_Type == 1));
+            return PostedVoucherQuery.ReadAsync(CSISContext, headers, lines, vocId, brCode);
+        }
+
         public async Task<bool> AddFinVoucherTrnAsync(Fin_Voucher_Trn finVoucherTrn)
         {
             bool result = false;
@@ -246,6 +255,8 @@ namespace Infin8.Coapp.Repository
                     .Select(v => new DtoVoucher // Project into your ViewModel
                     {
                         // Master Details
+                        IsCheckerApproved = v.Voc_Status == "V" && v.Voc_Amt > 0 &&
+                            CSISContext.Staging_Master.Any(s => s.BrCode == brCode && s.Staging_Status == "V" && s.Voc_Id == v.Voc_Id),
                         Voc_Id = v.Voc_Id,
                         Voc_Rpt_No = v.Voc_Rpt_No,
                         Voc_Pmt_No = v.Voc_Pmt_No,
@@ -343,6 +354,8 @@ namespace Infin8.Coapp.Repository
                     .Select(v => new DtoVoucher // Project into your ViewModel
                     {
                         // Master Details
+                        IsCheckerApproved = v.Voc_Status == "V" && v.Voc_Amt > 0 &&
+                            CSISContext.Staging_Master.Any(s => s.BrCode == brCode && s.Staging_Status == "V" && s.Voc_Id == v.Voc_Id),
                         Voc_Id = v.Voc_Id,
                         Voc_Rpt_No = v.Voc_Rpt_No,
                         Voc_Pmt_No = v.Voc_Pmt_No,
@@ -360,6 +373,8 @@ namespace Infin8.Coapp.Repository
                     .Select(v => new DtoVoucher // Project into your ViewModel
                     {
                         // Master Details
+                        IsCheckerApproved = v.Voc_Status == "V" && v.Voc_Amt > 0 &&
+                            CSISContext.Staging_Master.Any(s => s.BrCode == brCode && s.Staging_Status == "V" && s.Voc_Id == v.Voc_Id),
                         Voc_Id = v.Voc_Id,
                         Voc_Rpt_No = v.Voc_Rpt_No,
                         Voc_Pmt_No = v.Voc_Pmt_No,

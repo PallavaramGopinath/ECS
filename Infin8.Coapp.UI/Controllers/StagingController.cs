@@ -12,6 +12,8 @@ using Microsoft.Reporting.Map.WebForms.BingMaps;
 using static Microsoft.EntityFrameworkCore.DbLoggerCategory;
 
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Infin8.Coapp.UI.Components;
 
 
 namespace Infin8.Coapp.UI.Controllers
@@ -183,68 +185,40 @@ namespace Infin8.Coapp.UI.Controllers
 
         [HttpPost]
         [Route("ApproveStaging")]
+        [Authorize(Roles = "Admin,Checker")]
         public async Task<ActionResult<DtoVoucher>> ApproveStaging([FromBody] decimal stagingId)
         {
             var userInfoDto = this.GetUserInfoDto();
-            var checkedBy = userInfoDto.UserId;
-            var yrId = userInfoDto.YrId;
-            
-            //var token = HttpContext.Request.Cookies.TryGetValue("auth-token", out var jwtToken) ? jwtToken : null;
-            //var (isValid, Principle) = _jwtAuthenticationHandler.ValidateToken(token);
+            var staging = await _stagingMasterHandler.GetStagingMasterById(stagingId);
+            if (string.IsNullOrWhiteSpace(userInfoDto.BrCode) || staging.BrCode != userInfoDto.BrCode || staging.Staging_Status != "M")
+                return BadRequest("This transaction is no longer pending approval in your branch.");
 
-            // if (!isValid || Principle == null)
-            // {
-            //     return Unauthorized("Invalid or missing token");
-            // }
-            // var userIdClaim = Principle.Claims.FirstOrDefault(c => c.Type == ClaimTypes.NameIdentifier);
-            // if (userIdClaim == null)
-            // {
-            //     return Unauthorized("User ID claim not found in token");
-            // }
-            DtoVoucher voucherData = new();
-            bool result = false;
-            decimal vocId = 0;
-            Staging_Master master = new();
-            /// Step 1: Check Transaction Type (Member Transaction, Accounting Transaction or Staff Transaction)
-            /// public class ApproveStagingResponse
-            /// {
-            /// public decimal VoucherId { get; set; }
-            /// public bool Success { get; set; }
-            /// public string? Message { get; set; }
-            /// }
-            /// result = await response.Content.ReadFromJsonAsync<ApproveStagingResponse>();
-            //await JSRuntime.InvokeVoidAsync("alert", $"{result?.Message} Voucher Id: {result?.VoucherId}");
+            var voucher = staging.Type?.Trim() switch
+            {
+                "Member Transaction" => await _transactionsHandler.SaveTransaction(stagingId, "MTRN", userInfoDto.UserId, userInfoDto.YrId),
+                "Staff Transaction" => await _transactionsHandler.SaveTransaction(stagingId, "STRN", userInfoDto.UserId, userInfoDto.YrId),
+                "Account Transaction" => await _transactionsHandler.SaveAccountTransaction(stagingId, "ACTR", userInfoDto.UserId, userInfoDto.YrId),
+                _ => new DtoVoucher()
+            };
+            return voucher.Voc_Id > 0 ? Ok(voucher) : BadRequest(voucher.Message ?? "Failed to approve staging");
+        }
 
-            var stagingMaster = await _stagingMasterHandler.GetStagingMasterById(stagingId);
-            voucherData.brCode = stagingMaster.BrCode;
-            switch (stagingMaster.Type!.Trim())
-            {
-                case "Member Transaction":
-                case "Staff Transaction":
-                    var response = await _transactionsHandler.SaveTransaction(stagingId, stagingMaster.Type!.Trim() == "Member Transaction" ? "MTRN" : "STRN", checkedBy, yrId);
-                    if (response.Voc_Id >0) result = true; else result = false;
-                    voucherData.Message = response.Message;
-                    voucherData.Voc_Id = response.Voc_Id;
-                    voucherData.brCode = response.brCode;
-                    voucherData.Transactions = response.Transactions;
-                    break;
-                case "Account Transaction":
-                    var accResponse = await _transactionsHandler.SaveAccountTransaction(stagingId, "ACTR", checkedBy, yrId);
-                    if (accResponse.Voc_Id >0) result = true; else result = false;
-                    voucherData.Voc_Id = accResponse.Voc_Id;
-                    voucherData.brCode = accResponse.brCode;
-                    voucherData.Transactions = accResponse.Transactions;
-                    break;
-            }
+        [Authorize(Roles = "Admin,Checker")]
+        [HttpGet("Voucher/{vocId:decimal}")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IResult> Voucher(decimal vocId, [FromServices] IFinVoucherTrnHandler vouchers,
+            [FromServices] IGeneralHandler general)
+        {
+            var branch = this.GetUserInfoDto().BrCode;
+            if (string.IsNullOrWhiteSpace(branch)) return Results.Forbid();
 
-            if (result)
-            {
-                return Ok(voucherData);
-            }
-            else
-            {
-                return BadRequest(voucherData.Message ?? "Failed to approve staging");
-            }
+            var voucher = await vouchers.GetApprovedVoucherAsync(vocId, branch);
+            if (voucher == null || voucher.Amount <= 0 || (!voucher.HasReceipt && !voucher.HasPayment))
+                return Results.Text("This approved voucher is unavailable.", statusCode: StatusCodes.Status404NotFound);
+            if ((voucher.HasReceipt && voucher.Total(true) <= 0) || (voucher.HasPayment && voucher.Total(false) <= 0))
+                return Results.Text("The posted voucher totals need review before printing.", statusCode: StatusCodes.Status409Conflict);
+
+            return new RazorComponentResult<PostedVoucherPrint>(new { Voucher = voucher, SocietyName = await general.GetSocietyName(branch) });
         }
 
         [HttpPost]

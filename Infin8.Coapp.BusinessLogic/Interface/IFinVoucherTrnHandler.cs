@@ -14,6 +14,7 @@ namespace Infin8.Coapp.BusinessLogic
         Task<bool> AddFinVoucherTrnList(List<Fin_Voucher_Trn> finVoucherTrnList);
         Task<bool> EditFinVoucherTrnAsync(Fin_Voucher_Trn finVoucherTrn);
         Task<double> GetLedgerBalanceByLedIdAsync(decimal ledId,  decimal yearId, string brCode);
+        Task<PostedVoucherPrintVM?> GetApprovedVoucherAsync(decimal vocId, string brCode);
         Task<DtoVoucher> GetTransactionById(decimal vocId, string brCode);
         Task<DtoVoucher> GetTransactionByIds(decimal vocId, decimal yrId, string brCode);
         Task<DtoVoucher> GetTransactionByNo(string rptNo, string pmtNo, decimal yrId,string brCode);

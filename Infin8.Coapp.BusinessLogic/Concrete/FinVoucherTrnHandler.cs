@@ -18,6 +18,9 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork = unitOfWork;
         }
 
+        public Task<PostedVoucherPrintVM?> GetApprovedVoucherAsync(decimal vocId, string brCode) =>
+            _unitOfWork.FinVoucherTrn.GetApprovedVoucherAsync(vocId, brCode);
+
         public async Task<bool> AddFinVoucherTrnAsync(Fin_Voucher_Trn finVoucherTrn)
         {
             bool result = false;

@@ -5,7 +5,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Recovery vouchers · @Voucher.Voc_Rpt_No · @Voucher.Voc_Pmt_No</title>
+    <title>Vouchers · @string.Join(" · ", new[] { Voucher.Voc_Rpt_No, Voucher.Voc_Pmt_No }.Where(n => !string.IsNullOrWhiteSpace(n)))</title>
     <style>
         * { box-sizing: border-box; }
         body { margin: 0; padding: 1rem; color: #17212b; background: #f4f6f8; font: 1rem/1.45 system-ui, sans-serif; }
@@ -39,28 +39,39 @@
         {
             @foreach (var receipt in new[] { true, false })
             {
+                if (!(receipt ? Voucher.HasReceipt : Voucher.HasPayment)) continue;
+                var banks = Voucher.BankReferences.Where(b => !Voucher.HasReceipt || !Voucher.HasPayment || b.IsReceipt == receipt).ToList();
                 <article>
                     <header><strong>@SocietyName</strong><span>@copy</span></header>
                     <h1>@(receipt ? "Receipt voucher" : "Payment voucher") · @(receipt ? Voucher.Voc_Rpt_No : Voucher.Voc_Pmt_No)</h1>
                     <div>Branch @Voucher.brCode · @Voucher.Voc_Date.ToString("dd MMM yyyy", India)</div>
+                    @if (!string.IsNullOrWhiteSpace(Voucher.Member))
+                    {
+                        <div>Member @Voucher.Member</div>
+                    }
                     <p>@Voucher.Voc_Narration</p>
                     <table>
                         <thead><tr><th scope="col">Ledger</th><th scope="col" class="amount">Amount (₹)</th></tr></thead>
                         <tbody>
-                            @foreach (var line in Voucher.Transactions.Where(t => (receipt ? t.Voc_Rpt : t.Voc_Pmt) != 0))
+                            @foreach (var line in Voucher.Transactions.Where(t => Voucher.LineAmount(t, receipt) != 0))
                             {
-                                <tr><td>@(line.Led_Name ?? $"Ledger {line.Led_Id}")</td>
-                                    <td class="amount">@Money(receipt ? line.Voc_Rpt : line.Voc_Pmt)</td></tr>
+                                <tr><td>@(line.Led_Name ?? $"Ledger {line.Led_Id}")
+                                    @if (!string.IsNullOrWhiteSpace(line.Voc_Narr) && line.Voc_Narr != Voucher.Voc_Narration)
+                                    {
+                                        <div><small>@line.Voc_Narr</small></div>
+                                    }
+                                </td>
+                                    <td class="amount">@Money(Voucher.LineAmount(line, receipt))</td></tr>
                             }
-                            <tr class="total"><th scope="row">Total</th><td class="amount">@Money(Voucher.Amount)</td></tr>
+                            <tr class="total"><th scope="row">Total</th><td class="amount">@Money(Voucher.Total(receipt))</td></tr>
                         </tbody>
                     </table>
-                    @if (!receipt && Voucher.BankReferences.Count > 0)
+                    @if (banks.Count > 0)
                     {
                         <h2>Remittance references</h2>
-                        @foreach (var bank in Voucher.BankReferences)
+                        @foreach (var bank in banks)
                         {
-                            <div>@bank.BankName · @bank.ChequeNo · @bank.ChequeDate?.ToString("dd MMM yyyy", India) · ₹@Money(bank.Amount)</div>
+                            <div>@bank.BankName · @bank.ChequeNo · @bank.ChequeDate?.ToString("dd MMM yyyy", India) · ₹@Money((decimal)bank.Amount)</div>
                         }
                     }
                     <footer><span>Prepared by</span><span>Authorised signature</span></footer>
@@ -76,5 +87,5 @@
     [Parameter] public string? SocietyName { get; set; }
 
     private static readonly CultureInfo India = CultureInfo.GetCultureInfo("en-IN");
-    private static string Money(double value) => value.ToString("N2", India);
+    private static string Money(decimal value) => value.ToString("N2", India);
 }
