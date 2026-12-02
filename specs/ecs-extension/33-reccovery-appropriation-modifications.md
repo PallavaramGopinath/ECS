@@ -47,7 +47,7 @@
 ### 4. Reconcile member and demand figures
 
 - Define and label two counts where needed: **members with demand** (distinct members on non-stopped demand lines) and **open office members** (the current open roster).
-- The grid and both specimen formats show one row per distinct member with an active `mem_demand` row for the selected branch, demand and office. A member with only stopped lines appears with zero original demand.
+- The pending grid and both specimen formats show one row per distinct member with an active `mem_demand` row for the selected branch, demand and office, excluding status-2 memberships. An active member with only manually stopped lines appears with zero original demand.
 - Use one shared branch-, demand-, and office-scoped set of non-stopped `L`, `D`, `S`, and `R` demand lines for the table's original demand total, the detail's original total, the upload preview, and the specimen sheet. Exclude `A`/`B` recovery-only lines from demand totals.
 - For an appropriated office, display **original demand** and **revised demand at recovery date** separately. Do not silently substitute `total_demand2` for `total_demand` under one generic “Demand” label.
 - Reconcile the reported PPR figures only after capturing the exact demand ID and office ID for both displays. If those keys and the amount basis match, any difference is a defect to trace to source lines before a financial correction is made.

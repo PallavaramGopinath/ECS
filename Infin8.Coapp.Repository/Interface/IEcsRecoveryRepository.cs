@@ -93,6 +93,7 @@ namespace Infin8.Coapp.Repository
         public decimal OfficeId { get; set; }
         /// <summary>Not deleted and not closed (only <see cref="IEcsRecoveryRepository.GetMembersByIdAsync"/> fills it; the other queries return open members only).</summary>
         public bool IsOpen { get; set; } = true;
+        public bool IsInactive { get; set; }
         public bool IsExpired { get; set; }
         public DateTime? ExpiredDate { get; set; }
     }

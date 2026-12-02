@@ -38,7 +38,7 @@ namespace Infin8.Coapp.Repository
                               join m in CSISContext.mem_master on d.Mem_Id equals m.mem_id
                               where d.Demand_Id == demandId && d.Is_Active && d.BrCode == brCode && m.brcode == brCode
                                     && (officeId == null || m.office_id == officeId)
-                              let demanded = !d.Stop_Demand && (d.Demand_Type == "L" || d.Demand_Type == "D"
+                              let demanded = (m.memberstatus != 2 || d.Is_Recovery_Saved) && !d.Stop_Demand && (d.Demand_Type == "L" || d.Demand_Type == "D"
                                             || d.Demand_Type == "S" || d.Demand_Type == "R")
                               let voucher = d.Voc_Id != 0 && d.Voc_Id != zero ? (decimal?)d.Voc_Id : null
                               group new { d, demanded, voucher } by new { m.office_id, d.Mem_Id } into g
@@ -74,6 +74,7 @@ namespace Infin8.Coapp.Repository
                               MemberNo = m.memberno,
                               PerNo = m.perno,
                               MemberName = m.membername,
+                              IsInactive = m.memberstatus == 2,
                               OfficeId = m.office_id
                           }).AsNoTracking().ToListAsync();
         }
@@ -647,6 +648,7 @@ namespace Infin8.Coapp.Repository
                               MemberName = m.membername,
                               OfficeId = m.office_id,
                               IsOpen = !m.memberdelete && !m.isaccountclosed,
+                              IsInactive = m.memberstatus == 2,
                               IsExpired = m.ismemexpired,
                               ExpiredDate = m.expireddate
                           }).AsNoTracking().ToListAsync();

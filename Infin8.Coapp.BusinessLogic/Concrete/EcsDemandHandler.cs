@@ -911,6 +911,12 @@ namespace Infin8.Coapp.BusinessLogic
             {
                 a.TryGetValue(key, out var s);
                 b.TryGetValue(key, out var f);
+                if (s != null && members.TryGetValue(s.Mem_Id, out var member) && member.MemberStatus == 2
+                    && (s.Demand_Type != "L" || !s.Stop_Demand))
+                {
+                    changes.Add($"Member {member.MemberNo} is inactive. Only stopped loan demand is allowed.");
+                    continue;
+                }
                 var cs = Current(s);
                 var cf = Current(f);
                 if (cs.Zip(cf).All(p => Math.Abs(p.First - p.Second) < Tolerance)) continue;
@@ -1114,7 +1120,8 @@ namespace Infin8.Coapp.BusinessLogic
                         PerNo = m?.PerNo,
                         OfficeId = m?.OfficeId ?? 0,
                         OfficeName = OfficeName(m?.OfficeId ?? 0),
-                        Stopped = g.Any(x => x.Line.Stop_Demand),
+                        Stopped = g.Any(x => x.Line.Stop_Demand)
+                            || (m?.MemberStatus == 2 && !g.Any(x => x.Line.Is_Recovery_Saved)),
                         Total = EcsDemandCalculator.R2(g.Sum(x => x.Vm.Total)),
                         Lines = g.Select(x => x.Vm).OrderBy(v => Array.FindIndex(Components, c => c.Type == v.Type)).ToList()
                     };

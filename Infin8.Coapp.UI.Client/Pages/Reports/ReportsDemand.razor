@@ -214,12 +214,12 @@
                     }
                     <tfoot>
                         <tr class="grand-total">
-                            <td colspan="4">Grand Total · @VerticalMembers.Count members</td><td colspan="4"></td>
+                            <td colspan="4">Grand Total · @PayOfficeMembers.Count members</td><td colspan="4"></td>
                             @foreach (var column in VerticalColumns)
                             {
-                                <td class="num">@VerticalMoney(VerticalMembers.Sum(member => MemberAmount(member, column)))</td>
+                                <td class="num">@VerticalMoney(PayOfficeMembers.Sum(member => MemberAmount(member, column)))</td>
                             }
-                            <td class="num">@VerticalMoney(VerticalMembers.Sum(member => member.Total))</td>
+                            <td class="num">@VerticalMoney(PayOfficeMembers.Sum(member => member.Total))</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -255,9 +255,9 @@
                 <table class="table table-sm table-bordered">
                     <thead><tr><th>Pay office</th><th>Member</th><th class="text-end">Loan principal</th><th class="text-end">Loan interest</th><th class="text-end">Loan penal</th><th class="text-end">Deposits</th><th class="text-end">RD / other</th><th class="text-end">Total</th></tr></thead>
                     <tbody>
-                        @foreach (var member in Members)
+                        @foreach (var member in PayOfficeMembers)
                         {
-                            <tr><td>@member.OfficeName</td><td>@member.MemberNo @member.MemberName @(member.Stopped ? "(stopped)" : "")</td>
+                            <tr><td>@member.OfficeName</td><td>@member.MemberNo @member.MemberName</td>
                                 <td class="text-end">@Money(member.Lines.Where(x => x.Type == "L").Sum(x => x.PrincipalArrear + x.PrincipalCurrent))</td>
                                 <td class="text-end">@Money(member.Lines.Where(x => x.Type == "L").Sum(x => x.InterestArrear + x.InterestCurrent))</td>
                                 <td class="text-end">@Money(member.Lines.Where(x => x.Type == "L").Sum(x => x.PenalArrear + x.PenalCurrent))</td>
@@ -266,7 +266,7 @@
                                 <td class="text-end">@Money(member.Total)</td></tr>
                         }
                     </tbody>
-                    <tfoot><tr><th colspan="7">Total · @Members.Count members</th><th class="text-end">@Money(Members.Sum(m => m.Total))</th></tr></tfoot>
+                    <tfoot><tr><th colspan="7">Total · @PayOfficeMembers.Count members</th><th class="text-end">@Money(PayOfficeMembers.Sum(m => m.Total))</th></tr></tfoot>
                 </table>
             }
             else
@@ -351,12 +351,12 @@
         .Where(o => string.IsNullOrWhiteSpace(officeSearch)
             || (o.OfficeName?.Contains(officeSearch.Trim(), StringComparison.OrdinalIgnoreCase) ?? false))
         .ToList() ?? new();
-    private List<EcsDemandMemberVM> RecoveryMembers => Members.Where(m => !m.Stopped && m.Total > 0).ToList();
-    private List<EcsDemandMemberVM> VerticalMembers => Members.Where(m => !m.Stopped).ToList();
+    private List<EcsDemandMemberVM> RecoveryMembers => PayOfficeMembers.Where(m => m.Total > 0).ToList();
+    private List<EcsDemandMemberVM> PayOfficeMembers => Members.Where(m => !m.Stopped).ToList();
     private IEnumerable<IGrouping<(decimal OfficeId, string? OfficeName), EcsDemandMemberVM>> VerticalOffices =>
-        VerticalMembers.GroupBy(m => (m.OfficeId, m.OfficeName));
+        PayOfficeMembers.GroupBy(m => (m.OfficeId, m.OfficeName));
     private static readonly string[] VerticalColumns = ["interest", "principal", "deposit", "dueTo", "rd", "sc"];
-    private bool HasRows => reportId == 27 ? stopList?.Members.Count > 0 : reportId == 26 ? RecoveryMembers.Count > 0 : reportId == 22 ? VerticalMembers.Count > 0 : Members.Count > 0;
+    private bool HasRows => reportId == 27 ? stopList?.Members.Count > 0 : reportId == 26 ? RecoveryMembers.Count > 0 : reportId is 22 or 23 ? PayOfficeMembers.Count > 0 : Members.Count > 0;
     private IEnumerable<(string Account, int Members, double Arrear, double Current, double Interest, double Penal, double Total)> LedgerRows =>
         Members.SelectMany(m => m.Lines.Select(l => new { m.MemId, Line = l }))
             .GroupBy(x => new

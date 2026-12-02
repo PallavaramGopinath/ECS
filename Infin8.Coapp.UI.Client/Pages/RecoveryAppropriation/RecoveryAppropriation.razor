@@ -250,7 +250,7 @@ else
                 <div class="card-body">
                     <div class="d-flex flex-wrap gap-3 mb-2 small">
                         <span>Members with demand <strong>@o.Members</strong></span>
-                        <span>Open office members <strong>@detail.OpenOfficeMembers</strong></span>
+                        <span>Active office members <strong>@detail.OpenOfficeMembers</strong></span>
                         <span>Original demand <strong>@F(o.Demand)</strong></span>
                         @if (o.IsAppropriated)
                         {
@@ -286,8 +286,8 @@ else
                         <p class="text-muted small mb-2">
                             Download the specimen sheet for members listed on this demand and send it to the pay office to fill in
                             <em>Amount recovered from salary</em>, then upload what comes back (<code>.xlsx</code>, <code>.xls</code>
-                            or <code>.csv</code>). Rows are matched by employee no, else member no; every row must be a member of
-                            this office; a blank amount means nothing was recovered. Amounts can still be corrected below. The money is split against the demand as it stands on the recovery
+                            or <code>.csv</code>). Rows are matched to active members of this office by employee no or member no.
+                            A blank amount means nothing was recovered. Amounts can still be corrected below. The money is split against the demand as it stands on the recovery
                             date (@D(detail.RecoveryDate)), in the society's collection-priority order.
                         </p>
                         <div class="row g-2 align-items-end mb-2">

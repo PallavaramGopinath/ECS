@@ -52,6 +52,7 @@ The pay office sends one sheet per office:
   A duplicate number in another office has no bearing on the match. An ambiguous number within the office, two numbers
   identifying different office members, an unmatched row or a repeated member blocks appropriation.
 - A name mismatch (sheet name vs `mem_master` name) is a **warning**, not an error.
+- A status-2 membership is ineligible for salary recovery. Omit it from the pay-office specimen and employee-number matches. An explicitly supplied inactive member number blocks the row, even when the employee number matches an active membership. Checker save rechecks membership status before posting.
 - The page shows the sheet total, matched count and total, and the office's demand total before the Maker
   appropriates. The sheet total is what is appropriated.
 - Members of the office missing from the sheet recover nothing (as today). Typing amounts and "Recover in full"
@@ -209,7 +210,7 @@ Deposit and RD receipts likewise carry any penal calculated in §4.3 / §4.4 (`P
 
 - **Specimen.** `GET api/ecsrecovery/Specimen/{demandId}/{officeId}?format=xlsx|csv` (Admin, Maker), built by
   `EcsRecoverySheetWriter` (no package: a minimal one-sheet OOXML zip with ids as text so leading zeros survive; the CSV is
-  UTF-8 with a BOM). Each member with an active `mem_demand` row for the selected branch, demand and office
+  UTF-8 with a BOM). Each member other than status 2 with an active `mem_demand` row for the selected branch, demand and office
   appears once. The amount sums original `total_demand` on non-stopped L, D, S and R lines.
 - **Leading zeros.** An Employee No / Member No with no exact match is compared again with leading zeros stripped on
   both sides (a CSV re-saved in Excel turns `001747` into `1747`); still unique-or-error.

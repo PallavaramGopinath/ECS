@@ -94,7 +94,7 @@ namespace Infin8.Coapp.BusinessLogic
                 IsOwnAppropriation = isOwnAppropriation,
                 CanSaveRecovery = HasSaveRole(ctx) && !status.Is_Recovery_Saved && !isOwnAppropriation,
                 Office = office,
-                OpenOfficeMembers = members.Count
+                OpenOfficeMembers = members.Count(m => !m.IsInactive)
             };
 
             bool revised = status.Is_Appropriated;
@@ -106,6 +106,7 @@ namespace Infin8.Coapp.BusinessLogic
             {
                 var memId = ml.Key;
                 memberRows.TryGetValue(memId, out var mr);
+                if (!status.Is_Appropriated && mr?.IsInactive == true) continue;
                 var vm = new EcsRecoveryMemberVM
                 {
                     MemId = memId,
@@ -309,9 +310,12 @@ namespace Infin8.Coapp.BusinessLogic
             // A CSV opened and re-saved in Excel loses leading zeros (001747 → 1747): when there is no exact match, the
             // ids are compared again with leading zeros stripped on both sides (still unique or an error).
             static string NoZeros(string x) => x.TrimStart('0') is { Length: > 0 } t ? t : "0";
-            var byPerNo = members.Where(m => !string.IsNullOrWhiteSpace(m.PerNo)).ToLookup(m => Norm(m.PerNo));
+            // A person can have an inactive membership and an active one under the same employee number.
+            // Keep inactive member numbers identifiable so an explicit old number cannot redirect a deduction.
+            var employees = members.Where(m => !m.IsInactive && !string.IsNullOrWhiteSpace(m.PerNo)).ToList();
+            var byPerNo = employees.ToLookup(m => Norm(m.PerNo));
             var byMemberNo = members.Where(m => !string.IsNullOrWhiteSpace(m.MemberNo)).ToLookup(m => Norm(m.MemberNo));
-            var byPerNoLoose = members.Where(m => !string.IsNullOrWhiteSpace(m.PerNo)).ToLookup(m => NoZeros(Norm(m.PerNo)));
+            var byPerNoLoose = employees.ToLookup(m => NoZeros(Norm(m.PerNo)));
             var byMemberNoLoose = members.Where(m => !string.IsNullOrWhiteSpace(m.MemberNo)).ToLookup(m => NoZeros(Norm(m.MemberNo)));
             static List<EcsRecoveryMemberRow> Find(string key, ILookup<string, EcsRecoveryMemberRow> exact, ILookup<string, EcsRecoveryMemberRow> loose)
             {
@@ -346,6 +350,11 @@ namespace Infin8.Coapp.BusinessLogic
                 if (byEmp.Count > 1) { Error($"Employee no {item.EmployeeNo} matches {byEmp.Count} members in the selected pay office."); continue; }
                 if (byMem.Count > 1) { Error($"Member no {item.MemberNo} matches {byMem.Count} members in the selected pay office."); continue; }
                 EcsRecoveryMemberRow? e = byEmp.FirstOrDefault(), m = byMem.FirstOrDefault();
+                if (m?.IsInactive == true)
+                {
+                    Error($"Member {m.MemberNo} is inactive and cannot receive a pay-office recovery.");
+                    continue;
+                }
                 if (e != null && m != null && e.MemId != m.MemId)
                 {
                     Error($"Employee no {item.EmployeeNo} is member {e.MemberNo} {e.MemberName}, but member no {item.MemberNo} is {m.MemberName}.");
@@ -392,7 +401,7 @@ namespace Infin8.Coapp.BusinessLogic
             var amounts = (await _unitOfWork.EcsRecovery.GetMemberStatsAsync(demandId, brCode, officeId))
                 .ToDictionary(s => s.MemId, s => s.Demand);
             var members = await _unitOfWork.EcsRecovery.GetMembersByIdAsync(amounts.Keys, brCode);
-            var rows = members.OrderBy(m => m.MemberNo, StringComparer.OrdinalIgnoreCase)
+            var rows = members.Where(m => !m.IsInactive).OrderBy(m => m.MemberNo, StringComparer.OrdinalIgnoreCase)
                 .Select(m => new EcsSpecimenRow(m.PerNo?.Trim(), m.MemberNo?.Trim(),
                     m.IsOpen ? m.MemberName?.Trim() : $"{m.MemberName?.Trim()} (closed, demand only)", amounts[m.MemId]))
                 .ToList();
@@ -574,6 +583,13 @@ namespace Infin8.Coapp.BusinessLogic
                 {
                     // Only members who recovered something: a later transaction on anyone else changes nothing.
                     var recovering = lines.Where(l => l.Total_Collection > 0).Select(l => l.Mem_Id).ToHashSet();
+                    var recoveryMembers = await _unitOfWork.EcsRecovery.GetMembersByIdAsync(recovering, brCode);
+                    var inactive = recoveryMembers.Where(m => m.IsInactive).Select(m => $"Member {m.MemberNo} is inactive.").ToList();
+                    if (inactive.Count > 0)
+                    {
+                        _unitOfWork.RollBack();
+                        return Fail("Inactive members cannot receive a pay-office recovery. Reject the appropriation and correct the recovery list.", inactive);
+                    }
                     var demandLines = lines.Where(l => IsDemandLine(l) && !l.Stop_Demand && recovering.Contains(l.Mem_Id)).ToList();
                     var advances = lines.Where(l => !l.Stop_Demand && l.Demand_Type == "A" && l.Total_Collection > 0).ToList();
                     inputs = await LoadRevisionInputsAsync(demandLines, advances.Select(l => l.Mem_Id), request.DemandId, due, brCode);
