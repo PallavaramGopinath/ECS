@@ -152,6 +152,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
+                await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(ctx.BrCode);
                 var (master, status, statuses, error) = await LoadOfficeAsync(request.DemandId, request.OfficeId, brCode);
                 if (error != null) { _unitOfWork.RollBack(); return Fail(error); }
                 if (status!.Is_Recovery_Saved) { _unitOfWork.RollBack(); return Fail("The recovery of this office is already saved."); }
@@ -472,6 +473,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
+                await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(ctx.BrCode);
                 var (master, status, _, error) = await LoadOfficeAsync(demandId, officeId, ctx.BrCode);
                 if (error != null) { _unitOfWork.RollBack(); return Fail(error); }
                 if (!status!.Is_Appropriated) { _unitOfWork.RollBack(); return Fail("The recovery of this office is not appropriated."); }
@@ -537,6 +539,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
+                await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(ctx.BrCode);
                 var (master, status, statuses, error) = await LoadOfficeAsync(request.DemandId, request.OfficeId, brCode);
                 if (error != null) { _unitOfWork.RollBack(); return Fail(error); }
                 if (status!.Is_Recovery_Saved) { _unitOfWork.RollBack(); return Fail("The recovery of this office is already saved."); }
@@ -572,8 +575,16 @@ namespace Infin8.Coapp.BusinessLogic
                     // Only members who recovered something: a later transaction on anyone else changes nothing.
                     var recovering = lines.Where(l => l.Total_Collection > 0).Select(l => l.Mem_Id).ToHashSet();
                     var demandLines = lines.Where(l => IsDemandLine(l) && !l.Stop_Demand && recovering.Contains(l.Mem_Id)).ToList();
-                    inputs = await LoadRevisionInputsAsync(demandLines, Array.Empty<decimal>(), request.DemandId, due, brCode);
+                    var advances = lines.Where(l => !l.Stop_Demand && l.Demand_Type == "A" && l.Total_Collection > 0).ToList();
+                    inputs = await LoadRevisionInputsAsync(demandLines, advances.Select(l => l.Mem_Id), request.DemandId, due, brCode);
                     var changed = new List<string>();
+                    var openLoans = inputs.OpenLoans.ToDictionary(l => (l.MemId, l.LoanId));
+                    foreach (var advance in advances.GroupBy(l => (l.Mem_Id, l.Loan_Id)))
+                    {
+                        if (!openLoans.TryGetValue(advance.Key, out var loan)
+                            || R(advance.Sum(l => l.Total_Collection)) > R(loan.Disb - loan.PrlColl))
+                            changed.Add($"Advance on loan {advance.Key.Loan_Id} of member {advance.Key.Mem_Id}");
+                    }
                     foreach (var l in demandLines)
                     {
                         var before = EcsDemandAppropriator.RevisedFigures(l);
@@ -612,8 +623,9 @@ namespace Infin8.Coapp.BusinessLogic
                 if (debits.Count == 0) reasons.Add("Enter the ledger the remittance was received in.");
                 foreach (var d in debits)
                 {
-                    if (!ledgers.TryGetValue(d.LedId, out var led)) { reasons.Add("A remittance ledger is not a ledger of this branch."); continue; }
-                    if (d.Amount <= 0) reasons.Add($"{led.LedName}: enter an amount.");
+                    if (!ledgers.TryGetValue(d.LedId, out var led)) { reasons.Add($"Remittance ledger {d.LedId} is not an active ledger of this branch."); continue; }
+                    if (!double.IsFinite(d.Amount) || d.Amount <= 0 || R(d.Amount) != d.Amount)
+                        reasons.Add($"{led.LedName}: enter a positive amount in whole paise.");
                     if (led.IsBank && string.IsNullOrWhiteSpace(d.ChequeNo)) reasons.Add($"{led.LedName}: enter the cheque / reference no.");
                 }
                 if (Math.Abs(R(debits.Sum(d => d.Amount)) - total) > Tolerance)
@@ -624,7 +636,7 @@ namespace Infin8.Coapp.BusinessLogic
                 var loans = await _unitOfWork.EcsRecovery.GetLoansAsync(loanIds, brCode);
                 var schemes = await _unitOfWork.EcsRecovery.GetSchemesAsync(loans.Values.Select(l => l.SchemeId), brCode);
                 var depositLedgers = await _unitOfWork.EcsRecovery.GetDepositLedgersAsync(brCode);
-                var rdLedgers = await _unitOfWork.EcsRecovery.GetRdLedgersAsync(collected.Where(l => l.Demand_Type == "R").Select(l => l.TD_Id), brCode);
+                var rdLedgers = await _unitOfWork.EcsRdReceipt.GetRdLedgersAsync(collected.Where(l => l.Demand_Type == "R").Select(l => l.TD_Id), brCode);
                 var lastLoanDates = await _unitOfWork.EcsRecovery.GetLastLoanTrnDatesAsync(loanIds, brCode);
 
                 var credits = new Dictionary<decimal, double>();
@@ -633,6 +645,15 @@ namespace Infin8.Coapp.BusinessLogic
                     if (amount <= 0) return;
                     if (ledId == 0 || ledId == zero || !ledgers.ContainsKey(ledId)) { reasons.Add($"{what} has no valid ledger."); return; }
                     credits[ledId] = R(credits.GetValueOrDefault(ledId) + amount);
+                }
+                void CreditSuspense(decimal ledId, int type, double amount, decimal memId)
+                {
+                    if (amount <= 0) return;
+                    string head = type == 1 ? "debtor" : "creditor";
+                    if (ledgers.GetValueOrDefault(ledId)?.SuspenseType != type)
+                        reasons.Add($"Member {memId}: ledger {ledId} is not mapped as a suspense {head} in this branch.");
+                    else
+                        Credit(ledId, amount, $"Member {memId} suspense {head} ledger {ledId}");
                 }
                 foreach (var l in collected)
                 {
@@ -655,13 +676,15 @@ namespace Infin8.Coapp.BusinessLogic
                             Credit(depPiLed, l.Deposit_Arrear_PI_Collection + l.Deposit_Current_PI_Collection, $"Deposit {l.Deposit_Id} penal interest");
                             break;
                         case "S":
-                            Credit(l.Debtor_Led_Id, l.Debtor_Total_Collection, "A due-to line");
+                            CreditSuspense(l.Debtor_Led_Id, 1, l.Debtor_Total_Collection, l.Mem_Id);
                             break;
                         case "B":
-                            Credit(l.Creditor_Led_Id, l.Creditor_Collection, "The excess recovery");
+                            CreditSuspense(l.Creditor_Led_Id, 2, l.Creditor_Collection, l.Mem_Id);
                             break;
                         case "R":
-                            Credit(rdLedgers.GetValueOrDefault(l.TD_Id), l.RD_Total_Receipt, $"RD id {l.TD_Id}");
+                            var rd = rdLedgers.GetValueOrDefault(l.TD_Id);
+                            Credit(rd.LedId, l.RD_Receipt, $"RD {l.TD_Id} instalment");
+                            Credit(rd.PiLedId, l.RD_PI_Receipt, $"RD {l.TD_Id} penal interest");
                             break;
                     }
                 }
@@ -706,6 +729,13 @@ namespace Infin8.Coapp.BusinessLogic
                         Voc_Status = "V"
                     }
                 };
+
+                void RecordLedgers(string kind, decimal trnId, decimal principal, decimal interest, decimal penal) =>
+                    p.ReceiptLedgers.Add(new Ecs_Recovery_Receipt_Ledgers
+                    {
+                        BrCode = brCode, Voc_Id = vocId, Receipt_Kind = kind, Trn_Id = trnId,
+                        Principal_Led_Id = principal, Interest_Led_Id = interest, Penal_Led_Id = penal
+                    });
 
                 Fin_Voucher_Trn VocLine(decimal ledId, double rpt, double pmt) => new()
                 {
@@ -768,13 +798,16 @@ namespace Infin8.Coapp.BusinessLogic
                             var fresh = l.Demand_Type == "L" ? inputs?.Fresh.GetValueOrDefault(l.Loan_Id) : null;
                             var date = fresh?.ReceiptDate
                                        ?? ReceiptDate(due, ln.SanDate, lastLoanDates.TryGetValue(l.Loan_Id, out var last) ? last : null);
+                            var loanTrnId = alloc.NextLoanTrnId();
+                            var scheme = schemes[ln.SchemeId];
+                            RecordLedgers("L", loanTrnId, scheme.PrlLed_Id, scheme.IntLed_Id, scheme.PILed_Id);
                             p.LoanTrns.Add(new Loan_Trn
                             {
                                 IntCalc_Amt = fresh?.Interest ?? 0,
                                 IntCalc_Date = fresh?.IntCalcDate,
                                 PICalc_Amt = fresh?.Penal ?? 0,
                                 PICalc_Date = fresh?.PICalcDate,
-                                Trn_Id = alloc.NextLoanTrnId(),
+                                Trn_Id = loanTrnId,
                                 Loan_Id = l.Loan_Id,
                                 Demand_Id = request.DemandId,
                                 Trn_Status = "R",
@@ -793,9 +826,12 @@ namespace Infin8.Coapp.BusinessLogic
                             });
                             break;
                         case "D":
+                            var depositTrnId = alloc.NextDepositTrnId();
+                            var dep = depositLedgers[l.Deposit_Id];
+                            RecordLedgers("D", depositTrnId, dep.LedId, 0, dep.PiLedId);
                             p.DepositTrns.Add(new Deposit_Trn
                             {
-                                Trn_Id = alloc.NextDepositTrnId(),
+                                Trn_Id = depositTrnId,
                                 Deposit_Id = l.Deposit_Id,
                                 Mem_Id = l.Mem_Id,
                                 Demand_Id = request.DemandId,
@@ -820,9 +856,12 @@ namespace Infin8.Coapp.BusinessLogic
                             break;
                         case "R":
                             int inst = l.RD_Instalment2 > 0 ? l.RD_Instalment2 : (int)Math.Round(l.RD_Instalment, MidpointRounding.AwayFromZero);
+                            var rdTrnId = alloc.NextRdTrnId();
+                            var rd = rdLedgers[l.TD_Id];
+                            RecordLedgers("R", rdTrnId, rd.LedId, 0, rd.PiLedId);
                             p.RdTrns.Add(new TermDeposit_Trn
                             {
-                                TDTrn_Id = alloc.NextRdTrnId(),
+                                TDTrn_Id = rdTrnId,
                                 Trn_Date = due,
                                 TD_Id = l.TD_Id,
                                 DepositReceiptAmount = R(l.RD_Receipt),
@@ -915,6 +954,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
+                await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(ctx.BrCode);
                 var (master, status, _, error) = await LoadOfficeAsync(demandId, officeId, brCode);
                 if (error != null) { _unitOfWork.RollBack(); return Fail(error); }
                 if (!status!.Is_Recovery_Saved) { _unitOfWork.RollBack(); return Fail("The recovery of this office is not saved."); }
@@ -1029,6 +1069,8 @@ namespace Infin8.Coapp.BusinessLogic
             rc.ExcessLedId = (await _unitOfWork.EcsRecovery.GetPrioritiesAsync(brCode))
                 .FirstOrDefault(p => (p.PriorityType ?? "").Trim().ToUpperInvariant() == "DBY")?.PriorityLed_Id ?? 0;
             if (rc.ExcessLedId == 0 || rc.ExcessLedId == zero) rc.Blockers.Add("No DBY (excess recovery) ledger is set in the collection priority.");
+            else if (!(await _unitOfWork.EcsRecovery.GetLedgersAsync(brCode)).Any(l => l.LedId == rc.ExcessLedId && l.SuspenseType == 2))
+                rc.Blockers.Add($"Excess ledger {rc.ExcessLedId} must be an active branch ledger mapped as a suspense creditor.");
             return (rc, null);
         }
 
@@ -1090,6 +1132,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
+                await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(ctx.BrCode);
                 var (rc, error) = await LoadRefundAsync(request.DemandId, m => m.MemId == request.MemId, brCode);
                 if (rc == null) { _unitOfWork.RollBack(); return Fail(error ?? "The member was not found."); }
                 if (rc.Blockers.Count > 0) { _unitOfWork.RollBack(); return Fail("The recovery cannot be refunded.", rc.Blockers); }
@@ -1097,7 +1140,12 @@ namespace Infin8.Coapp.BusinessLogic
                 var reasons = new List<string>();
                 var wanted = request.Lines.Where(l => l.Principal != 0 || l.Interest != 0 || l.Penal != 0).ToList();
                 if (wanted.Count == 0) { _unitOfWork.RollBack(); return Fail("Enter the amount to refund."); }
-                bool Bad(double asked, double have) => asked < 0 || R(asked) - R(have) > Tolerance;
+                if (wanted.DistinctBy(l => (l.Kind, l.TrnId)).Count() != wanted.Count)
+                {
+                    _unitOfWork.RollBack();
+                    return Fail("Enter each receipt only once in the refund.");
+                }
+                bool Bad(double asked, double have) => !double.IsFinite(asked) || asked < 0 || R(asked) != asked || asked > R(have);
 
                 // ----- check every amount against its receipt -----
                 foreach (var w in wanted)
@@ -1130,11 +1178,18 @@ namespace Infin8.Coapp.BusinessLogic
                 if (reasons.Count > 0) { _unitOfWork.RollBack(); return Fail("The refund cannot be saved.", reasons.Distinct().ToList()); }
 
                 // ----- ledgers to take the refund off -----
-                var loanIds = rc.Receipts.LoanTrns.Select(t => t.Loan_Id).Distinct().ToList();
-                var loans = await _unitOfWork.EcsRecovery.GetLoansAsync(loanIds, brCode);
-                var schemes = await _unitOfWork.EcsRecovery.GetSchemesAsync(loans.Values.Select(l => l.SchemeId), brCode);
-                var depositLedgers = await _unitOfWork.EcsRecovery.GetDepositLedgersAsync(brCode);
-                var rdLedgers = await _unitOfWork.EcsRecovery.GetRdLedgersAsync(rc.Receipts.RdTrns.Select(t => t.TD_Id), brCode);
+                var postedLedgers = (await _unitOfWork.EcsRecovery.GetReceiptLedgersAsync(rc.VocId, brCode))
+                    .ToDictionary(r => (r.Receipt_Kind, r.Trn_Id), r => (Principal: r.Principal_Led_Id, Interest: r.Interest_Led_Id, Penal: r.Penal_Led_Id));
+                if (postedLedgers.Count == 0)
+                {
+                    var legacy = await GetLegacyRefundLedgersAsync(rc.VocId, brCode);
+                    if (legacy == null)
+                    {
+                        _unitOfWork.RollBack();
+                        return Fail($"The historical receipt ledgers do not reconcile to voucher {rc.VocId}. Review its credits before refunding.");
+                    }
+                    postedLedgers = legacy;
+                }
                 var debitOff = new Dictionary<decimal, double>();   // ledger -> receipt credit to remove
                 void Off(decimal ledId, double amount)
                 {
@@ -1147,16 +1202,21 @@ namespace Infin8.Coapp.BusinessLogic
                 foreach (var w in wanted)
                 {
                     double p = R(w.Principal), i = R(w.Interest), pi = R(w.Penal);
+                    if (!postedLedgers.TryGetValue((w.Kind, w.TrnId), out var ledger))
+                    {
+                        reasons.Add($"Receipt {w.Kind} {w.TrnId} has no posted ledger record.");
+                        continue;
+                    }
+                    Off(ledger.Principal, p);
+                    Off(ledger.Interest, i);
+                    Off(ledger.Penal, pi);
                     switch (w.Kind)
                     {
                         case "L":
                             var lt = rc.Receipts.LoanTrns.First(t => t.Trn_Id == w.TrnId);
-                            var scheme = loans.TryGetValue(lt.Loan_Id, out var ln) ? schemes.GetValueOrDefault(ln.SchemeId) : null;
-                            if (scheme == null) { reasons.Add($"Loan id {lt.Loan_Id}: scheme not found."); break; }
                             lt.PrlColl_Amt = R(lt.PrlColl_Amt - p);
                             lt.IntColl_Amt = R(lt.IntColl_Amt - i);
                             lt.PIColl_Amt = R(lt.PIColl_Amt - pi);
-                            Off(scheme.PrlLed_Id, p); Off(scheme.IntLed_Id, i); Off(scheme.PILed_Id, pi);
                             var ll = lines.FirstOrDefault(l => l.Demand_Type is "L" or "A" && l.Loan_Id == lt.Loan_Id);
                             if (ll != null)
                             {
@@ -1168,10 +1228,8 @@ namespace Infin8.Coapp.BusinessLogic
                             break;
                         case "D":
                             var dt = rc.Receipts.DepositTrns.First(t => t.Trn_Id == w.TrnId);
-                            var (depLed, depPiLed) = depositLedgers.GetValueOrDefault(dt.Deposit_Id);
                             dt.Receipt_Amount = R(dt.Receipt_Amount - p);
                             dt.Penal_Interest_Received_Amount = R(dt.Penal_Interest_Received_Amount - pi);
-                            Off(depLed, p); Off(depPiLed, pi);
                             var dl = lines.FirstOrDefault(l => l.Demand_Type == "D" && l.Deposit_Id == dt.Deposit_Id);
                             if (dl != null)
                             {
@@ -1185,7 +1243,6 @@ namespace Infin8.Coapp.BusinessLogic
                             rt.DepositReceiptAmount = R(rt.DepositReceiptAmount - p);
                             rt.PenalReceivedAmount = R(rt.PenalReceivedAmount - pi);
                             if (rt.InstalmentAmount > 0) rt.NoOfInstalments = (int)Math.Round(rt.DepositReceiptAmount / rt.InstalmentAmount);
-                            Off(rdLedgers.GetValueOrDefault(rt.TD_Id), p + pi);
                             var rl = lines.FirstOrDefault(l => l.Demand_Type == "R" && l.TD_Id == rt.TD_Id);
                             if (rl != null)
                             {
@@ -1272,6 +1329,49 @@ namespace Infin8.Coapp.BusinessLogic
                 _unitOfWork.RollBack();
                 throw Wrap(ex, "Nothing was refunded.");
             }
+        }
+
+        // Pre-spec-34 vouchers grouped both RD heads under the scheme deposit ledger. With no per-receipt
+        // snapshot, reconcile the complete legacy distribution before touching any member's share.
+        private async Task<Dictionary<(string, decimal), (decimal, decimal, decimal)>?> GetLegacyRefundLedgersAsync(decimal vocId, string brCode)
+        {
+            var all = await _unitOfWork.EcsRecovery.GetReceiptsForUpdateAsync(vocId, brCode);
+            var loans = await _unitOfWork.EcsRecovery.GetLoansAsync(all.LoanTrns.Select(t => t.Loan_Id), brCode);
+            var schemes = await _unitOfWork.EcsRecovery.GetSchemesAsync(loans.Values.Select(l => l.SchemeId), brCode);
+            var deposits = await _unitOfWork.EcsRecovery.GetDepositLedgersAsync(brCode);
+            var rds = await _unitOfWork.EcsRdReceipt.GetRdLedgersAsync(all.RdTrns.Select(t => t.TD_Id), brCode);
+
+            var result = new Dictionary<(string, decimal), (decimal, decimal, decimal)>();
+            var expected = new Dictionary<decimal, double>();
+            void Add(decimal ledger, double amount)
+            {
+                if (amount != 0) expected[ledger] = R(expected.GetValueOrDefault(ledger) + amount);
+            }
+            foreach (var t in all.LoanTrns)
+            {
+                if (!loans.TryGetValue(t.Loan_Id, out var loan) || !schemes.TryGetValue(loan.SchemeId, out var scheme)) return null;
+                result[("L", t.Trn_Id)] = (scheme.PrlLed_Id, scheme.IntLed_Id, scheme.PILed_Id);
+                Add(scheme.PrlLed_Id, t.PrlColl_Amt);
+                Add(scheme.IntLed_Id, t.IntColl_Amt);
+                Add(scheme.PILed_Id, t.PIColl_Amt);
+            }
+            foreach (var t in all.DepositTrns)
+            {
+                var d = deposits.GetValueOrDefault(t.Deposit_Id);
+                result[("D", t.Trn_Id)] = (d.LedId, 0, d.PiLedId);
+                Add(d.LedId, t.Receipt_Amount);
+                Add(d.PiLedId, t.Penal_Interest_Received_Amount);
+            }
+            foreach (var t in all.RdTrns)
+            {
+                var ledger = rds.GetValueOrDefault(t.TD_Id).LedId;
+                result[("R", t.TDTrn_Id)] = (ledger, 0, ledger);
+                Add(ledger, t.DepositReceiptAmount + t.PenalReceivedAmount);
+            }
+            foreach (var t in all.MemTrns) Add(t.Led_Id, t.Rpt_Amt);
+            var actual = all.VoucherTrns.Where(t => t.Voc_Rpt != 0).GroupBy(t => t.Led_Id)
+                .ToDictionary(g => g.Key, g => R(g.Sum(t => t.Voc_Rpt)));
+            return expected.Count == actual.Count && expected.All(kv => actual.GetValueOrDefault(kv.Key) == kv.Value) ? result : null;
         }
 
         /// <summary>Takes a refund off the current collection first, then the arrear (the reverse of the split).</summary>
@@ -1490,7 +1590,7 @@ namespace Infin8.Coapp.BusinessLogic
 
         private static EcsRecoveryOfficeVM BuildOffice(decimal demandId, decimal officeId, string brCode,
             List<Mem_Demand_Status> statuses, IEnumerable<EcsRecoveryMemberStat> stats, Dictionary<decimal, string> names,
-            Dictionary<decimal, string?> vouchers, Dictionary<decimal, string> users)
+            Dictionary<decimal, (string? Combined, string? Receipt, string? Payment)> vouchers, Dictionary<decimal, string> users)
         {
             var office = new EcsRecoveryOfficeVM
             {
@@ -1516,7 +1616,7 @@ namespace Infin8.Coapp.BusinessLogic
             office.IsSaved = s.Is_Recovery_Saved;
             office.IsAppropriated = s.Is_Appropriated;
             office.VocId = s.Voc_Id;
-            office.VocNo = vouchers.GetValueOrDefault(s.Voc_Id);
+            (office.VocNo, office.ReceiptNo, office.PaymentNo) = vouchers.GetValueOrDefault(s.Voc_Id);
             office.RecoveryId = s.Is_Appropriated ? stats.Select(x => x.RecoveryId).DefaultIfEmpty().Max() : 0;
             office.RecoveryDate = s.Is_Appropriated ? stats.Max(x => x.RecoveryDate)?.ToDateTime(TimeOnly.MinValue) : null;
             office.AppropriatedBy = s.Is_Appropriated ? s.Appropriated_By : null;

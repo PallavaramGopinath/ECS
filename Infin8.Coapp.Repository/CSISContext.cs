@@ -25,6 +25,9 @@ namespace Infin8.Coapp.Repository
             builder.Entity<Support_Notification>().Property(x => x.Id).HasDefaultValueSql("nextval('support_notification_id_seq')").ValueGeneratedOnAdd();
             builder.Entity<Support_Agent_Scope>().HasKey(x => new { x.User_Id, x.BrCode, x.Granted_At });
 
+            builder.Entity<Ecs_Recovery_Receipt_Ledgers>()
+                .HasKey(x => new { x.BrCode, x.Voc_Id, x.Receipt_Kind, x.Trn_Id });
+
             if (Database.IsNpgsql()) // Check if the database is PostgreSQL
             {
                 builder.UseLowerCaseTableAndColumnNames();
@@ -33,6 +36,8 @@ namespace Infin8.Coapp.Repository
             // Deposit_Trn has no [Key] attribute and Trn_Id is not discovered by convention.
             //builder.Entity<DepositTrnRepository>().HasKey(x => x.Trn_Id);
         }
+
+        public DbSet<Ecs_Recovery_Receipt_Ledgers> Ecs_Recovery_Receipt_Ledgers { get; set; }
 
         public virtual DbSet<Account_Transactions> Account_Transactions { get; set; }
 

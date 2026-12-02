@@ -219,9 +219,15 @@ namespace Infin8.Coapp.Repository
                                select b.Led_Id).ToListAsync();
             var bankSet = banks.ToHashSet();
             var ledgers = await (from l in CSISContext.Fin_Ledger
+                                 join m in CSISContext.Map_SuspenseAccounts.Where(m => m.BrCode == brCode)
+                                     on l.Led_Id equals m.Led_Id into mappings
+                                 from mapping in mappings.DefaultIfEmpty()
                                  where !l.Led_Delete && l.BrCode == brCode
                                  orderby l.Led_Name
-                                 select new EcsRecoveryLedgerRow { LedId = l.Led_Id, LedName = l.Led_Name }).ToListAsync();
+                                 select new EcsRecoveryLedgerRow
+                                 {
+                                     LedId = l.Led_Id, LedName = l.Led_Name, SuspenseType = (int?)mapping.Sus_Type
+                                 }).ToListAsync();
             foreach (var l in ledgers) l.IsBank = bankSet.Contains(l.LedId);
             return ledgers;
         }
@@ -255,17 +261,6 @@ namespace Infin8.Coapp.Repository
             return rows.GroupBy(r => r.Deposit_Id).ToDictionary(g => g.Key, g => (g.First().Led_Id, g.First().PI_Led_Id ?? 0));
         }
 
-        public async Task<Dictionary<decimal, decimal>> GetRdLedgersAsync(IEnumerable<decimal> tdIds, string brCode)
-        {
-            var ids = tdIds.Distinct().ToList();
-            if (ids.Count == 0) return new();
-            var rows = await (from m in CSISContext.TermDeposit_Master
-                              join s in CSISContext.TermDeposit_Schemes on m.TDScheme_Id equals s.TDScheme_Id
-                              where ids.Contains(m.TD_Id) && m.BrCode == brCode && s.BrCode == brCode
-                              select new { m.TD_Id, s.Led_Id }).ToListAsync();
-            return rows.GroupBy(r => r.TD_Id).ToDictionary(g => g.Key, g => g.First().Led_Id);
-        }
-
         public async Task<Dictionary<decimal, DateTime>> GetLastLoanTrnDatesAsync(IEnumerable<decimal> loanIds, string brCode)
         {
             var ids = loanIds.Distinct().ToList();
@@ -277,20 +272,24 @@ namespace Infin8.Coapp.Repository
             return rows.ToDictionary(r => r.Key, r => r.Last);
         }
 
-        public async Task<Dictionary<decimal, string?>> GetVoucherNosAsync(IEnumerable<decimal> vocIds, string brCode)
+        public async Task<Dictionary<decimal, (string? Combined, string? Receipt, string? Payment)>> GetVoucherNosAsync(IEnumerable<decimal> vocIds, string brCode)
         {
             var ids = vocIds.Distinct().ToList();
             if (ids.Count == 0) return new();
             var rows = await (from v in CSISContext.Fin_Voucher
                               where ids.Contains(v.Voc_Id) && v.BrCode == brCode && !v.Voc_Delete && v.Voc_Status == "V"
                                     && CSISContext.Mem_Demand_Status.Count(s => s.BrCode == brCode && s.is_Active && s.Voc_Id == v.Voc_Id) == 1
-                              select new { v.Voc_Id, v.Voc_No }).ToListAsync();
-            return rows.ToDictionary(r => r.Voc_Id, r => (string?)r.Voc_No);
+                              select new { v.Voc_Id, v.Voc_No, v.Voc_Rpt_No, v.Voc_Pmt_No }).ToListAsync();
+            return rows.ToDictionary(r => r.Voc_Id, r => ((string?)r.Voc_No, (string?)r.Voc_Rpt_No, (string?)r.Voc_Pmt_No));
         }
 
         // =====================================================================
         // Writes
         // =====================================================================
+
+        public Task LockRecoveryWritesAsync(string brCode) =>
+            CSISContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtext('ecs_recovery'), hashtext({brCode}))");
 
         public async Task<EcsRecoveryIdAllocator> CreateIdAllocatorAsync(string brCode)
         {
@@ -318,6 +317,7 @@ namespace Infin8.Coapp.Repository
 
         public async Task AddSaveAsync(EcsRecoverySavePosting p)
         {
+            CSISContext.Ecs_Recovery_Receipt_Ledgers.AddRange(p.ReceiptLedgers);
             if (p.Voucher != null) await CSISContext.Fin_Voucher.AddAsync(p.Voucher);
             await CSISContext.Fin_Voucher_Trn.AddRangeAsync(p.VoucherTrns);
             await CSISContext.Fin_Voucher_Bank.AddRangeAsync(p.BankRows);
@@ -378,6 +378,10 @@ namespace Infin8.Coapp.Repository
         // =====================================================================
         // Recovery refund (spec 13 §16)
         // =====================================================================
+
+        public Task<List<Ecs_Recovery_Receipt_Ledgers>> GetReceiptLedgersAsync(decimal vocId, string brCode) =>
+            CSISContext.Ecs_Recovery_Receipt_Ledgers.AsNoTracking()
+                .Where(x => x.BrCode == brCode && x.Voc_Id == vocId).ToListAsync();
 
         public async Task<List<Mem_Demand>> GetMemberLinesAsync(decimal demandId, decimal memId, string brCode, bool forUpdate)
         {

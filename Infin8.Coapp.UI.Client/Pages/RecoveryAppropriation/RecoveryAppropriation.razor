@@ -202,7 +202,11 @@ else
                     <h5 class="mb-0" tabindex="-1" @ref="detailHeading">@o.OfficeName (office @o.OfficeId) — demand due @D(detail.DueDate)</h5>
                     <span class="small text-muted">Demand ID @detail.DemandId</span>
                     <span class="badge @StateBadge(o)">@o.State</span>
-                    @if (o.IsSaved && !string.IsNullOrEmpty(o.VocNo))
+                    @if (o.IsSaved && (!string.IsNullOrEmpty(o.ReceiptNo) || !string.IsNullOrEmpty(o.PaymentNo)))
+                    {
+                        <span class="text-muted small">Receipt @(o.ReceiptNo ?? "—") · Payment @(o.PaymentNo ?? "—")</span>
+                    }
+                    else if (o.IsSaved && !string.IsNullOrEmpty(o.VocNo))
                     {
                         <span class="text-muted small">Voucher @o.VocNo</span>
                     }

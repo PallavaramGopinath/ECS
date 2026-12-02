@@ -27,15 +27,17 @@ namespace Infin8.Coapp.Repository
         Task<Dictionary<(decimal, decimal), double>> GetDueToBalancesAsync(IEnumerable<decimal> memIds, string brCode);
         Task<Dictionary<decimal, string>> GetLoanLabelsAsync(IEnumerable<decimal> loanIds, string brCode);
 
+        // Recovery IDs and voucher serials are allocated per branch. Lock before reading any posting state.
+        Task LockRecoveryWritesAsync(string brCode);
+
         // ----- save -----
         Task<int> GetMaxRecoveryIdAsync(string brCode);
         Task<List<EcsRecoveryLedgerRow>> GetLedgersAsync(string brCode);
         Task<decimal?> GetLastDebitLedgerAsync(decimal officeId, string brCode);
         Task<Dictionary<long, Loan_Schemes>> GetSchemesAsync(IEnumerable<long> schemeIds, string brCode);
         Task<Dictionary<int, (decimal LedId, decimal PiLedId)>> GetDepositLedgersAsync(string brCode);
-        Task<Dictionary<decimal, decimal>> GetRdLedgersAsync(IEnumerable<decimal> tdIds, string brCode);
         Task<Dictionary<decimal, DateTime>> GetLastLoanTrnDatesAsync(IEnumerable<decimal> loanIds, string brCode);
-        Task<Dictionary<decimal, string?>> GetVoucherNosAsync(IEnumerable<decimal> vocIds, string brCode);
+        Task<Dictionary<decimal, (string? Combined, string? Receipt, string? Payment)>> GetVoucherNosAsync(IEnumerable<decimal> vocIds, string brCode);
         Task<EcsRecoveryIdAllocator> CreateIdAllocatorAsync(string brCode);
         Task AddLinesAsync(IEnumerable<Mem_Demand> lines);
         Task AddSaveAsync(EcsRecoverySavePosting posting);
@@ -45,6 +47,7 @@ namespace Infin8.Coapp.Repository
         Task<List<string>> GetLaterTransactionsAsync(decimal vocId, string brCode);
 
         // ----- recovery refund (spec 13 §16) -----
+        Task<List<Ecs_Recovery_Receipt_Ledgers>> GetReceiptLedgersAsync(decimal vocId, string brCode);
         Task<List<Mem_Demand>> GetMemberLinesAsync(decimal demandId, decimal memId, string brCode, bool forUpdate);
         /// <summary>The member's loan / deposit / RD receipts on the voucher, plus every voucher line (all tracked).</summary>
         Task<EcsRecoveryReceipts> GetMemberReceiptsForUpdateAsync(decimal vocId, decimal memId, string brCode);
@@ -152,12 +155,14 @@ namespace Infin8.Coapp.Repository
     {
         public decimal LedId { get; set; }
         public string? LedName { get; set; }
+        public int? SuspenseType { get; set; }
         public bool IsBank { get; set; }
     }
 
     /// <summary>Everything one Save adds.</summary>
     public class EcsRecoverySavePosting
     {
+        public List<Ecs_Recovery_Receipt_Ledgers> ReceiptLedgers { get; } = new();
         public Fin_Voucher? Voucher { get; set; }
         public List<Fin_Voucher_Trn> VoucherTrns { get; } = new();
         public List<Fin_Voucher_Bank> BankRows { get; } = new();

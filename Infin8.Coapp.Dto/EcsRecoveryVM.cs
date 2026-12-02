@@ -43,6 +43,8 @@ namespace Infin8.Coapp.Dto
         public DateTime? RecoveryDate { get; set; }
         public decimal VocId { get; set; }
         public string? VocNo { get; set; }
+        public string? ReceiptNo { get; set; }
+        public string? PaymentNo { get; set; }
         public string? Conflict { get; set; }
         public string State => Conflict != null ? "Needs review" : IsSaved ? "Saved" : IsAppropriated ? "Awaiting check" : "Pending";
 
