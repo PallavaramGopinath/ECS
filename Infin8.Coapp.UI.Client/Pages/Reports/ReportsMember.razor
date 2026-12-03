@@ -410,9 +410,9 @@ else
         try
         {
             var mem = await _httpClient.GetFromJsonAsync<MemberDetailsVM>($"api/Member/GetMemberDetails/{Uri.EscapeDataString(memberNo.Trim())}/{rptObject.BrCode}");
-            return mem is { Mem_Id: > 0 } ? mem.MemberName : "Member not found";
+            return mem is { Mem_Id: > 0 } ? mem.MemberName : NotInBranch;
         }
-        catch (Exception) { return "Member not found"; }
+        catch (Exception) { return NotInBranch; }
     }
 
     private async Task LookupFromMember()
@@ -427,10 +427,20 @@ else
 
     private async Task LookupToMember() => toMemName = await MemberName(toMemNo);
 
+    // Member lookups are scoped to the login branch; another branch's member is reported the same way.
+    private const string NotInBranch = "Not a member of this branch";
+
     private async Task HandleMemberNo()
     {
-        var mem = await _httpClient.GetFromJsonAsync<MemberDetailsVM>($"api/Member/GetMemberDetails/{rptObject.MemberNo}/{rptObject.BrCode}");
-        if (mem != null)
+        if (string.IsNullOrWhiteSpace(rptObject.MemberNo)) return;
+        MemberDetailsVM? mem = null;
+        try
+        {
+            mem = await _httpClient.GetFromJsonAsync<MemberDetailsVM>($"api/Member/GetMemberDetails/{Uri.EscapeDataString(rptObject.MemberNo.Trim())}/{rptObject.BrCode}");
+        }
+        catch (Exception) { }
+        // The endpoint answers an unknown number with an empty member (Mem_Id 0), not with nothing.
+        if (mem is { Mem_Id: > 0 })
         {
             memDetails.Mem_Id = mem.Mem_Id;
             memDetails.MemberName = mem.MemberName;
@@ -444,8 +454,9 @@ else
         }
         else
         {
-            await JSRuntime.InvokeVoidAsync("alert", "Member Data not available");
+            await JSRuntime.InvokeVoidAsync("alert", $"Member No {rptObject.MemberNo.Trim()}: {NotInBranch.ToLowerInvariant()}.");
             memDetails = new();
+            rptObject.Mem_Id = 0;
             return;
         }
     }
