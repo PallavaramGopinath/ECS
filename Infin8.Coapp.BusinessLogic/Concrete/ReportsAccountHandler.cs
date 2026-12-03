@@ -27,66 +27,34 @@ namespace Infin8.Coapp.BusinessLogic
         }
         public async Task<List<rptDayBook2>> GetChittaBook(string fromDate, string toDate, decimal yrId, string brCode)
         {
-            double OBAmount = 0, CBAmount = 0;
-            string rsInWords = "";
-            decimal cashLedId = 0;
-            List<rptDayBook2> dayBookList = new List<rptDayBook2>();
-            
-            try
-            {
-                cashLedId = await _unitOfWork.Accounts.GetCashLedgerId(brCode);
-                dayBookList = await _unitOfWork.ReportsAccount.GetChittaBook(fromDate, toDate , yrId, brCode);
-                foreach (var dayBook in dayBookList)
-                {
-                    OBAmount = 0; CBAmount = 0;
-                    (OBAmount, CBAmount) = await _unitOfWork.Accounts.GetLedgerOBAndCBAmount(cashLedId, yrId, dayBook.Voc_Date, brCode);
-                    dayBook.Fin_db_ob = OBAmount;
-                    dayBook.Fin_db_cb = CBAmount;
-                    if (CBAmount > 0)
-                        rsInWords = _utility.RupeesInWords(CBAmount);
-                    else
-                        rsInWords = "Zero";
-                    dayBook.RsInWords = rsInWords;
-                }
-            }
-            catch (Exception)
-            {
-                throw;
-            }
-            return dayBookList;
+            var rows = await _unitOfWork.ReportsAccount.GetChittaBook(fromDate, toDate, yrId, brCode);
+            await SetDailyCashBalances(rows, yrId, brCode);
+            return rows;
         }
+
         public async Task<List<rptDayBook2>> GetDayBook(string fromDate, string toDate, decimal yrId, string brCode)
         {
-            double OBAmount = 0, CBAmount = 0;
-            string rsInWords = "";
-            decimal cashledId = 0;
-            List<rptDayBook2> dayBookList = new List<rptDayBook2>();
-            try
+            var rows = await _unitOfWork.ReportsAccount.GetDayBook(fromDate, toDate, yrId, brCode);
+            await SetDailyCashBalances(rows, yrId, brCode);
+            return rows;
+        }
+
+        private async Task SetDailyCashBalances(List<rptDayBook2> rows, decimal year, string branch)
+        {
+            var cash = await _unitOfWork.Accounts.GetCashLedgerId(branch);
+            foreach (var day in rows.GroupBy(row => row.Voc_Date.Date))
             {
-                cashledId = await _unitOfWork.Accounts.GetCashLedgerId(brCode);
-                dayBookList = await _unitOfWork.ReportsAccount.GetDayBook(fromDate, toDate, yrId, brCode);
-                //DateTime.TryParse(fromDate, out DateTime fromDateParse);
-                DateTime.TryParse(toDate, out DateTime toDateParse);
-                foreach (var dayBook in dayBookList)
+                var (opening, closing) = await _unitOfWork.Accounts.GetLedgerOBAndCBAmount(cash, year, day.Key, branch);
+                var words = _utility.RupeesInWords(closing);
+                foreach (var row in day)
                 {
-                    (OBAmount, CBAmount) = await _unitOfWork.Accounts.GetLedgerOBAndCBAmount(cashledId, yrId, toDateParse, brCode);
-                    OBAmount = 0; CBAmount = 0;
-                    (OBAmount, CBAmount) = await _unitOfWork.Accounts.GetLedgerOBAndCBAmount(cashledId, yrId, dayBook.Voc_Date, brCode);
-                    dayBook.Fin_db_ob = OBAmount;
-                    dayBook.Fin_db_cb = CBAmount;
-                    if (CBAmount > 0)
-                        rsInWords = _utility.RupeesInWords(CBAmount);
-                    else
-                        rsInWords = "Zero";
-                    dayBook.RsInWords = rsInWords;
+                    row.Fin_db_ob = opening;
+                    row.Fin_db_cb = closing;
+                    row.RsInWords = words;
                 }
             }
-            catch (Exception)
-            {
-                throw;
-            }
-            return dayBookList;
         }
+
         public async Task<List<rptFinGeneralLedger>> GetGeneralLedger(DateTime fromDate, DateTime toDate, List<decimal> glLedIdList, decimal yrId, string brCode)
         {
             List<rptFinGeneralLedger> glListFinal = new List<rptFinGeneralLedger>();    
@@ -105,9 +73,9 @@ namespace Infin8.Coapp.BusinessLogic
                     {
                         if (monthNo != gl.GL_Date.Month || ledId != gl.Led_Id)
                         {
-                            previousRpt =  await  _unitOfWork.Accounts.GetPreviousReceipt(gl.Led_Id,yrId , gl.GL_Date);
+                            previousRpt =  await  _unitOfWork.Accounts.GetPreviousReceipt(gl.Led_Id, yrId, gl.GL_Date, brCode);
                             
-                            previousPmt = await _unitOfWork.Accounts.GetPreviousPayment(gl.Led_Id,yrId , gl.GL_Date);
+                            previousPmt = await _unitOfWork.Accounts.GetPreviousPayment(gl.Led_Id, yrId, gl.GL_Date, brCode);
 
                             if (ledId == gl.Led_Id)
                             {

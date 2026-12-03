@@ -1,5 +1,6 @@
 ﻿using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
+using Infin8.Coapp.Utility.Enums;
 using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -28,27 +29,31 @@ namespace Infin8.Coapp.Repository
             //_httpClient = httpClient;
         }
 
-        public async Task<List<DropdownItem>> GetReportNameList(int grpId,string brCode)
+        private IQueryable<Reports_Master> EnabledReportDefinitions(int groupId, string branch)
         {
-            List<DropdownItem> reportList = new();
-            try
-            {
-                var result = await (from r in CSISContext.Reports_Master
-                                    where r.ReportGrp_Id == grpId && r.BrCode == brCode && r.ReportDelete == false
-                                    select new DropdownItem
-                                    {
-                                        Value = r.Report_Id.ToString(),
-                                        Text = r.ReportName
-                                    }).ToListAsync();
-                if (result.Count > 0) reportList = result.ToList();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-                reportList = new();
-            }
-            return reportList;
+            var group = CSISContext.Reports_Master.AsNoTracking().Where(r => r.ReportGrp_Id == groupId);
+            var local = group.Where(r => r.BrCode == branch);
+            if (groupId != 3)
+                return local.Where(r => !r.ReportDelete);
+
+            // ECS installations retain the standard Accounts layouts under the original catalogue
+            // branch. An explicit local group (even an entirely disabled one) takes precedence.
+            const string ecsCatalogueBranch = "11005";
+            return group.Where(r => !r.ReportDelete && (r.BrCode == branch ||
+                (r.BrCode == ecsCatalogueBranch && !local.Any() &&
+                 CSISContext.Gen_Bank_Name.Any(b => b.BrCode == branch && b.Bank_Type == (int)InstitutionType.ECS))));
         }
+
+        public Task<List<DropdownItem>> GetReportNameList(int grpId, string brCode)
+        {
+            return EnabledReportDefinitions(grpId, brCode).OrderBy(r => r.Report_Id)
+                .Select(r => new DropdownItem { Value = r.Report_Id.ToString(), Text = r.ReportName })
+                .ToListAsync();
+        }
+
+        public Task<Reports_Master?> GetAccountReport(int reportId, string branch) =>
+            EnabledReportDefinitions(3, branch).SingleOrDefaultAsync(r => r.Report_Id == reportId);
+
         #region Report name and id
         public async Task<int> GetReportId(string reportName)
         {

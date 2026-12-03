@@ -28,6 +28,9 @@ namespace Infin8.Coapp.BusinessLogic
             return await _unitOfWork.ReportsMaster.GetReportNameList(grpId, brCode);
         }
 
+        public Task<Reports_Master?> GetAccountReport(int reportId, string branch) =>
+            _unitOfWork.ReportsMaster.GetAccountReport(reportId, branch);
+
         #region Report name and id
         public async Task<int> GetReportId(string reportName)
         {

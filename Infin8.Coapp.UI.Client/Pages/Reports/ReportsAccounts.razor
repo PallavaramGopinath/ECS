@@ -1,13 +1,10 @@
 ﻿@inherits ReportExportPage
 @page "/report-accounts"
 @using Infin8.Coapp.Dto
-@* @rendermode @(new InteractiveServerRenderMode(prerender: false)) *@
-@inject IJSRuntime JSRuntime
 @inject HttpClient _httpClient
 
 @rendermode InteractiveWebAssembly
 @using Infin8.Coapp.Utility
-@using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
@@ -27,12 +24,11 @@ else
     <div class="card mt-2">
         <div class="card-body">
             <div class="row">
-                <div class="col-md-2">
+                <div class="col-md-5">
                     <div class="form-group">
-                        <label>Select Report</label>
-                        <InputSelect class="form-select shadow-none"
-                                     @bind-Value="rptAccObject.ReportId"
-                                     @bind-Value:after="handlerSelectRportName">
+                        <label for="account-report">Select Report</label>
+                        <InputSelect id="account-report" class="form-select shadow-none"
+                                     @bind-Value="rptAccObject.ReportId">
                             <option value="0">Select report</option>
                             @foreach (var rpt in reportList)
                             {
@@ -45,26 +41,12 @@ else
         </div>
     </div>
 
-    <!-- As on date -->
-    @if (isAsonDate)
+    @if (loadError != null)
     {
-        <div class="card mt-2">
-            <div class="card-body">
-                <div class="row">
-                    <div class="col-md-2">
-                        <div class="form-group">
-                            <label>As on date</label>
-                            <InputDate class="form-control shadow-none"
-                                       @bind-Value="rptAccObject.ToDate" />
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+        <div class="alert alert-warning mt-2" role="alert">@loadError</div>
     }
 
-    <!-- Between two dates -->
-    @if (isBetweenDates)
+    @if (rptAccObject.ReportId > 31)
     {
         <div class="card mt-2">
             <div class="card-body">
@@ -89,7 +71,7 @@ else
     }
 
     <!-- General Ledger List -->
-    @if (isLedgerList)
+    @if (rptAccObject.ReportId == 34)
     {
         @if (ledgerList != null && ledgerList.Any())
         {
@@ -101,7 +83,7 @@ else
                             <!-- Select all -->
                             <div class="form-check  ms-3">
                                 <input class="form-check-input" type="checkbox" id="selectAllCheckbox"
-                                       checked="@isAllSelected"
+                                       checked="@(selectedLedgers.Count == ledgerList.Count)"
                                        @onchange="SelectAllChanged" />
                                 <label class="form-check-label" for="selectAllCheckbox">
                                     <strong>Select All</strong>
@@ -123,9 +105,9 @@ else
                                     {
                                         <div class="form-check ms-3">
                                             <input class="form-check-input ps-2" type="checkbox" id="@($"ledger_{led.Value}")"
-                                                   checked="@(selectedLedgers.Contains(led))"
-                                                   @onchange="e => ToggleLedgerSelection(led, (bool)e.Value)" />
-                                            <label class="form-check-label" for="@($"ledger_{led.Text}")">
+                                                   checked="@(selectedLedgers.Contains(led.Value!))"
+                                                   @onchange="e => ToggleLedgerSelection(led.Value!, e.Value is true)" />
+                                            <label class="form-check-label" for="@($"ledger_{led.Value}")">
                                                 @led.Text
                                             </label>
                                         </div>
@@ -139,251 +121,82 @@ else
         }
     }
 
-    <!-- Button -->
-    <ReportExportButtons Disabled="@isPrintDisbled" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
+    <ReportExportButtons Disabled="@(rptAccObject.ReportId == 0 || (rptAccObject.ReportId == 34 && selectedLedgers.Count == 0))"
+                         Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
 }
-<!-- Show spinner while loading data -->
-
-@if (_isFetchingData)
-{
-    <div class="text-center">
-        <div class="spinner-border text-primary" role="status">
-            <span class="visually-hidden">Loading...</span>
-        </div>
-    </div>
-}
-
 
 @code {
-    private List<DropdownItem> reportList = new();
-    private List<DropdownItem> ledgerList = new();
-    private List<DropdownItem> selectedLedgers = new();
-
-    rptReportAccountObject rptAccObject = new()
-    {
-        FromDate = new DateTime(2025,4,1),
-        ToDate = DateTime.UtcNow ,
-        YrId  = 110010000023,
-        BrCode = "11001"
-    };
-
+    private List<DropdownItem> reportList = [];
+    private List<DropdownItem> ledgerList = [];
+    private readonly HashSet<string> selectedLedgers = [];
+    private readonly rptReportAccountObject rptAccObject = new();
     private bool _isLoading = true;
-    private bool isAsonDate = false;
-    private bool isBetweenDates = false;
-    private bool isLedgerList = false;
-    private bool isAllSelected = false;
-    private bool isPrintDisbled = true;
-    private bool _isFetchingData = false;
+    private string? loadError;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            try
-            {
-                var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-
-                rptAccObject.ToDate = userInfoDto.YrEndDate;
-                rptAccObject.FromDate = userInfoDto.YrBeginningDate;
-                rptAccObject.YrId = userInfoDto.YrId;
-                rptAccObject.BrCode = userInfoDto.BrCode;
-
-                var result = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Print/GetReportNameList/3/{rptAccObject.BrCode}");
-                if (result!.Count > 0)
-                {
-                    reportList = result.ToList();
-                    StateHasChanged();
-                }
-                var ledgers = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Transaction/GetAllLedgers/{rptAccObject.BrCode}");
-                if (ledgers != null && ledgers.Any())
-                {
-                    ledgerList = ledgers.OrderBy(x => x.Text).ToList();
-                }
-            }
-            catch (Exception ex)
-            {
-                // Optionally handle the error, e.g., log it or show an error message.
-                
-            }
-            finally
-            {
-                _isLoading = false;
-                StateHasChanged();
-            }
-        }
-    }
-
-    private void handlerSelectRportName()
-    {
-        isAsonDate = false;
-        isBetweenDates = false;
-        isLedgerList = false;
-        isPrintDisbled = false;
+        if (!firstRender) return;
         try
         {
-            switch (rptAccObject.ReportId )
+            var session = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            if (string.IsNullOrWhiteSpace(session.BrCode))
             {
-                case 31:    /// ledger Name List
-                    isAsonDate = false;
-                    isBetweenDates = false;
-                    isLedgerList = false;
-                    break;
-                case 32:    /// Chitta book
-                    isBetweenDates = true;
-                    break;
-                case 33:    /// Day book
-                    isBetweenDates = true;
-                    break;
-                case 34:    /// General ledger
-                    isBetweenDates = true;
-                    isLedgerList = true;
-                    break;
-                case 35:    /// Receipt & charges
-                    isBetweenDates = true;
-                    break;
-                case 36:    /// Receipt & charges group-wise
-                    isBetweenDates = true;
-                    break;
-                case 37:    /// Balance sheet
-                    isBetweenDates = true;
-                    break;
-                case 38:    /// Loss and profit statement
-                    isBetweenDates = true;
-                    break;
-                case 125:   /// Receipt print
-                    isBetweenDates = true;
-                    break;
+                loadError = "Sign in again to load Accounts Reports for your branch.";
+                return;
             }
-        }
-        catch (Exception)
-        {
 
-            throw;
+            rptAccObject.BrCode = session.BrCode;
+            rptAccObject.YrId = session.YrId;
+            rptAccObject.FromDate = session.YrBeginningDate;
+            rptAccObject.ToDate = session.CurrentDate;
+            reportList = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Print/GetReportNameList/3/{session.BrCode}") ?? [];
+            if (reportList.Count == 0)
+            {
+                loadError = "No Accounts Reports are enabled for this branch.";
+                return;
+            }
+
+            var ledgers = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Transaction/GetAllLedgers/{session.BrCode}");
+            ledgerList = ledgers?.OrderBy(l => l.Text).ToList() ?? [];
+        }
+        catch (HttpRequestException)
+        {
+            loadError = reportList.Count == 0 ? "Unable to load Accounts Reports. Refresh the page to try again."
+                : "Unable to load the General Ledger selection. Refresh the page to try again.";
+        }
+        finally
+        {
+            _isLoading = false;
+            StateHasChanged();
         }
     }
 
-    private void ToggleLedgerSelection(DropdownItem led, bool isSelected)
+    private void ToggleLedgerSelection(string id, bool selected)
     {
-        if (isSelected)
-        {
-            if (!selectedLedgers.Any(l => l.Value == led.Value))
-            {
-                selectedLedgers.Add(led);
-            }
-        }
-        else
-        {
-            selectedLedgers.RemoveAll(l => l.Value == led.Value);
-        }
-        isAllSelected = selectedLedgers.Count == ledgerList.Count;
+        if (selected) selectedLedgers.Add(id);
+        else selectedLedgers.Remove(id);
     }
 
     private void SelectAllChanged(ChangeEventArgs e)
     {
-        // Determine if "Select All" was checked or unchecked
-        isAllSelected = (bool)(e.Value ?? false);
+        selectedLedgers.Clear();
+        if (e.Value is true) selectedLedgers.UnionWith(ledgerList.Select(l => l.Value!));
+    }
 
-        if (isAllSelected)
+    private Task HandlePrint()
+    {
+        var action = rptAccObject.ReportId switch
         {
-            // If checked, add all ledger values to the selected set
-            selectedLedgers.AddRange(ledgerList);
-        }
-        else
-        {
-            // If unchecked, clear the selected set
-            selectedLedgers.Clear();
-        }
-        StateHasChanged();
-    }
-
-    private async Task HandlePrint()
-    {
-        _isFetchingData = true;
-        rptAccObject.FromDateString = rptAccObject.FromDate.ToString("yyyy-MM-dd");
-        rptAccObject.ToDateString = rptAccObject.ToDate.ToString("yyyy-MM-dd");
-        try
-        {
-            switch (rptAccObject.ReportId)
-            {
-                case 31:    /// Ledger name list
-                    await Print_LedgerNameList();
-                    break;
-                case 32:    /// Chitta book
-                    await Print_ChittaBook();
-                    break;
-                case 33:    /// Day book
-                    await Print_DayBook();
-                    break;
-                case 34:    /// General ledger
-                    await Print_GeneralLedger();
-                    break;
-                case 35:    ///Receipt & charges
-                    await Print_ReceiptAndCharges();
-                    break;
-                case 36:    /// Receipt & charges group-wise
-                    break;
-                case 37:    /// Balance sheet
-                    await Print_BalanceSheet();
-                    break;
-                case 38:    /// Loss and profit statement
-                    await Print_LossAndProfit();
-                    break;
-                case 125:   /// Receipt during the year
-                    break;
-            }
-        }
-        finally { _isFetchingData = false; }
-    }
-
-    private async Task Print_LedgerNameList()
-    {
-        await PrintReport("api/ReportsAccount/print-ledgerName", rptAccObject);
-    }
-
-    private async Task Print_ChittaBook()
-    {
-        await PrintReport("api/ReportsAccount/print-chitta", rptAccObject);
-    }
-
-    private async Task Print_DayBook()
-    {
-        await PrintReport("api/ReportsAccount/print-daybook", rptAccObject);
-    }
-
-    private async Task Print_GeneralLedger()
-    {
-        if (selectedLedgers != null)
-        {
-            rptAccObject.LedgerList = selectedLedgers
-                .Select(item =>
-                {
-
-                bool success = decimal.TryParse(item.Value, out decimal decimalValue);
-                return new { success, decimalValue }; // Project to an anonymous type
-                })
-                .Where(parsed => parsed.success) // Filter out unsuccessful conversions
-                .Select(parsed => parsed.decimalValue) // Select only the decimal value
-                .ToList();
-        }
-        else
-        {
-            rptAccObject.LedgerList = new List<decimal>(); // Ensure the list is not null
-        }
-        await PrintReport("api/ReportsAccount/print-generalLedger", rptAccObject);
-    }
-
-    private async Task Print_ReceiptAndCharges()
-    {
-        await PrintReport("api/ReportsAccount/print-receiptAndCharges", rptAccObject);
-    }
-
-    private async Task Print_BalanceSheet()
-    {
-        await PrintReport("api/ReportsAccount/print-balanceSheet", rptAccObject);
-    }
-
-    private async Task Print_LossAndProfit()
-    {
-        await PrintReport("api/ReportsAccount/print-lossAndProfit", rptAccObject);
+            31 => "ledgerName",
+            32 => "chitta",
+            33 => "daybook",
+            34 => "generalLedger",
+            35 => "receiptAndCharges",
+            37 => "balanceSheet",
+            38 => "lossAndProfit",
+            _ => throw new InvalidOperationException("Unknown Accounts report.")
+        };
+        rptAccObject.LedgerList = selectedLedgers.Select(decimal.Parse).ToList();
+        return PrintReport($"api/ReportsAccount/print-{action}", rptAccObject);
     }
 }

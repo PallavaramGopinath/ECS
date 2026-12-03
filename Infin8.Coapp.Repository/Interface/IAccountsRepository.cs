@@ -26,8 +26,8 @@ namespace Infin8.Coapp.Repository
         #endregion
 
         Task<(double OBAmount, double CBAmount)> GetLedgerOBAndCBAmount(decimal ledId, decimal yrId, DateTime toDate,string brCode);
-        Task<double> GetPreviousReceipt(decimal ledId, decimal yrId, DateTime dateUpto);
-        Task<double> GetPreviousPayment(decimal ledId, decimal yrId, DateTime dateUpto);
+        Task<double> GetPreviousReceipt(decimal ledId, decimal yrId, DateTime dateUpto, string brCode);
+        Task<double> GetPreviousPayment(decimal ledId, decimal yrId, DateTime dateUpto, string brCode);
         Task<double> GetLedgerBalance(decimal ledId, decimal yrId, DateTime upToDate,string brCode);
         Task<DtoLedgerBalance> GetLedgerBalanceWithFnlId(decimal ledId, decimal yrId, DateTime upToDate, string brCode);
         Task<double> GetCashBalanceAsOnDate(decimal yrId, DateTime asOnDate, string brCode);

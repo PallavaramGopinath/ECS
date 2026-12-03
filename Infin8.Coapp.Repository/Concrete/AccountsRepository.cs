@@ -113,178 +113,12 @@ namespace Infin8.Coapp.Repository
         #endregion
         public async Task<(double OBAmount, double CBAmount)> GetLedgerOBAndCBAmount(decimal ledId, decimal yrId, DateTime toDate, string brCode)
         {
-            double OBAmount = 0;
-            double CBAmount = 0;
-            double rptAmt = 0;
-            double pmtAmt = 0;
-            int fnlId = 0;
-            decimal cashLedId = 0;
-
-            LedgerBalanceModel ledObj = new LedgerBalanceModel();
-            LedgerReceiptAndPaymentsModel ledRptAndPmt = new LedgerReceiptAndPaymentsModel();
-            try
-            {
-                cashLedId = await GetCashLedgerId(brCode);
-
-                /// Get OB and final Ledger Id
-                #region query
-                //ledObj = await  CSISContext.Database.SqlQueryRaw<LedgerBalanceModel>(
-                //    @"SELECT Fin_Ledger_Trn.OB_Amt AS LedgerBalance, Fin_Ledger_Grp.Fnl_Id AS FnlId
-                //    FROM Fin_Ledger_Trn INNER JOIN (Fin_Ledger INNER JOIN Fin_Ledger_Grp ON Fin_Ledger.Grp_Id = Fin_Ledger_Grp.Grp_Id) 
-                //    ON Fin_Ledger_Trn.Led_Id = Fin_Ledger.Led_Id WHERE Fin_Ledger_Trn.Yr_Id = @YrId  AND Fin_Ledger_Trn.LedgerTrn_Delete = 0 
-                //    AND Fin_Ledger.Led_Delete = 0  AND Fin_Ledger_Trn.Led_Id = @LedId"
-                //    , new NpgsqlParameter("@YrId", yrId)
-                //    , new NpgsqlParameter("@LedId", ledId)).FirstOrDefaultAsync();
-                #endregion
-
-                #region linq
-                ledObj = await (from trn in CSISContext.Fin_Ledger_Trn
-                                join ledger in CSISContext.Fin_Ledger
-                                    on trn.Led_Id equals ledger.Led_Id
-                                join grp in CSISContext.Fin_Ledger_Grp
-                                    on ledger.Grp_Id equals grp.Grp_Id
-                                where trn.Yr_Id == yrId
-                                   && trn.LedgerTrn_Delete == false
-                                   && ledger.Led_Delete == false
-                                   && trn.Led_Id == ledId
-                                select new LedgerBalanceModel
-                                {
-                                    LedgerBalance = trn.OB_Amt,
-                                    FnlId = grp.Fnl_Id
-                                }).FirstAsync();
-                #endregion 
-
-                if (ledObj != null)
-                {
-                    OBAmount = Convert.ToDouble(ledObj.LedgerBalance);
-                    CBAmount = Convert.ToDouble(ledObj.LedgerBalance);
-                    fnlId = Convert.ToInt16(ledObj.FnlId);
-                }
-                else
-                {
-                    OBAmount = 0;
-                    CBAmount = 0;
-                    fnlId = 0;
-                }
-                /// Get receipt and payment amoount for ob
-                #region query
-                //ledRptAndPmt = CSISContext.Database.SqlQueryRaw<LedgerReceiptAndPaymentsModel>(
-                //        @"SELECT ISNULL(Sum(Fin_voucher_tr.voc_rpt), 0) AS ReceiptAmount, ISNULL(Sum(Fin_voucher_tr.voc_pmt),0) AS PaymentAmount
-                //    FROM Fin_Voucher INNER JOIN Fin_voucher_tr ON Fin_Voucher.Voc_Id = Fin_voucher_tr.voc_Id WHERE Fin_Voucher.Yr_Id = @YrId  
-                //    AND Fin_voucher_tr.led_id = @LedId AND Fin_voucher_tr.FinVocTr_Delete = 0 AND Fin_Voucher.Voc_Delete = 0 AND CAST(Fin_Voucher.Voc_Date as date) <@toDate"
-                //        , new NpgsqlParameter("@LedId", ledId)
-                //        , new NpgsqlParameter("@YrId", yrId)
-                //        , new NpgsqlParameter("@toDate", toDate)).First();
-                #endregion
-
-                #region linq
-                ledRptAndPmt = await (from voucher in CSISContext.Fin_Voucher
-                                      join voucherTr in CSISContext.Fin_Voucher_Trn
-                                          on voucher.Voc_Id equals voucherTr.Voc_Id
-                                      where voucher.Yr_Id == yrId
-                                         && voucherTr.Led_Id == ledId
-                                         && voucherTr.FinVocTr_Delete == false
-                                         && voucher.Voc_Delete == false
-                                         && voucher.Voc_Date.Date < toDate
-                                      select new { voucherTr.Voc_Rpt, voucherTr.Voc_Pmt })
-               .GroupBy(x => 1) // Group by a constant since we want a single result
-               .Select(g => new LedgerReceiptAndPaymentsModel
-               {
-                   ReceiptAmount = g.Sum(x => x.Voc_Rpt),
-                   PaymentAmount = g.Sum(x => x.Voc_Pmt)
-               })
-               .FirstAsync();
-                #endregion 
-
-                if (ledRptAndPmt != null)
-                {
-                    rptAmt = Convert.ToDouble(ledRptAndPmt.ReceiptAmount);
-                    pmtAmt = Convert.ToDouble(ledRptAndPmt.PaymentAmount);
-                }
-                /// calculate OBAmount
-                switch (fnlId)
-                {
-                    case 1:
-                    case 4:
-                        if (ledId == cashLedId)
-                        {
-                            OBAmount += rptAmt - pmtAmt;
-                        }
-                        else
-                        {
-                            OBAmount += pmtAmt - rptAmt;
-                        }
-                        break;
-                    case 2:
-                    case 3:
-                        OBAmount += rptAmt - pmtAmt;
-                        break;
-                }
-                /// Get receipt and payment amount for cb
-
-                #region query
-                //ledRptAndPmt = CSISContext.Database.SqlQueryRaw<LedgerReceiptAndPaymentsModel>(
-                //    @"SELECT ISNULL(Sum(Fin_voucher_tr.voc_rpt), 0) AS ReceiptAmount, ISNULL(Sum(Fin_voucher_tr.voc_pmt),0) AS PaymentAmount
-                //    FROM Fin_Voucher INNER JOIN Fin_voucher_tr ON Fin_Voucher.Voc_Id = Fin_voucher_tr.voc_Id WHERE Fin_Voucher.Yr_Id = @YrId  
-                //    AND Fin_voucher_tr.led_id = @LedId AND Fin_voucher_tr.FinVocTr_Delete = 0 AND Fin_Voucher.Voc_Delete = 0 AND CAST(Fin_Voucher.Voc_Date as date) <=@toDate"
-                //        , new NpgsqlParameter("@LedId", ledId)
-                //        , new NpgsqlParameter("@YrId", yrId)
-                //        , new NpgsqlParameter("@toDate", toDate)).First();
-                #endregion
-
-                #region linq
-                ledRptAndPmt = (from voucher in CSISContext.Fin_Voucher
-                                join voucherTr in CSISContext.Fin_Voucher_Trn
-                                    on voucher.Voc_Id equals voucherTr.Voc_Id
-                                where voucher.Yr_Id == yrId
-                                   && voucherTr.Led_Id == ledId
-                                   && voucherTr.FinVocTr_Delete == false
-                                   && voucher.Voc_Delete == false
-                                   && voucher.Voc_Date.Date <= toDate
-                                select new { voucherTr.Voc_Rpt, voucherTr.Voc_Pmt })
-           .GroupBy(x => 1) // Group by a constant for single-row aggregation
-           .Select(g => new LedgerReceiptAndPaymentsModel
-           {
-               ReceiptAmount = g.Sum(x => x.Voc_Rpt),
-               PaymentAmount = g.Sum(x => x.Voc_Pmt)
-           })
-           .First();
-                #endregion
-
-                if (ledRptAndPmt != null)
-                {
-                    rptAmt = Convert.ToDouble(ledRptAndPmt.ReceiptAmount);
-                    pmtAmt = Convert.ToDouble(ledRptAndPmt.PaymentAmount);
-                }
-
-                /// calculate OBAmount
-                switch (fnlId)
-                {
-                    case 1:
-                    case 4:
-                        if (ledId == cashLedId)
-                        {
-                            CBAmount += rptAmt - pmtAmt;
-                        }
-                        else
-                        {
-                            CBAmount += pmtAmt - rptAmt;
-                        }
-                        break;
-                    case 2:
-                    case 3:
-                        CBAmount += rptAmt - pmtAmt;
-                        break;
-                }
-            }
-            catch (Exception)
-            {
-                throw;
-            }
-            return (OBAmount, CBAmount);
+            var opening = await GetLedgerBalance(ledId, yrId, toDate.Date, brCode);
+            var closing = await GetLedgerBalance(ledId, yrId, toDate.Date.AddDays(1), brCode);
+            return (opening, closing);
         }
 
-        public async Task<double> GetPreviousReceipt(decimal ledId, decimal yrId, DateTime dateUpto)
+        public async Task<double> GetPreviousReceipt(decimal ledId, decimal yrId, DateTime dateUpto, string brCode)
         {
             double? balance = 0;
             try
@@ -306,6 +140,9 @@ namespace Infin8.Coapp.Repository
                                      on voucher.Voc_Id equals voucherTr.Voc_Id
                                  where voucher.Voc_Delete == false
                                     && voucherTr.FinVocTr_Delete == false
+                                    && voucher.BrCode == brCode && voucherTr.BrCode == brCode
+                                    && voucher.Voc_Status == "V" && voucherTr.Voc_Status == "V"
+                                    && voucherTr.Yr_Id == yrId
                                     && voucher.Voc_Date < dateUpto
                                     && voucher.Yr_Id == yrId
                                     && voucherTr.Led_Id == ledId
@@ -321,7 +158,7 @@ namespace Infin8.Coapp.Repository
             return result;
         }
 
-        public async Task<double> GetPreviousPayment(decimal ledId, decimal yrId, DateTime dateUpto)
+        public async Task<double> GetPreviousPayment(decimal ledId, decimal yrId, DateTime dateUpto, string brCode)
         {
             double? balance = 0;
             try
@@ -343,6 +180,9 @@ namespace Infin8.Coapp.Repository
                                      on voucher.Voc_Id equals voucherTr.Voc_Id
                                  where voucher.Voc_Delete == false
                                     && voucherTr.FinVocTr_Delete == false
+                                    && voucher.BrCode == brCode && voucherTr.BrCode == brCode
+                                    && voucher.Voc_Status == "V" && voucherTr.Voc_Status == "V"
+                                    && voucherTr.Yr_Id == yrId
                                     && voucher.Voc_Date < dateUpto
                                     && voucher.Yr_Id == yrId
                                     && voucherTr.Led_Id == ledId
@@ -370,7 +210,7 @@ namespace Infin8.Coapp.Repository
             try
             {
                 /// Get Cash Ledger Id
-                cashLedId = await CSISContext.Map_General.Select(x => x.Cash_Led_Id).FirstAsync();
+                cashLedId = await GetCashLedgerId(brCode);
                 /// Get OB and final Ledger Id
                 #region query
                 //var ledObjTmp = CSISContext.Database.SqlQueryRaw<LedgerBalanceModel>(
@@ -394,7 +234,7 @@ namespace Infin8.Coapp.Repository
                                           && trn.Led_Id == ledId
                                           && trn.BrCode == brCode
                                           && ledger.BrCode == brCode
-                                          && trn.BrCode == brCode
+                                          && grp.BrCode == brCode
                                        select new LedgerBalanceModel
                                        {
                                            LedgerBalance = trn.OB_Amt,
@@ -435,7 +275,8 @@ namespace Infin8.Coapp.Repository
                                                 && voucher.Voc_Delete == false
                                                 && voucher.Voc_Date.Date < upToDate
                                                 && voucher.BrCode == brCode
-                                                && voucherTr.BrCode == brCode
+                                                && voucherTr.BrCode == brCode && voucherTr.Yr_Id == yrId
+                                                && voucher.Voc_Status == "V" && voucherTr.Voc_Status == "V"
                                              select new { voucherTr.Voc_Rpt, voucherTr.Voc_Pmt })
                   .GroupBy(x => 1) // Group by a constant for single-row aggregation
                   .Select(g => new LedgerReceiptAndPaymentsModel

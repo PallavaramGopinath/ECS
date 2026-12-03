@@ -1,334 +1,101 @@
-﻿using Infin8.Coapp.Reporting;
 using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
-using Infin8.Coapp.Models;
-using Microsoft.AspNetCore.Components.Forms;
-using Microsoft.AspNetCore.Http;
+using Infin8.Coapp.Reporting;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Reporting.NETCore;
-using System.Data;
 
-namespace Infin8.Coapp.UI.Controllers
+namespace Infin8.Coapp.UI.Controllers;
+
+[Route("api/[controller]")]
+[ApiController, Authorize(Roles = "Admin,Maker,Checker"), ReportExport]
+public class ReportsAccountController(ReportOutput output, IWebHostEnvironment environment,
+    IReportsAccountHandler accounts, IGeneralHandler general, IReportsHandler reports) : ControllerBase
 {
-    [Route("api/[controller]")]
-    [ApiController]
-    [ReportExport]
-    public class ReportsAccountController : ControllerBase
+    [HttpPost("print-ledgerName")]
+    public Task<IActionResult> Print_LedgerNameList(rptReportAccountObject request) => Render(request, 31);
+
+    [HttpPost("print-chitta")]
+    public Task<IActionResult> Print_Chtta(rptReportAccountObject request) => Render(request, 32);
+
+    [HttpPost("print-daybook")]
+    public Task<IActionResult> Print_DayBook(rptReportAccountObject request) => Render(request, 33);
+
+    [HttpPost("print-generalLedger")]
+    public Task<IActionResult> Print_GeneralLedger(rptReportAccountObject request) => Render(request, 34);
+
+    [HttpPost("print-receiptAndCharges")]
+    public Task<IActionResult> Print_ReceiptAndCharges(rptReportAccountObject request) => Render(request, 35);
+
+    [HttpPost("print-balanceSheet")]
+    public Task<IActionResult> Print_BalanceSheet(rptReportAccountObject request) => Render(request, 37);
+
+    [HttpPost("print-lossAndProfit")]
+    public Task<IActionResult> Print_LossAndProfit(rptReportAccountObject request) => Render(request, 38);
+
+    private async Task<IActionResult> Render(rptReportAccountObject request, int reportId)
     {
-        private readonly IReportsHandler _reportHandler;
-        private readonly IWebHostEnvironment _webHostEnvironment;
-        private readonly IGeneralHandler _generalHandler;
-        private readonly IReportsAccountHandler _reportsAccountHandler;
-        string societyName = "";
-        
-        private readonly ReportOutput _output;
-        public ReportsAccountController(ReportOutput output, IWebHostEnvironment webHostEnvironment,
-            IReportsAccountHandler reportsAccountHandler , 
-            IGeneralHandler generalHandler,
-            IReportsHandler reportsHandler)    
+        var branch = User.FindFirst("BrCode")?.Value;
+        if (string.IsNullOrEmpty(branch) || branch != request.BrCode) return Forbid();
+        if (request.ReportId != reportId) return BadRequest("Select the matching Accounts report.");
+        var report = await reports.GetAccountReport(reportId, branch);
+        if (report == null) return NotFound();
+
+        var from = request.FromDate.Date;
+        var to = request.ToDate.Date;
+        var year = request.YrId;
+        if (reportId != 31 && (from == default || to < from))
+            return BadRequest("Select a valid reporting period.");
+        var parameters = new List<ReportParameter> { new("paramSocietyName", await general.GetSocietyName(branch)) };
+        if (reportId is 32 or 33 or 34)
         {
-            _output = output;
-            _reportHandler = reportsHandler;
-            _webHostEnvironment = webHostEnvironment;
-            _reportsAccountHandler = reportsAccountHandler;
-            _generalHandler = generalHandler;
+            parameters.Add(new("ParamFirstSignature", report.FirstSignature ?? ""));
+            parameters.Add(new("ParamSecondSignature", report.SecondSignature ?? ""));
+            parameters.Add(new("ParamThirdSignature", report.ThirdSignature ?? ""));
         }
 
-        [HttpPost]
-        [Route("print-ledgerName")]
-        public async Task<FileContentResult> Print_LedgerNameList(rptReportAccountObject rptObject)
+        ReportDataSource data;
+        switch (reportId)
         {
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-            Reports_Master report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-            var ledgers = await _reportsAccountHandler.GetLedgerNameList(rptObject.BrCode!);
-                pdfAsBytes = _output.Render(path, new[]
-            {
-                new ReportParameter("paramSocietyName", societyName),
-                new ReportParameter("paramReportHeader", "Ledger Name List")
-            },
-                    new ReportDataSource("Ds_LedgerNameList", ledgers));
-            return CreatePDFAsBytes(pdfAsBytes);
+            case 31:
+                parameters.Add(new("paramReportHeader", report.ReportName));
+                data = new("Ds_LedgerNameList", await accounts.GetLedgerNameList(branch));
+                break;
+            case 32:
+                var chitta = await accounts.GetChittaBook(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), year, branch);
+                var receipts = chitta.Where(r => r.voc_rpt > 0).OrderBy(r => r.Voc_Date)
+                    .ThenByDescending(r => r.voc_rpt_No is { Length: >= 3 } number ? number.Substring(1, 2) : r.voc_rpt_No)
+                    .ThenBy(r => r.voc_Rpt_slNo);
+                var payments = chitta.Where(r => r.voc_pmt > 0).OrderBy(r => r.Voc_Date).ThenBy(r => r.voc_pmt_No);
+                data = new("Ds_ChittaBook", receipts.Concat(payments).ToList());
+                break;
+            case 33:
+                data = new("Ds_DayBook", await accounts.GetDayBook(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), year, branch));
+                break;
+            case 34:
+                if (request.LedgerList is not { Count: > 0 }) return BadRequest("Select at least one ledger.");
+                parameters.Add(new("paramReportHeader", report.ReportName));
+                data = new("Ds_GeneralLedger", await accounts.GetGeneralLedger(from, to, request.LedgerList, year, branch));
+                break;
+            case 35:
+                parameters.Add(new("paramReportHeader", $"{report.ReportName} from {from:dd-MM-yyyy} to {to:dd-MM-yyyy}"));
+                data = new("Ds_ReceiptAndCharges", await accounts.GetReceiptAndCharges(from, to, year, branch));
+                break;
+            case 37:
+                parameters.Add(new("paramFromDate", from.ToString("yyyy-MM-dd")));
+                parameters.Add(new("paramToDate", to.ToString("yyyy-MM-dd")));
+                data = new("Ds_BalanceSheet", await accounts.GetBalanceSheet(from, to, year, branch));
+                break;
+            case 38:
+                parameters.Add(new("paramReportHeader", $"{report.ReportName} from {from:dd-MM-yyyy} to {to:dd-MM-yyyy}"));
+                data = new("Ds_LossAndProfit", await accounts.GetLossAndProfit(from, to, year, branch));
+                break;
+            default:
+                return NotFound();
         }
 
-        [HttpPost]
-        [Route("print-chitta")]
-        public async Task<FileContentResult> Print_Chtta(rptReportAccountObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            try
-            {
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                List<rptDayBook2> ChittaList = new();
-                List<rptDayBook2> _chittaRptList = new();
-                List<rptDayBook2> _chittaPmtList = new();
-
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-                var chittaData = await _reportsAccountHandler.GetChittaBook(rptObject.FromDateString!, rptObject.ToDateString!, rptObject.YrId, rptObject.BrCode!);
-                if (chittaData != null && chittaData.Any())
-                {
-                    ChittaList = chittaData.ToList();
-                }
-                _chittaRptList = ChittaList.Where(x => x.voc_rpt > 0).OrderBy(x => x.Voc_Date).ThenByDescending(x => x.voc_rpt_No!.Substring(1, 2)).ThenBy(x => x.voc_Rpt_slNo).ToList();
-                _chittaPmtList = ChittaList.Where(x => x.voc_pmt > 0).OrderBy(x => x.Voc_Date).ThenBy(x => x.voc_pmt_No).ToList();
-                _chittaRptList.AddRange(_chittaPmtList);
-
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ) ,
-                    new ReportParameter("ParamFirstSignature", report.FirstSignature ) ,
-                    new ReportParameter("ParamSecondSignature", report.SecondSignature ),
-                    new ReportParameter("ParamThirdSignature", report.ThirdSignature )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_ChittaBook", _chittaRptList));
-            }
-            catch (Exception)
-            {
-
-                throw;
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-daybook")]
-        public async Task<FileContentResult> Print_DayBook(rptReportAccountObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            try
-            {
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                List<rptDayBook2> dayBookList = new();
-
-
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-                var daybookData = await _reportsAccountHandler.GetDayBook(rptObject.FromDateString!, rptObject.ToDateString!, rptObject.YrId, rptObject.BrCode!);
-                if (daybookData != null && daybookData.Any())
-                {
-                    dayBookList = daybookData.ToList();
-                }
-
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ) ,
-                    new ReportParameter("ParamFirstSignature", report.FirstSignature ) ,
-                    new ReportParameter("ParamSecondSignature", report.SecondSignature ),
-                    new ReportParameter("ParamThirdSignature", report.ThirdSignature )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_DayBook", dayBookList));
-            }
-            catch (Exception)
-            {
-
-                throw;
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-generalLedger")]
-        public async Task<FileContentResult> Print_GeneralLedger(rptReportAccountObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            string reportHeader = "";
-            try
-            {
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                List<rptFinGeneralLedger> glList = new();
-
-
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-                reportHeader = "General Ledger";
-                var glLedgerData = await _reportsAccountHandler.GetGeneralLedger(rptObject.FromDate, rptObject.ToDate,rptObject.LedgerList!, rptObject.YrId, rptObject.BrCode!);
-                if (glLedgerData != null && glLedgerData.Any())
-                {
-                    glList = glLedgerData.ToList();
-                }
-
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ) ,
-                    new ReportParameter("paramReportHeader", reportHeader ) ,
-                    new ReportParameter("ParamFirstSignature", report.FirstSignature ) ,
-                    new ReportParameter("ParamSecondSignature", report.SecondSignature ),
-                    new ReportParameter("ParamThirdSignature", report.ThirdSignature )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_GeneralLedger", glList));
-                //pdfAsBytes = localReport.Render("Excel");
-                //pdfAsBytes = localReport.Render("Word");
-            }
-            catch (Exception)
-            {
-
-                throw;
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-receiptAndCharges")]
-        public async Task<FileContentResult> Print_ReceiptAndCharges(rptReportAccountObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            string reportHeader = "";
-            try
-            {
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                List<rptFinReceiptAndCharges> rncList = new();
-
-
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-                reportHeader = "Receipt And Charges from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                var rncData = await _reportsAccountHandler.GetReceiptAndCharges(rptObject.FromDate, rptObject.ToDate,rptObject.YrId, rptObject.BrCode!);
-                if (rncData != null && rncData.Any())
-                {
-                    rncList = rncData.ToList();
-                }
-
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ) ,
-                    new ReportParameter("paramReportHeader", reportHeader ) ,
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_ReceiptAndCharges", rncList));
-                //pdfAsBytes = localReport.Render("Excel");
-                //pdfAsBytes = localReport.Render("Word");
-            }
-            catch (Exception ex)
-            {
-                string msg = ex.Message;
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-            //return CreateExcelAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-balanceSheet")]
-        public async Task<FileContentResult> Print_BalanceSheet(rptReportAccountObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            try
-            {
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                List<rptFinBalanceSheet> balanceSheetList = new();
-
-
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-                var blsData = await _reportsAccountHandler.GetBalanceSheet(rptObject.FromDate, rptObject.ToDate, rptObject.YrId, rptObject.BrCode!);
-                if (blsData != null && blsData.Any())
-                {
-                    balanceSheetList = blsData.ToList();
-                }
-
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ) ,
-                    new ReportParameter("paramFromDate", rptObject.FromDateString ) ,
-                    new ReportParameter("paramToDate", rptObject.ToDateString ) 
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_BalanceSheet", balanceSheetList));
-                //pdfAsBytes = localReport.Render("Excel");
-                //pdfAsBytes = localReport.Render("Word");
-            }
-            catch (Exception ex)
-            {
-                string msg = ex.Message;
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-            //return CreateExcelAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-lossAndProfit")]
-        public async Task<FileContentResult> Print_LossAndProfit(rptReportAccountObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            string reportHeader = "";
-            try
-            {
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                List<rptFinLossAndProfit> lossAndProfitList = new();
-
-
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-                reportHeader = "Loss and Profit statement from " + rptObject.FromDate.ToString("dd-MM-yyyy")  + " to " + rptObject.ToDate.ToString("dd-MM-yyyy") ;
-                var lnpData = await _reportsAccountHandler.GetLossAndProfit(rptObject.FromDate, rptObject.ToDate, rptObject.YrId, rptObject.BrCode!);
-                if (lnpData != null && lnpData.Any())
-                {
-                    lossAndProfitList = lnpData.ToList();
-                }
-
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ) ,
-                    new ReportParameter("paramReportHeader", reportHeader ) 
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_LossAndProfit", lossAndProfitList));
-                //pdfAsBytes = localReport.Render("Excel");
-                //pdfAsBytes = localReport.Render("Word");
-            }
-            catch (Exception ex)
-            {
-                string msg = ex.Message;
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-            //return CreateExcelAsBytes(pdfAsBytes);
-        }
-
-        #region Create PDF AS Bytes
-        private FileContentResult CreatePDFAsBytes(byte[] pdfAsBytes)
-        {
-            try
-            {
-                //var PDFDoc = File(pdfAsBytes, "application/pdf", "report.pdf");
-                return File(pdfAsBytes, "application/pdf");
-            }
-            catch (Exception)
-            {
-                return File(Array.Empty<byte>(), "application/pdf");
-            }
-        }
-
-        private FileContentResult CreateExcelAsBytes(byte[] pdfAsBytes)
-        {
-            try
-            {
-                //var PDFDoc = File(pdfAsBytes, "application/pdf", "report.pdf");
-                return File(pdfAsBytes, "application/Excel");
-            }
-            catch (Exception)
-            {
-                return File(Array.Empty<byte>(), "application/Excel");
-            }
-        }
-        #endregion
+        var layout = output.Layout(reportId, report.ReportName, report.ReportFileName);
+        var bytes = output.Render(Path.Combine(environment.ContentRootPath, "Reports", layout), parameters, data);
+        return File(bytes, "application/pdf"); // ReportExport supplies the requested portable media type and filename.
     }
 }

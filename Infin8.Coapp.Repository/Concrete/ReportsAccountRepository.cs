@@ -62,7 +62,7 @@ namespace Infin8.Coapp.Repository
                 DateTime.TryParse(fromDate, out DateTime fromDateParse);
                 DateTime.TryParse(toDate, out DateTime toDateParse);
                 decimal cashLedId = 0;
-                cashLedId = CSISContext.Map_General.Select(x => x.Cash_Led_Id).FirstOrDefault();
+                cashLedId = await CSISContext.Map_General.Where(x => x.BrCode == brCode).Select(x => x.Cash_Led_Id).FirstOrDefaultAsync();
 
                 #region query
                 //dayBookList = CSISContext.Database.SqlQueryRaw<rptDayBook2>(
@@ -95,6 +95,7 @@ namespace Infin8.Coapp.Repository
                                                   tr.Voc_Trn_Type == 1 &&
                                                   tr.FinVocTr_Delete == false &&
                                                   vr.Voc_Delete == false &&
+                                                  tr.Yr_Id == yrId && vr.Yr_Id == yrId &&
                                                   tr.BrCode == brCode &&
                                                   vr.BrCode == brCode &&
                                                   led.BrCode == brCode &&
@@ -103,6 +104,7 @@ namespace Infin8.Coapp.Repository
                                             orderby vr.Voc_Date, vr.Voc_Rpt_SlNo, vr.Voc_Pmt_SlNo
                                             select new rptDayBook2
                                             {
+                                                voc_Rpt_slNo = vr.Voc_Rpt_SlNo,
                                                 voc_rpt_No = vr.Voc_Rpt_No,
                                                 voc_pmt_No = vr.Voc_Pmt_No,
                                                 Voc_Date = vr.Voc_Date.Date,
@@ -154,7 +156,7 @@ namespace Infin8.Coapp.Repository
             try
             {
                 decimal cashLedId = 0;
-                cashLedId = CSISContext.Map_General.Select(x => x.Cash_Led_Id).FirstOrDefault();
+                cashLedId = await CSISContext.Map_General.Where(x => x.BrCode == brCode).Select(x => x.Cash_Led_Id).FirstOrDefaultAsync();
                 DateTime.TryParse(fromDate, out DateTime fromDateParse);
                 DateTime.TryParse(toDate, out DateTime toDateParse);
                 #region query
@@ -191,6 +193,7 @@ namespace Infin8.Coapp.Repository
                                                   tr.Led_Id != cashLedId &&
                                                   tr.FinVocTr_Delete == false &&
                                                   vr.Voc_Delete == false &&
+                                                  tr.Yr_Id == yrId && vr.Yr_Id == yrId &&
                                                   tr.BrCode == brCode &&
                                                   vr.BrCode == brCode &&
                                                   led.BrCode == brCode &&
@@ -338,6 +341,10 @@ namespace Infin8.Coapp.Repository
                                          join grp in CSISContext.Fin_Ledger_Grp on led.Grp_Id equals grp.Grp_Id
                                          where voc.Voc_Date >= fromDate.Date && voc.Voc_Date <= toDate.Date
                                                && voc.Voc_Delete == false && trn.FinVocTr_Delete == false
+                                               && voc.BrCode == brCode && trn.BrCode == brCode
+                                               && led.BrCode == brCode && grp.BrCode == brCode
+                                               && voc.Yr_Id == yrId && trn.Yr_Id == yrId
+                                               && voc.Voc_Status == "V" && trn.Voc_Status == "V"
                                                && trn.Led_Id == ledgerLedId
                                          // Order here if it helps the database, or order after grouping.
                                          // orderby trn.Led_Id, voc.Voc_Date
@@ -489,197 +496,62 @@ namespace Infin8.Coapp.Repository
                 }
                 
             }
-            catch (Exception ex)
-            {
-                string msg = ex.Message;
-            }
-            return glListFinal;
-        }
-
-        public async Task<List<rptFinReceiptAndCharges>> GetReceiptAndCharges(DateTime fromDate, DateTime toDate, decimal yrId,string brCode)
-        {
-            List<rptFinReceiptAndCharges> RnCList = new List<rptFinReceiptAndCharges>();
-            //List<rptFinReceiptAndCharges> RncListFinal = new List<rptFinReceiptAndCharges>();
-            try
-            {
-                decimal cashId = CSISContext.Map_General.Where(x=> x.BrCode == brCode).Select(x => x.Cash_Led_Id).FirstOrDefault();
-                #region query
-                //List<rptFinReceiptAndCharges> RnCFromTo = CSISContext.Database.SqlQueryRaw<rptFinReceiptAndCharges>(
-                //    @"SELECT Fin_voucher_tr.led_id AS Led_Id, 
-                //        Sum(Fin_voucher_tr.voc_rpt) AS Dur_Rpt, 
-                //        Sum(Fin_voucher_tr.voc_pmt) AS Dur_Pmt
-                //        FROM Fin_Voucher INNER JOIN Fin_voucher_tr ON Fin_Voucher.Voc_Id = Fin_voucher_tr.voc_Id
-                //        WHERE  CAST(CAST(Fin_Voucher.Voc_Date as date) AS varchar(10))  BETWEEN @fromDate AND @toDate
-                //        AND Fin_voucher_tr.FinVocTr_Delete = 0 AND Fin_Voucher.Voc_Delete = false AND Fin_voucher_tr.led_id != @cashId 
-                //        AND Fin_voucher_tr.yr_id = @yrId AND Fin_Voucher.Yr_Id = @yrId
-                //        GROUP BY Fin_voucher_tr.led_id"
-                //    , new NpgsqlParameter("@fromDate", fromDate.Date)
-                //    , new NpgsqlParameter("@toDate", toDate.Date)
-                //    , new NpgsqlParameter("@cashId", cashId)
-                //    , new NpgsqlParameter("@yrId", yrId)).ToList();
-                #endregion
-
-                #region  linq
-                //List<rptFinReceiptAndCharges> RnCFromTo = await (
-                //    from fv in CSISContext.Fin_Voucher
-                //    join fvt in CSISContext.Fin_Voucher_Trn on fv.Voc_Id equals fvt.Voc_Id
-                //    join led in CSISContext.Fin_Ledger on fvt.Led_Id equals led.Led_Id
-                //    where fv.Voc_Date.Date >= fromDate.Date
-                //       && fv.Voc_Date.Date <= toDate.Date
-                //       && fvt.FinVocTr_Delete == false
-                //       && fv.Voc_Delete == false
-                //       && fv.BrCode == brCode
-                //       && fvt.BrCode == brCode
-                //       && fvt.Led_Id != cashId
-                //       && fvt.Yr_Id == yrId
-                //       && fv.Yr_Id == yrId
-                //       && fv.Voc_Status == "V"
-                //       && fvt.Voc_Status == "V"
-                //    group fvt by fvt.Led_Id into g
-                //    select new rptFinReceiptAndCharges
-                //    {
-                //        Led_Id = g.Key,
-                //        Dur_Rpt = g.Sum(x => x.Voc_Rpt),
-                //        Dur_Pmt = g.Sum(x => x.Voc_Pmt)
-                //    }).ToListAsync();
-                List<rptFinReceiptAndCharges> RnCFromTo = await (
-                   from fv in CSISContext.Fin_Voucher
-                   join fvt in CSISContext.Fin_Voucher_Trn on fv.Voc_Id equals fvt.Voc_Id
-                   join led in CSISContext.Fin_Ledger on fvt.Led_Id equals led.Led_Id
-                   where fv.Voc_Date.Date >= fromDate.Date
-                      && fv.Voc_Date.Date <= toDate.Date
-                      && fvt.FinVocTr_Delete == false
-                      && fv.Voc_Delete == false
-                      && fv.BrCode == brCode
-                      && fvt.BrCode == brCode
-                      && fvt.Led_Id != cashId
-                      && fvt.Yr_Id == yrId
-                      && fv.Yr_Id == yrId
-                      && fv.Voc_Status == "V"
-                      && fvt.Voc_Status == "V"
-                   group fvt by new
-                   {
-                       fvt.Led_Id,
-                       led.Led_Name
-                   } into g
-                   select new rptFinReceiptAndCharges
-                   {
-                       Led_Id = g.Key.Led_Id,
-                       Led_Name = g.Key.Led_Name,
-                       Dur_Rpt = g.Sum(x => x.Voc_Rpt),
-                       Dur_Pmt = g.Sum(x => x.Voc_Pmt)
-                   }).ToListAsync();
-                #endregion 
-
-                if (RnCFromTo != null)
-                {
-                    RnCList.AddRange(RnCFromTo);
-                }
-
-                #region query
-                //List<rptFinReceiptAndCharges> RnCBeg = CSISContext.Database.SqlQueryRaw<rptFinReceiptAndCharges>(
-                //        @"SELECT Fin_voucher_tr.led_id AS Led_Id, 
-                //        Sum(Fin_voucher_tr.voc_rpt) AS Beg_Rpt, 
-                //        Sum(Fin_voucher_tr.voc_pmt) AS Beg_Pmt
-                //        FROM Fin_Voucher INNER JOIN Fin_voucher_tr ON Fin_Voucher.Voc_Id = Fin_voucher_tr.voc_Id
-                //        WHERE CAST(Fin_Voucher.Voc_Date AS date) < @fromDate
-                //        AND Fin_voucher_tr.FinVocTr_Delete = false AND Fin_Voucher.Voc_Delete = false AND Fin_voucher_tr.led_id != @cashId
-                //        AND Fin_voucher_tr.yr_id = @yrId AND Fin_Voucher.Yr_Id = @yrId
-                //        GROUP BY Fin_voucher_tr.led_id"
-                //        , new NpgsqlParameter("@fromDate", fromDate.Date)
-                //        , new NpgsqlParameter("@cashId", cashId)
-                //        , new NpgsqlParameter("@yrId", yrId)).ToList();
-                #endregion
-
-                #region linq
-                List<rptFinReceiptAndCharges> RnCBeg = await (
-                    from fv in CSISContext.Fin_Voucher
-                    join fvt in CSISContext.Fin_Voucher_Trn on fv.Voc_Id equals fvt.Voc_Id
-                    join led in CSISContext.Fin_Ledger on fvt.Led_Id equals led.Led_Id
-                    where fv.Voc_Date.Date < fromDate.Date
-                       && fvt.FinVocTr_Delete == false
-                       && fv.Voc_Delete == false
-                       && fv.BrCode == brCode
-                       && fvt.BrCode == brCode
-                       && fvt.Led_Id != cashId
-                       && fvt.Yr_Id == yrId
-                       && fv.Yr_Id == yrId
-                       && fv.Voc_Status == "V"
-                       && fvt.Voc_Status == "V"
-                    group fvt by new
-                    {
-                        fvt.Led_Id,
-                        led.Led_Name
-                    } into g
-                    select new rptFinReceiptAndCharges
-                    {
-                        Led_Id = g.Key.Led_Id,
-                        Led_Name = g.Key.Led_Name,
-                        Beg_Rpt = g.Sum(x => x.Voc_Rpt),
-                        Beg_Pmt = g.Sum(x => x.Voc_Pmt)
-                    }).ToListAsync();
-                #endregion 
-
-                if (RnCBeg != null)
-                {
-                    RnCList.AddRange(RnCBeg);
-                }
-                RnCList = (from x in RnCList
-                           join led in CSISContext.Fin_Ledger on x.Led_Id equals led.Led_Id
-                            where led.BrCode == brCode
-                           group x by new
-                           {
-                               x.Led_Id,
-                               x.Grp_Id,
-                               x.Led_Name
-                           } into g
-                           select new rptFinReceiptAndCharges
-                           {
-                               Led_Id = g.Key.Led_Id,
-                               Led_Name = g.Key.Led_Name,
-                               Beg_Rpt = g.Sum(trn => trn.Beg_Rpt),
-                               Beg_Pmt = g.Sum(trn => trn.Beg_Pmt),
-                               Dur_Rpt = g.Sum(trn => trn.Dur_Rpt),
-                               Dur_Pmt = g.Sum(trn => trn.Dur_Pmt)
-                           }).ToList();
-
-                foreach (var rnc in RnCList)
-                {
-                    rnc.Tot_Rpt = rnc.Beg_Rpt + rnc.Dur_Rpt;
-                    rnc.Tot_Pmt = rnc.Beg_Pmt + rnc.Dur_Pmt;
-                }
-
-                #region to be developed in handler
-                //double RptBegOB = context.FinLedgerTrns.Where(x => x.Led_Id.Value == cashId && x.LedgerTrn_Delete == false && x.Yr_Id.Value == yrId).Select(x => x.OB_Amt.Value).FirstOrDefault();
-                //double RptDurOB = dbAccounts.GetLedgerBalance(cashId, yrId, fromDate);
-                //double PmtDurCB = dbAccounts.GetLedgerBalance(cashId, yrId, toDate.AddDays(1));
-                //RncListFinal = (from x in RnCList
-                //                join led in context.FinLedgers on x.Led_Id equals led.Led_Id
-                //                join grp in context.FinLedgerGrps on led.Grp_Id equals grp.Grp_Id
-                //                select new rptFinReceiptAndCharges
-                //                {
-                //                    Led_Id = x.Led_Id,
-                //                    Led_Name = led.Led_Name,
-                //                    Fnl_Id = (int)grp.Fnl_Id,
-                //                    Grp_Id = led.Grp_Id.Value,
-                //                    Grp_Name = grp.Grp_Name,
-                //                    Beg_Rpt = x.Beg_Rpt,
-                //                    Beg_Pmt = x.Beg_Pmt,
-                //                    Dur_Rpt = x.Dur_Rpt,
-                //                    Dur_Pmt = x.Dur_Pmt,
-                //                    Tot_Rpt = x.Tot_Rpt,
-                //                    Tot_Pmt = x.Tot_Pmt,
-                //                    Rpt_Dur_OB = RptDurOB,
-                //                    Rpt_Beg_OB = RptBegOB,
-                //                    Pmt_End_CB = PmtDurCB
-                //                }).ToList();
-                #endregion 
-            }
             catch (Exception)
             {
                 throw;
             }
-            return RnCList;
+            return glListFinal;
+        }
+
+        public async Task<List<rptFinReceiptAndCharges>> GetReceiptAndCharges(DateTime fromDate, DateTime toDate, decimal yrId, string brCode)
+        {
+            var cash = await CSISContext.Map_General.Where(m => m.BrCode == brCode)
+                .Select(m => m.Cash_Led_Id).FirstAsync();
+            var start = fromDate.Date;
+            var end = toDate.Date.AddDays(1);
+            var postings = from v in CSISContext.Fin_Voucher
+                           join t in CSISContext.Fin_Voucher_Trn on v.Voc_Id equals t.Voc_Id
+                           where v.BrCode == brCode && t.BrCode == brCode && v.Yr_Id == yrId && t.Yr_Id == yrId
+                              && !v.Voc_Delete && !t.FinVocTr_Delete && v.Voc_Status == "V" && t.Voc_Status == "V"
+                              && v.Voc_Date < end
+                           select new { t.Led_Id, v.Voc_Date, t.Voc_Rpt, t.Voc_Pmt };
+
+            var cashOpening = await CSISContext.Fin_Ledger_Trn
+                .Where(t => t.BrCode == brCode && t.Yr_Id == yrId && t.Led_Id == cash && !t.LedgerTrn_Delete)
+                .SumAsync(t => t.OB_Amt);
+            var cashMovements = await postings.Where(t => t.Led_Id == cash).GroupBy(t => t.Led_Id)
+                .Select(g => new
+                {
+                    Before = g.Sum(t => t.Voc_Date < start ? t.Voc_Rpt - t.Voc_Pmt : 0),
+                    Through = g.Sum(t => t.Voc_Rpt - t.Voc_Pmt)
+                }).SingleOrDefaultAsync();
+
+            var rows = await (from t in postings
+                              join l in CSISContext.Fin_Ledger on t.Led_Id equals l.Led_Id
+                              join g in CSISContext.Fin_Ledger_Grp on l.Grp_Id equals g.Grp_Id
+                              where l.BrCode == brCode && g.BrCode == brCode && l.Led_Id != cash
+                              group t by new { g.Grp_Id, g.Grp_Name, g.Grp_SlNo, l.Led_Id, l.Led_Name, l.Led_SlNo } into lines
+                              orderby lines.Key.Grp_SlNo, lines.Key.Grp_Id, lines.Key.Led_SlNo, lines.Key.Led_Id
+                              select new rptFinReceiptAndCharges
+                              {
+                                  Grp_Id = lines.Key.Grp_Id, Grp_Name = lines.Key.Grp_Name,
+                                  Led_Id = lines.Key.Led_Id, Led_Name = lines.Key.Led_Name,
+                                  Beg_Rpt = lines.Sum(t => t.Voc_Date < start ? t.Voc_Rpt : 0),
+                                  Beg_Pmt = lines.Sum(t => t.Voc_Date < start ? t.Voc_Pmt : 0),
+                                  Dur_Rpt = lines.Sum(t => t.Voc_Date >= start ? t.Voc_Rpt : 0),
+                                  Dur_Pmt = lines.Sum(t => t.Voc_Date >= start ? t.Voc_Pmt : 0),
+                                  Tot_Rpt = lines.Sum(t => t.Voc_Rpt), Tot_Pmt = lines.Sum(t => t.Voc_Pmt)
+                              }).ToListAsync();
+
+            // The layout reads these three cash balances in its report footer.
+            if (rows.Count == 0 && cashOpening != 0) rows.Add(new rptFinReceiptAndCharges());
+            foreach (var row in rows)
+            {
+                row.Rpt_Beg_OB = cashOpening;
+                row.Rpt_Dur_OB = cashOpening + (cashMovements?.Before ?? 0);
+                row.Pmt_End_CB = cashOpening + (cashMovements?.Through ?? 0);
+            }
+            return rows;
         }
 
         public async Task<List<rptFinBalanceSheet>> GetBalanceSheet(DateTime fromDate, DateTime toDate, decimal yrId,string brCode)

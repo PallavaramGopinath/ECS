@@ -13,6 +13,8 @@ namespace Infin8.Coapp.BusinessLogic
     {
         Task<List<DropdownItem>> GetReportNameList(int grpId,string brCode);
 
+        Task<Reports_Master?> GetAccountReport(int reportId, string branch);
+
         #region Report name and id
         Task<int> GetReportId(string reportName);
         Task<Reports_Master> GetReportNameWithSignature(int reportId);

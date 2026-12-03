@@ -77,14 +77,14 @@ namespace Infin8.Coapp.BusinessLogic
             return await _unitOfWork.Accounts.GetLedgerOBAndCBAmount(ledId, yrId, toDate, brCode);
         }
 
-        public async Task<double> GetPreviousPayment(decimal ledId, decimal yrId, DateTime dateUpto)
+        public async Task<double> GetPreviousPayment(decimal ledId, decimal yrId, DateTime dateUpto, string brCode)
         {
-            return await _unitOfWork.Accounts.GetPreviousPayment(ledId, yrId, dateUpto);
+            return await _unitOfWork.Accounts.GetPreviousPayment(ledId, yrId, dateUpto, brCode);
         }
 
-        public async Task<double> GetPreviousReceipt(decimal ledId, decimal yrId, DateTime dateUpto)
+        public async Task<double> GetPreviousReceipt(decimal ledId, decimal yrId, DateTime dateUpto, string brCode)
         {
-            return await _unitOfWork.Accounts.GetPreviousReceipt(ledId, yrId, dateUpto);
+            return await _unitOfWork.Accounts.GetPreviousReceipt(ledId, yrId, dateUpto, brCode);
         }
 
         public async Task<bool> UpdateLedgerBalance(decimal yrId, DateTime fromDate, DateTime toDate, string brCode)

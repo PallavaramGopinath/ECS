@@ -92,17 +92,9 @@ namespace Infin8.Coapp.API.Controllers
         [Route("GetReportNameList/{grpId:int}/{brCode}")]
         public async Task<ActionResult<List<DropdownItem>>> GetReportNameList(int grpId, string brCode)
         {
-            List<DropdownItem> rptList = new();
-            var response = await _reportHandler.GetReportNameList(grpId, brCode);
-            if (response.Count > 0)
-            {
-                rptList = response.ToList();
-                return Ok(rptList);
-            }
-            else
-            {
-                return NotFound();
-            }
+            var reports = await _reportHandler.GetReportNameList(grpId, brCode);
+            if (grpId != 3 && reports.Count == 0) return NotFound();
+            return Ok(reports);
         }
         #region Status
         [HttpGet]
