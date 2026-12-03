@@ -92,9 +92,8 @@ namespace Infin8.Coapp.API.Controllers
         [Route("GetReportNameList/{grpId:int}/{brCode}")]
         public async Task<ActionResult<List<DropdownItem>>> GetReportNameList(int grpId, string brCode)
         {
-            var reports = await _reportHandler.GetReportNameList(grpId, brCode);
-            if (grpId != 3 && reports.Count == 0) return NotFound();
-            return Ok(reports);
+            // An empty list is a valid answer: the page says no reports are configured instead of failing.
+            return Ok(await _reportHandler.GetReportNameList(grpId, brCode));
         }
         #region Status
         [HttpGet]

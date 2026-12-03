@@ -100,9 +100,49 @@ namespace Infin8.Coapp.BusinessLogic
             return await _unitOfWork.ReportsMember.GetMemberList(asOnDate, memberTypeList, memberStatus, brCode);
         }
 
-        public async Task<List<rptMemberRegister>> GetMemberRegister(decimal memId)
+        /// <summary>
+        /// Member register (report 11): one row per valid share-capital movement of each member numbered
+        /// fromMemNo..toMemNo, with the running share balance (Rpt - Pmt) and dividend balance (IntCalc - IntPaid).
+        /// A member with no movements gets one row of particulars with no Trn_Date.
+        /// </summary>
+        public async Task<List<rptMemberRegister>> GetMemberRegisterAsync(string fromMemNo, string toMemNo, string brCode)
         {
-            return await _unitOfWork.ReportsMember.GetMemberRegister(memId);
+            var members = await _unitOfWork.ReportsMember.GetMemberRegisterMembersAsync(fromMemNo, toMemNo, brCode);
+            if (members.Count == 0) return members;
+            var movements = (await _unitOfWork.ReportsMember.GetMemberRegisterTransactionsAsync(members.Select(m => m.Mem_Id), brCode))
+                .ToLookup(t => t.Mem_Id);
+
+            var rows = new List<rptMemberRegister>();
+            foreach (var member in members)
+            {
+                member.MemberTypeName = member.MemberType switch
+                {
+                    1 => "A Class Member", 2 => "Associate Member", 3 => "Non Member", 4 => "Staff", _ => null
+                };
+                member.MemberStatusName ??= member.MemberStatus switch { 1 => "Active", 2 => "Non-Active", _ => null };
+                if (!movements[member.Mem_Id].Any())
+                {
+                    rows.Add(member);
+                    continue;
+                }
+                double shareBalance = 0, dividendBalance = 0;
+                foreach (var trn in movements[member.Mem_Id])
+                {
+                    shareBalance += trn.Rpt_Amt - trn.Pmt_Amt;
+                    dividendBalance += trn.IntCalc_Amt - trn.IntPaid_Amt;
+                    var row = member.CopyParticulars();
+                    row.Trn_Date = trn.Trn_Date;
+                    row.Rpt_Amt = trn.Rpt_Amt;
+                    row.Pmt_Amt = trn.Pmt_Amt;
+                    row.Bal_Amt = Math.Round(shareBalance, 2);
+                    row.IntCalc_Amt = trn.IntCalc_Amt;
+                    row.IntCalc_Date = trn.IntCalc_Date;
+                    row.IntPaid_Amt = trn.IntPaid_Amt;
+                    row.Int_Bal = Math.Round(dividendBalance, 2);
+                    rows.Add(row);
+                }
+            }
+            return rows;
         }
 
         public async Task<List<rptMemberVoutersList>> GetMemberVoutersList(DateTime asOnDate, List<int> memberTypeList, List<int> memberStatusList, int minimumSCBalance, string brCode)
@@ -148,14 +188,6 @@ namespace Infin8.Coapp.BusinessLogic
         {
             var memberList = await GetMemberVoutersList(asOnDate ,memberTypeList, new List<int> { memberStatus }, minimumSCBalance , brCode);
             var memberListEnumerable = memberList as IEnumerable<rptMemberVoutersList> ?? memberList.ToList();
-            var pdfAsBytes = _createReportsHandler.CreateLocalReport(datasetName, reportStream, memberListEnumerable, parameters);
-            return pdfAsBytes;
-        }
-
-        public async Task<byte[]> GetMemberRegisterToPrintAsBytes(string datasetName, decimal memId,  FileStream reportStream, Dictionary<string, string> parameters)
-        {
-            var memberRegister = await GetMemberRegister(memId);
-            var memberListEnumerable = memberRegister as IEnumerable<rptMemberRegister> ?? memberRegister.ToList();
             var pdfAsBytes = _createReportsHandler.CreateLocalReport(datasetName, reportStream, memberListEnumerable, parameters);
             return pdfAsBytes;
         }

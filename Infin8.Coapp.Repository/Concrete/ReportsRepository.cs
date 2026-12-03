@@ -33,11 +33,11 @@ namespace Infin8.Coapp.Repository
         {
             var group = CSISContext.Reports_Master.AsNoTracking().Where(r => r.ReportGrp_Id == groupId);
             var local = group.Where(r => r.BrCode == branch);
-            if (groupId != 3)
-                return local.Where(r => !r.ReportDelete);
 
-            // ECS installations retain the standard Accounts layouts under the original catalogue
-            // branch. An explicit local group (even an entirely disabled one) takes precedence.
+            // report_id is the table's primary key, so the report catalogue exists once per database and the
+            // pages pick reports by id. ECS installations keep it under the original catalogue branch; every
+            // other ECS branch uses it for any group in which it has no rows of its own. An explicit local
+            // group (even an entirely disabled one) takes precedence.
             const string ecsCatalogueBranch = "11005";
             return group.Where(r => !r.ReportDelete && (r.BrCode == branch ||
                 (r.BrCode == ecsCatalogueBranch && !local.Any() &&
