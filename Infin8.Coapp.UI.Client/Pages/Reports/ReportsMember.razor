@@ -1,7 +1,7 @@
 ﻿@inherits ReportExportPage
 @page "/report-member"
 
-<h3>ReportsMember</h3>
+<h3>Member Reports</h3>
 @using Infin8.Coapp.Dto
 @inject IJSRuntime JSRuntime
 @inject HttpClient _httpClient
@@ -28,7 +28,7 @@ else
     <div class="card mt-2">
         <div class="card-body">
             <div class="row">
-                <div class="col-md-2">
+                <div class="col-md-6">
                     <div class="form-group">
                         <label>Select Report</label>
                         <InputSelect class="form-select shadow-none"
@@ -40,16 +40,48 @@ else
                                 <option value="@rpt.Value">@rpt.Text</option>
                             }
                         </InputSelect>
+                        @if (reportList.Count == 0)
+                        {
+                            <div class="form-text text-danger">No member reports are configured for this branch.</div>
+                        }
                     </div>
                 </div>
             </div>
         </div>
     </div>
 
+    <!-- Member number range (Member Register prints one member per page) -->
+    @if (isMemberRange)
+    {
+        <div class="card mt-2">
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-2">
+                        <label>From Member No</label>
+                        <InputText class="form-control shadow-none" @bind-Value="fromMemNo" @bind-Value:after="LookupFromMember" />
+                    </div>
+                    <div class="col-md-4">
+                        <label>Member Name</label>
+                        <input class="form-control shadow-none" disabled value="@fromMemName" />
+                    </div>
+                    <div class="col-md-2">
+                        <label>To Member No</label>
+                        <InputText class="form-control shadow-none" @bind-Value="toMemNo" @bind-Value:after="LookupToMember" />
+                    </div>
+                    <div class="col-md-4">
+                        <label>Member Name</label>
+                        <input class="form-control shadow-none" disabled value="@toMemName" />
+                    </div>
+                </div>
+                <div class="form-text">Enter the same number in both boxes to print one member. At most 500 members at a time.</div>
+            </div>
+        </div>
+    }
+
     <!-- Select Member -->
     @if (isMemberNo)
     {
-        <div class-card mt-2>
+        <div class="card mt-2">
             <div class="card-body">
                 <div class="row">
                     <div class="col-md-2">
@@ -62,7 +94,7 @@ else
                         <label>Member Name</label>
                         <InputText class="form-control shadow-none"
                                    disabled="true"
-                                   @bind-Value="memDetails.FatherName" />
+                                   @bind-Value="memDetails.MemberName" />
                     </div>
                     <div class="col-md-2">
                         <button type="button" class="btn btn-primary mt-3" @onclick="HandleMemberNo">
@@ -201,7 +233,7 @@ else
         <CatalogueReportOptions @key="rptObject.ReportId" @ref="catalogueOptions" ReportId="rptObject.ReportId"
             From="rptObject.FromDate" To="rptObject.AsOnDate" />
     }
-    <ReportExportButtons ShowRdlc="@(rptObject.ReportId != 12)" Disabled="@(isPrintDisbled || (isMemberTypeStatus && selectedItems.Count == 0))" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
+    <ReportExportButtons ShowRdlc="@(rptObject.ReportId != 12)" Disabled="@(isPrintDisbled || (isMemberTypeStatus && selectedItems.Count == 0) || (isMemberRange && (string.IsNullOrWhiteSpace(fromMemNo) || string.IsNullOrWhiteSpace(toMemNo))))" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
 }
 <!-- Show spinner while loading data -->
 @if (_isFetchingData)
@@ -225,7 +257,8 @@ else
     private bool isSearching = false;
     private bool isVoutersList = false;
     private bool isMemberTypeStatus = false;
-    private bool isFromMemNoToMemNo = false;
+    private bool isMemberRange = false;
+    private string? fromMemNo, toMemNo, fromMemName, toMemName;
     private List<MemberType> selectedItems = new List<MemberType>();
 
     private List<DropdownItem> reportList = new();
@@ -313,7 +346,7 @@ else
 
     private void handlerSelectRportName()
     {
-        isBetweenDates = isAsonDate = isMemberNo = isMemberTypeStatus = isVoutersList = false;
+        isBetweenDates = isAsonDate = isMemberNo = isMemberTypeStatus = isVoutersList = isMemberRange = false;
         isPrintDisbled = rptObject.ReportId == 0;
         try
         {
@@ -344,8 +377,8 @@ else
                     isAsonDate = true;
                     isMemberTypeStatus = true;
                     break;
-                case 11:    /// Member admission register
-                    isMemberNo = true;
+                case 11:    /// Member register: a range of members, one per page
+                    isMemberRange = true;
                     break;
                 case 121:   /// Member Vouters List
                     isVoutersList = true;
@@ -370,6 +403,29 @@ else
             Console.WriteLine(ex.Message);
         }
     }
+
+    private async Task<string?> MemberName(string? memberNo)
+    {
+        if (string.IsNullOrWhiteSpace(memberNo)) return null;
+        try
+        {
+            var mem = await _httpClient.GetFromJsonAsync<MemberDetailsVM>($"api/Member/GetMemberDetails/{Uri.EscapeDataString(memberNo.Trim())}/{rptObject.BrCode}");
+            return mem is { Mem_Id: > 0 } ? mem.MemberName : "Member not found";
+        }
+        catch (Exception) { return "Member not found"; }
+    }
+
+    private async Task LookupFromMember()
+    {
+        fromMemName = await MemberName(fromMemNo);
+        if (string.IsNullOrWhiteSpace(toMemNo))
+        {
+            toMemNo = fromMemNo;
+            toMemName = fromMemName;
+        }
+    }
+
+    private async Task LookupToMember() => toMemName = await MemberName(toMemNo);
 
     private async Task HandleMemberNo()
     {
@@ -506,7 +562,8 @@ else
     }
     private async Task Print_MemberRegister()
     {
-        await PrintReport($"api/ReportsMember/GetMemberRegister/{rptObject.Mem_Id}/{rptObject.ReportId}/{rptObject.BrCode}");
+        await PrintReport($"api/ReportsMember/GetMemberRegister?fromMemNo={Uri.EscapeDataString(fromMemNo!.Trim())}" +
+            $"&toMemNo={Uri.EscapeDataString(toMemNo!.Trim())}&reportId={rptObject.ReportId}&brCode={rptObject.BrCode}");
     }
     private async Task Print_MemberAddress()
     {

@@ -3,6 +3,7 @@ using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Repository;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Reporting.NETCore;
 
 namespace Infin8.Coapp.UI.Controllers
 {
@@ -146,25 +147,42 @@ namespace Infin8.Coapp.UI.Controllers
             return pdfReport;
         }
 
+        /// <summary>
+        /// Member register (report 11) for members numbered fromMemNo..toMemNo, one member per page. Print PDF and
+        /// Download Excel use <see cref="MemberRegisterExport"/>; Print (RDLC) uses MemberRegister.rdlc (Windows hosts only).
+        /// </summary>
         [HttpGet]
-        [Route("GetMemberRegister/{memId:decimal}/{reportId:int}/{brCode}")]
-        public async Task<byte[]> GetMemberRegister(decimal memId, int reportId,string brCode)
+        [Route("GetMemberRegister")]
+        public async Task<IActionResult> GetMemberRegister([FromQuery] string? fromMemNo, [FromQuery] string? toMemNo,
+            [FromQuery] int reportId, [FromQuery] string brCode)
         {
+            const int maxMembers = 500;
+            if (string.IsNullOrWhiteSpace(fromMemNo) || string.IsNullOrWhiteSpace(toMemNo)) return BadRequest("Enter the member number range.");
+            fromMemNo = fromMemNo.Trim();
+            toMemNo = toMemNo.Trim();
+            var rows = await _reportsMemberHandler.GetMemberRegisterAsync(fromMemNo, toMemNo, brCode);
+            if (rows.Count == 0) return BadRequest("No members in this range.");
+            if (rows.Select(r => r.Mem_Id).Distinct().Count() > maxMembers) return BadRequest($"Print at most {maxMembers} members at a time.");
+
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
-            //var kyc = await _reportsMemberHandler.GetMemberKYC(memId);
-            var parameters = new Dictionary<string, string>
+            if (_output.Format is "pdf" or "xlsx")
             {
-                { "paramSocietyName", societyName }
-            };
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            using (FileStream stream = System.IO.File.OpenRead(path))
-            {
-                pdfAsBytes = await _reportsMemberHandler.GetMemberRegisterToPrintAsBytes("Ds_MemberRegister", memId, stream, parameters);
+                _output.Title = report.ReportName?.Trim();
+                var bytes = MemberRegisterExport.Write(_output.Format, societyName, fromMemNo, toMemNo, this.GetUserInfoDto().CurrentDate,
+                    rows, path => _output.ReadPhoto(path), report.FirstSignature, report.SecondSignature, report.ThirdSignature);
+                return File(bytes, _output.Format == "pdf" ? "application/pdf" : Infin8.Coapp.Utility.SingleSheetWorkbook.ContentType);
             }
-            var pdfReport = CreatePDFAsBytes(pdfAsBytes);
-            return pdfReport;
+
+            // MemberRegister.rdlc binds the photo as bytes (Fields!PhotoImage); one array per member is shared by its rows.
+            foreach (var member in rows.GroupBy(r => r.Mem_Id))
+            {
+                var photo = _output.ReadPhoto(member.First().MemberPhoto);
+                foreach (var row in member) row.PhotoImage = photo;
+            }
+            var path = Path.Combine(_webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
+            var pdf = _output.Render(path, [new ReportParameter("paramSocietyName", societyName)], new ReportDataSource("Ds_MemberRegister", rows));
+            return File(pdf, "application/pdf");
         }
 
         [HttpGet]
