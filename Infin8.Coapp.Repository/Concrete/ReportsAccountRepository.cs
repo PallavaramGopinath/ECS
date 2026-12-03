@@ -199,7 +199,7 @@ namespace Infin8.Coapp.Repository
                                                   led.BrCode == brCode &&
                                                   tr.Voc_Status == "V" &&
                                                   vr.Voc_Status == "V"
-                                            orderby vr.Voc_Date, led.Led_SlNo, vr.Voc_Rpt_SlNo, vr.Voc_Pmt_SlNo
+                                            orderby vr.Voc_Date, led.Led_SlNo, vr.Voc_Rpt_SlNo, vr.Voc_Pmt_SlNo, vr.Voc_Id, tr.Voc_Trn_Id
                                             select new rptDayBook2
                                             {
                                                 voc_rpt_No = vr.Voc_Rpt_No,

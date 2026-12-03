@@ -142,7 +142,7 @@ internal static class ReportFiles
         return output.ToArray();
     }
 
-    private static List<string> Wrap(string text, float width, SKFont font)
+    internal static List<string> Wrap(string text, float width, SKFont font)
     {
         var result = new List<string>();
         foreach (var paragraph in text.Replace("\r", "").Split('\n'))

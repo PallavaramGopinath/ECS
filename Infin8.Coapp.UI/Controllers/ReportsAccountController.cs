@@ -46,7 +46,8 @@ public class ReportsAccountController(ReportOutput output, IWebHostEnvironment e
         var year = request.YrId;
         if (reportId != 31 && (from == default || to < from))
             return BadRequest("Select a valid reporting period.");
-        var parameters = new List<ReportParameter> { new("paramSocietyName", await general.GetSocietyName(branch)) };
+        var society = await general.GetSocietyName(branch);
+        var parameters = new List<ReportParameter> { new("paramSocietyName", society) };
         if (reportId is 32 or 33 or 34)
         {
             parameters.Add(new("ParamFirstSignature", report.FirstSignature ?? ""));
@@ -70,7 +71,14 @@ public class ReportsAccountController(ReportOutput output, IWebHostEnvironment e
                 data = new("Ds_ChittaBook", receipts.Concat(payments).ToList());
                 break;
             case 33:
-                data = new("Ds_DayBook", await accounts.GetDayBook(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), year, branch));
+                var dayBook = await accounts.GetDayBook(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), year, branch);
+                if (output.Format is "pdf" or "xlsx")
+                {
+                    output.Title = report.ReportName;
+                    var export = DayBookExport.Write(output.Format, society, branch, from, to, dayBook);
+                    return File(export, output.Format == "pdf" ? "application/pdf" : Infin8.Coapp.Utility.SingleSheetWorkbook.ContentType);
+                }
+                data = new("Ds_DayBook", dayBook);
                 break;
             case 34:
                 if (request.LedgerList is not { Count: > 0 }) return BadRequest("Select at least one ledger.");
