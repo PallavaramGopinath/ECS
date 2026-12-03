@@ -64,9 +64,9 @@ Use one row per selection. The Browser cell covers the PDF and Excel pair. The W
 
 | ID and option | Inputs | Expected result | Browser | Windows RDLC |
 | --- | --- | --- | --- | --- |
-| 1 · Member Share Capital Date-wise | October period | 741 source rows, 734 subtotal/total rows | ☐ | ☐ |
-| 2 · Member Suspense Creditors Date-wise | October period | 21 source rows, 22 subtotal/total rows | ☐ | ☐ |
-| 3 · Member Suspense Debtors Date-wise | October period | 1 source row, 2 subtotal/total rows | ☐ | ☐ |
+| 1 · Member Share Capital Date-wise | October period | 15 A4 portrait pages, 733 members, grand total closing 2,75,64,610.00, signatures on the last page | ☐ | ☐ |
+| 2 · Member Suspense Creditors Date-wise | October period | 1 page, 2 ledger totals and an abstract, grand total 8,76,864.00 | ☐ | ☐ |
+| 3 · Member Suspense Debtors Date-wise | October period | 1 page, 1 member, grand total 24,131.00, Payments column before Receipts | ☐ | ☐ |
 | 5 · Member Share Capital Outstanding - Mem-wise | 30 October balance | 733 source rows, 2 subtotal/total rows | ☐ | ☐ |
 | 6 · Member Suspense Creditors Outstanding - Led-wise | 30 October balance | 21 source rows, 3 subtotal/total rows | ☐ | ☐ |
 | 7 · Member Suspense Debtors Outstanding - Led-wise | 30 October balance | 1 source row, 2 subtotal/total rows | ☐ | ☐ |

@@ -60,9 +60,9 @@ The prior columns describe the original action on this menu. “RDLC” identifi
 
 | ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
 | ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
-| 1 | Member Share Capital Date-wise | `MemberTransaction.rdlc` | RDLC | No | Yes | Yes | 53 | 741 source rows, 734 subtotal/total rows checked |
-| 2 | Member Suspense Creditors Date-wise | `MemberTransaction.rdlc` | RDLC | No | Yes | Yes | 2 | 21 source rows, 22 subtotal/total rows checked |
-| 3 | Member Suspense Debtors Date-wise | `MemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |
+| 1 | Member Share Capital Date-wise | `MemberTransaction.rdlc` → `MemberTransactionStatementExport` | RDLC | No | Yes | Yes | 15 | 741 source rows, 733 members. Opening 2,72,89,710 + receipts 2,74,900 − payments 0 = closing 2,75,64,610, matching SQL. Was 53 pages. |
+| 2 | Member Suspense Creditors Date-wise | `MemberTransaction.rdlc` → `MemberTransactionStatementExport` | RDLC | No | Yes | Yes | 1 | 21 source rows, 21 members in 2 ledgers. Ledger totals 9,633 and 8,67,231 and the abstract grand total 8,76,864 match SQL. |
+| 3 | Member Suspense Debtors Date-wise | `MemberTransaction.rdlc` → `MemberTransactionStatementExport` | RDLC | No | Yes | Yes | 1 | 1 source row, 1 member. Grand total 24,131 matches SQL. Payments precede receipts, as in the RDLC. |
 | 5 | Member Share Capital Outstanding - Mem-wise | `MemberTransactionOS.rdlc` | RDLC | No | Yes | Yes | 17 | 733 source rows, 2 subtotal/total rows checked |
 | 6 | Member Suspense Creditors Outstanding - Led-wise | `MemberTransactionOS.rdlc` | RDLC | No | Yes | Yes | 1 | 21 source rows, 3 subtotal/total rows checked |
 | 7 | Member Suspense Debtors Outstanding - Led-wise | `MemberTransactionOS.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |

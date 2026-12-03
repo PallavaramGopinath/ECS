@@ -34,7 +34,8 @@ namespace Infin8.Coapp.Utility
             return CreateStyled(sheetName, worksheetXml, styles);
         }
 
-        public static byte[] CreateStyled(string sheetName, string worksheetXml, string stylesXml)
+        // printTitles is an A1 row range such as "$1:$6", repeated at the top of every printed page.
+        public static byte[] CreateStyled(string sheetName, string worksheetXml, string stylesXml, string? printTitles = null)
         {
             using var ms = new MemoryStream();
             using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
@@ -56,7 +57,10 @@ namespace Infin8.Coapp.Utility
                 Add(zip, "xl/workbook.xml",
                     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
                     "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
-                    $"<sheets><sheet name=\"{SecurityElement.Escape(sheetName)}\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
+                    $"<sheets><sheet name=\"{SecurityElement.Escape(sheetName)}\" sheetId=\"1\" r:id=\"rId1\"/></sheets>" +
+                    (printTitles == null ? "" : "<definedNames><definedName name=\"_xlnm.Print_Titles\" localSheetId=\"0\">" +
+                        SecurityElement.Escape($"'{sheetName.Replace("'", "''")}'!{printTitles}") + "</definedName></definedNames>") +
+                    "</workbook>");
                 Add(zip, "xl/_rels/workbook.xml.rels",
                     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
                     "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
