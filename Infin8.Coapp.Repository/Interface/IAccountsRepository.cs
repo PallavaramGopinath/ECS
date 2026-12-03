@@ -10,7 +10,7 @@ namespace Infin8.Coapp.Repository
 {
     public interface IAccountsRepository
     {
-        Task<List<StatementLedgerBalance>> StatementLedgers(string branch, decimal year, DateTime start, DateTime through);
+        Task<List<StatementLedgerBalance>> StatementLedgers(string branch, decimal year, DateTime start, DateTime through, bool profitAndLossOnly = false);
         Task<List<AccountLedgerBalance>> ExplorerLedgers(string branch, decimal year, DateTime start, DateTime through);
         Task<List<AccountDayMovement>> ExplorerDays(string branch, decimal year, DateTime start, DateTime through, decimal ledgerId);
         Task<List<AccountVoucherMovement>> ExplorerVouchers(string branch, decimal year, DateTime start, DateTime through, decimal ledgerId);

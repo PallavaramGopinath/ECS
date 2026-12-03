@@ -11,7 +11,7 @@ internal sealed class RegisterLayout(string sheetName, float left, float top, fl
 {
     internal enum Paper { PortraitA4, LandscapeLegal, LandscapeA4 }
     internal enum Style { Text, Heading, Amount, BoldAmount, Title, Date, RightHeading, Signature, CenterSignature,
-        LedgerDate, OpeningAmount, CenterHeading, Month, RightSignature, Serial, DateHeading, Section, CheckAmount, AsOn, ColumnHeading, Alert }
+        LedgerDate, OpeningAmount, CenterHeading, Month, RightSignature, Serial, DateHeading, Section, CheckAmount, AsOn, ColumnHeading, Alert, Accounting, BoldAccounting }
     internal sealed record Cell(object? Value, Style Style = Style.Text, int Span = 1, int RowSpan = 1);
     internal sealed record Row(float Height, params Cell[] Cells)
     {
@@ -24,10 +24,10 @@ internal sealed class RegisterLayout(string sheetName, float left, float top, fl
         _ => throw new ArgumentException("Unsupported register format.", nameof(format))
     };
 
-    private static bool IsBold(Style style) => style is Style.Heading or Style.Month or Style.RightHeading or Style.CenterHeading or Style.OpeningAmount or Style.BoldAmount or Style.Title or Style.Date or Style.DateHeading or Style.Section or Style.AsOn or Style.ColumnHeading or Style.Alert;
+    private static bool IsBold(Style style) => style is Style.BoldAccounting or Style.Heading or Style.Month or Style.RightHeading or Style.CenterHeading or Style.OpeningAmount or Style.BoldAmount or Style.Title or Style.Date or Style.DateHeading or Style.Section or Style.AsOn or Style.ColumnHeading or Style.Alert;
     private static bool HasBorder(Style style) => style is not (Style.Title or Style.Signature or Style.CenterSignature or Style.RightSignature);
     private static SKTextAlign Alignment(Style style) => style switch {
-        Style.Amount or Style.BoldAmount or Style.OpeningAmount or Style.RightHeading or Style.RightSignature or Style.Serial or Style.DateHeading or Style.CheckAmount or Style.AsOn or Style.Alert => SKTextAlign.Right,
+        Style.Accounting or Style.BoldAccounting or Style.Amount or Style.BoldAmount or Style.OpeningAmount or Style.RightHeading or Style.RightSignature or Style.Serial or Style.DateHeading or Style.CheckAmount or Style.AsOn or Style.Alert => SKTextAlign.Right,
         Style.Date or Style.Title or Style.CenterSignature or Style.CenterHeading or Style.Section => SKTextAlign.Center,
         _ => SKTextAlign.Left
     };
@@ -73,6 +73,7 @@ internal sealed class RegisterLayout(string sheetName, float left, float top, fl
                         DateTime date when cell.Style == Style.AsOn => $"As on\n{date:dd-MM-yyyy} (₹)",
                         DateTime date when cell.Style is Style.LedgerDate or Style.DateHeading => date.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
                         DateTime date => date.ToString("'CHITTA BOOK DATE 'dd-MM-yyyy", CultureInfo.InvariantCulture),
+                        decimal amount when cell.Style is Style.Accounting or Style.BoldAccounting => ProfitLossStatement.Amount(amount),
                         decimal amount => ComparativeBalanceSheet.Amount(amount, cell.Style == Style.CheckAmount),
                         double amount => amount.ToString(cell.Style == Style.OpeningAmount ? "0.##" : "0.00", CultureInfo.InvariantCulture),
                         _ => cell.Value?.ToString() ?? ""
@@ -173,23 +174,24 @@ internal sealed class RegisterLayout(string sheetName, float left, float top, fl
             new XElement(ns + "sz", new XAttribute("val", fontSize)), new XElement(ns + "name", new XAttribute("val", "Arial")));
         XElement Format(Style style) => new(ns + "xf",
             new XAttribute("numFmtId", style switch {
-                Style.Date => 164, Style.LedgerDate or Style.DateHeading => 165, Style.AsOn => 166,
+                Style.Accounting or Style.BoldAccounting => 168, Style.Date => 164, Style.LedgerDate or Style.DateHeading => 165, Style.AsOn => 166,
                 Style.Amount or Style.BoldAmount or Style.CheckAmount => paper == Paper.LandscapeA4 ? 167 : 2, _ => 0 }),
             new XAttribute("fontId", style == Style.Alert ? 2 : IsBold(style) ? 1 : 0), new XAttribute("fillId", style is Style.AsOn or Style.ColumnHeading ? 2 : 0),
             new XAttribute("borderId", HasBorder(style) ? 1 : 0), new XAttribute("xfId", 0),
             new XAttribute("applyNumberFormat", 1), new XAttribute("applyFont", 1), new XAttribute("applyBorder", 1),
             new XAttribute("applyAlignment", 1), new XElement(ns + "alignment",
                 new XAttribute("horizontal", Alignment(style).ToString().ToLowerInvariant()), new XAttribute("vertical", style is Style.Month or Style.Section ? "top" : "center"),
-                new XAttribute("wrapText", style is Style.Amount or Style.BoldAmount ? 0 : 1)));
+                new XAttribute("wrapText", style is Style.Accounting or Style.BoldAccounting or Style.Amount or Style.BoldAmount ? 0 : 1)));
         var standard = new XElement(ns + "xf", new XAttribute("numFmtId", 0), new XAttribute("fontId", 0),
             new XAttribute("fillId", 0), new XAttribute("borderId", 0));
         var styles = Enum.GetValues<Style>();
         return new XElement(ns + "styleSheet",
-            new XElement(ns + "numFmts", new XAttribute("count", 4), new XElement(ns + "numFmt",
+            new XElement(ns + "numFmts", new XAttribute("count", 5), new XElement(ns + "numFmt",
                 new XAttribute("numFmtId", 164), new XAttribute("formatCode", "\"CHITTA BOOK DATE \"dd-mm-yyyy")),
                 new XElement(ns + "numFmt", new XAttribute("numFmtId", 165), new XAttribute("formatCode", "dd-mm-yyyy")),
                 new XElement(ns + "numFmt", new XAttribute("numFmtId", 166), new XAttribute("formatCode", "dd-mm-yyyy\" (₹)\"")),
-                new XElement(ns + "numFmt", new XAttribute("numFmtId", 167), new XAttribute("formatCode", "[$-4009]#,##0.00"))),
+                new XElement(ns + "numFmt", new XAttribute("numFmtId", 167), new XAttribute("formatCode", "[$-4009]#,##0.00")),
+                new XElement(ns + "numFmt", new XAttribute("numFmtId", 168), new XAttribute("formatCode", "[$-4009]#,##0.00;([$-4009]#,##0.00);\"–\""))),
             new XElement(ns + "fonts", new XAttribute("count", 3), Font(false), Font(true), Font(true, true)),
             new XElement(ns + "fills", new XAttribute("count", 3), new[] { "none","gray125" }.Select(p =>
                 new XElement(ns + "fill", new XElement(ns + "patternFill", new XAttribute("patternType", p)))),
