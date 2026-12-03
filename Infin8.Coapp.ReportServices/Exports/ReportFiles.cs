@@ -74,9 +74,10 @@ internal static class ReportFiles
             canvas = document.BeginPage(width, height);
             y = table.TopMargin > 0 ? table.TopMargin : 25;
             if (positionedLabels) return;
+            // Society, report header and title, centred over the table.
             foreach (var title in table.Heading)
                 foreach (var line in Wrap(title, usable, bold))
-                { y += lineHeight; canvas.DrawText(line, margin, y, SKTextAlign.Left, bold, ink); }
+                { y += lineHeight; canvas.DrawText(line, margin + usable / 2, y, SKTextAlign.Center, bold, ink); }
             y += 7;
             canvas.DrawText($"Page {page}", width - right, height - 10, SKTextAlign.Right, regular, ink);
         }

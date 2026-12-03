@@ -37,7 +37,7 @@ public static class ReportWorkbook
                     string code = cell.NumberFormat == "d" ? "dd-mm-yyyy" : cell.NumberFormat.Replace("'₹'", "\"₹\"");
                     var format = (code, bold);
                     if (!formats.Contains(format)) formats.Add(format);
-                    return 6 + formats.IndexOf(format);
+                    return 7 + formats.IndexOf(format);
                 }
                 if (cell.Value is DateTime date && date.Year >= 1900)
                     c.Add(new XAttribute("s", Style(5)), new XElement(ns + "v", date.ToOADate()));
@@ -51,7 +51,15 @@ public static class ReportWorkbook
             }
             data.Add(element);
         }
-        foreach (var title in headings) AddRow(new([new(title, widths.Length)], Emphasis: true));
+        // Headings span the table and are centred over it (style 6).
+        foreach (var title in headings)
+        {
+            var reference = "A" + ++rowNumber;
+            if (widths.Length > 1) merges.Add(new XElement(ns + "mergeCell", new XAttribute("ref", $"{reference}:{Column(widths.Length - 1)}{rowNumber}")));
+            data.Add(new XElement(ns + "row", new XAttribute("r", rowNumber), new XElement(ns + "c", new XAttribute("r", reference),
+                new XAttribute("t", "inlineStr"), new XAttribute("s", 6),
+                new XElement(ns + "is", new XElement(ns + "t", title)))));
+        }
         foreach (var row in rows) AddRow(row);
         var sheet = new XElement(ns + "worksheet", new XElement(ns + "cols", widths.Select((w, i) =>
             new XElement(ns + "col", new XAttribute("min", i + 1), new XAttribute("max", i + 1),
