@@ -38,7 +38,7 @@ All 21 workbooks and all 22 PDF pages opened. For the 19 layout-based options, 9
 
 Three corrections were retested. The final-accounts loan layout now uses period disbursements in its Payment column. The RD-loan schedule includes its loan type and reporting dates in the heading. The above-limit report determines eligibility and closure as of the selected date. A full repayment of 600,000 on 31 October left the 30 October report intact.
 
-**Pending acceptance checks.** The available Mac was a Mac Studio with an M4 Max. Staff sign-in, Safari print preview and physical printing on the requested Mac mini M4 remain pending, including alignment on preprinted FD stationery. A Windows RDLC printout comparison and visual review of every page remain pending.
+**Pending acceptance checks.** The available Mac was a Mac Studio with an M4 Max. Staff sign-in, Safari print preview and physical printing on the requested Mac mini M4 remain pending, including alignment on preprinted FD stationery. A Windows RDLC printout comparison and visual review of every page remain pending. Record these results in the [report export acceptance checklist](35-report-export-acceptance-checklist.md).
 
 ## Results by report option
 
