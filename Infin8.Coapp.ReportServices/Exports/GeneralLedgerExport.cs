@@ -1,7 +1,7 @@
 using System.Globalization;
 using Infin8.Coapp.Dto;
 using SkiaSharp;
-using static Infin8.Coapp.Reporting.PortraitRegister;
+using static Infin8.Coapp.Reporting.RegisterLayout;
 
 namespace Infin8.Coapp.Reporting;
 
@@ -84,6 +84,6 @@ public static class GeneralLedgerExport
             empty.Add(new(18, new Cell($"No postings for the selected ledgers from {from:dd-MM-yyyy} to {to:dd-MM-yyyy}.", Style.Text, 5)));
             pages.Add(empty);
         }
-        return new PortraitRegister("General Ledger", 75, Top, Widths).Write(format, pages, regular, bold);
+        return new RegisterLayout("General Ledger", 75, Top, Widths).Write(format, pages, regular, bold);
     }
 }

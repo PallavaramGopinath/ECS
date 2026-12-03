@@ -1,6 +1,6 @@
 using Infin8.Coapp.Dto;
 using SkiaSharp;
-using static Infin8.Coapp.Reporting.PortraitRegister;
+using static Infin8.Coapp.Reporting.RegisterLayout;
 
 namespace Infin8.Coapp.Reporting;
 
@@ -83,6 +83,6 @@ public static class ChittaBookExport
             Start(null);
             Add(new(18, new Cell($"No posted cash transactions from {from:dd-MM-yyyy} to {to:dd-MM-yyyy}.", Style.Text, 4)));
         }
-        return new PortraitRegister("Chitta Book", Left, Top, Widths).Write(format, pages, regular, bold);
+        return new RegisterLayout("Chitta Book", Left, Top, Widths).Write(format, pages, regular, bold);
     }
 }

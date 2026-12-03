@@ -5,10 +5,10 @@ using SkiaSharp;
 
 namespace Infin8.Coapp.Reporting;
 
-internal sealed class PortraitRegister(string sheetName, float left, float top, float[] widths)
+internal sealed class RegisterLayout(string sheetName, float left, float top, float[] widths, bool landscapeLegal = false)
 {
     internal enum Style { Text, Heading, Amount, BoldAmount, Title, Date, RightHeading, Signature, CenterSignature,
-        LedgerDate, OpeningAmount, CenterHeading, Month, RightSignature }
+        LedgerDate, OpeningAmount, CenterHeading, Month, RightSignature, Serial }
     internal sealed record Cell(object? Value, Style Style = Style.Text, int Span = 1, int RowSpan = 1);
     internal sealed record Row(float Height, params Cell[] Cells)
     {
@@ -24,7 +24,7 @@ internal sealed class PortraitRegister(string sheetName, float left, float top, 
     private static bool IsBold(Style style) => style is Style.Heading or Style.Month or Style.RightHeading or Style.CenterHeading or Style.OpeningAmount or Style.BoldAmount or Style.Title or Style.Date;
     private static bool HasBorder(Style style) => style is not (Style.Title or Style.Signature or Style.CenterSignature or Style.RightSignature);
     private static SKTextAlign Alignment(Style style) => style switch {
-        Style.Amount or Style.BoldAmount or Style.OpeningAmount or Style.RightHeading or Style.RightSignature => SKTextAlign.Right,
+        Style.Amount or Style.BoldAmount or Style.OpeningAmount or Style.RightHeading or Style.RightSignature or Style.Serial => SKTextAlign.Right,
         Style.Date or Style.Title or Style.CenterSignature or Style.CenterHeading => SKTextAlign.Center,
         _ => SKTextAlign.Left
     };
@@ -37,7 +37,7 @@ internal sealed class PortraitRegister(string sheetName, float left, float top, 
         using var ink = new SKPaint { Color = SKColors.Black, IsAntialias = true };
         foreach (var page in pages)
         {
-            var canvas = document.BeginPage(595.44f, 841.68f);
+            var canvas = document.BeginPage(landscapeLegal ? 1008 : 595.44f, landscapeLegal ? 612 : 841.68f);
             float y = top;
             for (var i = 0; i < page.Count; i++)
             {
@@ -108,7 +108,7 @@ internal sealed class PortraitRegister(string sheetName, float left, float top, 
                     if (cell.Span > 1 || cell.RowSpan > 1) merges.Add(new XElement(ns + "mergeCell",
                         new XAttribute("ref", address + ":" + (char)('A' + column + cell.Span - 1) + (rowNumber + cell.RowSpan - 1))));
                     var c = StyledCell(column, cell.Style);
-                    if (cell.Value is double number) c.Add(new XElement(ns + "v", number));
+                    if (cell.Value is double or int) c.Add(new XElement(ns + "v", cell.Value));
                     else if (cell.Value is DateTime date) c.Add(new XElement(ns + "v", date.ToOADate()));
                     else if (cell.Value != null) c.Add(new XAttribute("t", "inlineStr"),
                         new XElement(ns + "is", new XElement(ns + "t", cell.Value)));
@@ -128,7 +128,7 @@ internal sealed class PortraitRegister(string sheetName, float left, float top, 
             data, merges,
             new XElement(ns + "pageMargins", new XAttribute("left", left / 72), new XAttribute("right", .5),
                 new XAttribute("top", top / 72), new XAttribute("bottom", .65), new XAttribute("header", 0), new XAttribute("footer", 0)),
-            new XElement(ns + "pageSetup", new XAttribute("paperSize", 9), new XAttribute("orientation", "portrait"), new XAttribute("fitToWidth", 1), new XAttribute("fitToHeight", 0)));
+            new XElement(ns + "pageSetup", new XAttribute("paperSize", landscapeLegal ? 5 : 9), new XAttribute("orientation", landscapeLegal ? "landscape" : "portrait"), new XAttribute("fitToWidth", 1), new XAttribute("fitToHeight", 0)));
         if (breaks.HasElements)
         {
             breaks.SetAttributeValue("count", pages.Count - 1);

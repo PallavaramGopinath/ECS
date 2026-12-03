@@ -97,7 +97,10 @@ public class ReportsAccountController(ReportOutput output, IWebHostEnvironment e
                 break;
             case 35:
                 parameters.Add(new("paramReportHeader", $"{report.ReportName} from {from:dd-MM-yyyy} to {to:dd-MM-yyyy}"));
-                data = new("Ds_ReceiptAndCharges", await accounts.GetReceiptAndCharges(from, to, year, branch));
+                var receiptRows = await accounts.GetReceiptAndCharges(from, to, year, branch);
+                if (output.Format is "pdf" or "xlsx")
+                    return BookExport(ReceiptAndChargesExport.Write(output.Format, society, from, to, receiptRows));
+                data = new("Ds_ReceiptAndCharges", receiptRows);
                 break;
             case 37:
                 parameters.Add(new("paramFromDate", from.ToString("yyyy-MM-dd")));
