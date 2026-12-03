@@ -1,4 +1,5 @@
-﻿using Infin8.Coapp.BusinessLogic;
+﻿using Infin8.Coapp.Reporting;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Microsoft.AspNetCore.Http;
@@ -9,6 +10,7 @@ namespace Infin8.Coapp.UI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [ReportExport]
     public class ReportsEmployeeController : ControllerBase
     {
         private readonly IReportsHandler _reportHandler;
@@ -16,11 +18,13 @@ namespace Infin8.Coapp.UI.Controllers
         private readonly IReportsEmployeeHandler _reportsEmployeeHandler;
         private readonly IGeneralHandler _generalHandler;
         string societyName = "";
-        public ReportsEmployeeController(IReportsHandler reportsHandler,
+        private readonly ReportOutput _output;
+        public ReportsEmployeeController(ReportOutput output, IReportsHandler reportsHandler,
             IWebHostEnvironment webHostEnvironment,
             IReportsEmployeeHandler  reportsEmployeeHandler,
             IGeneralHandler generalHandler )
         {
+            _output = output;
             _reportHandler = reportsHandler;
             _webHostEnvironment = webHostEnvironment;
             _reportsEmployeeHandler = reportsEmployeeHandler;
@@ -40,17 +44,10 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptEmpPayBill> payList = new();
                
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
+
                 reportHeader = rptObject.ReportId == 66 ? "PAY BILL" : "OFFICE NOTE";
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
-                var payBillData = await _reportsEmployeeHandler.GetEmpPayBill(rptObject.Emp_Id, rptObject.Pay_Id);
+                var payBillData = await _reportsEmployeeHandler.GetEmpPayBill(rptObject.Emp_Id, rptObject.Pay_Id, rptObject.BrCode!);
                 if (payBillData != null && payBillData.Any())
                 {
                     payList = payBillData.ToList();
@@ -60,11 +57,9 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramSocietyName", societyName ) ,
                     new ReportParameter("paramReportHeader", reportHeader ) 
                 };
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_EmpPayBill", payList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_EmpPayBill", payList));
             }
             catch (Exception ex)
             {
@@ -87,17 +82,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptEmpPF> pfList = new List<rptEmpPF>();
                 string roiList = "";
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-               
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
                 (var resultPFList ,var resultRoiList )  = await _reportsEmployeeHandler.GetEmpPFLedger(rptObject.Emp_Id , rptObject.FromDate, rptObject.ToDate ,rptObject.BrCode! );
                 if (resultPFList != null && resultPFList.Any())
                 {
@@ -112,18 +97,16 @@ namespace Infin8.Coapp.UI.Controllers
                     pf.Total_Balance = pf.Pf_Balance + pf.Bpf_Balance;
                 }
                 var pfFirst = pfList.FirstOrDefault();
-                reportHeader = "Providend Fund Register for " + pfFirst!.MemberName + " From " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
+                reportHeader = "Providend Fund Register for " + pfFirst?.MemberName + " From " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
                 var parameters = new[]
                 {
                     new ReportParameter("paramSocietyName", societyName ) ,
                     new ReportParameter("paramReportHeader", reportHeader ),
                     new ReportParameter("paramRoiList", roiList )
                 };
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_EmpPFRegister", pfList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_EmpPFRegister", pfList));
             }
             catch (Exception ex)
             {
@@ -145,16 +128,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptEmp12MonthsSalary> payList = new();
                 //string roiList = "";
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
                 var result= await _reportsEmployeeHandler.GetEmployee12MonthsSalary(rptObject.FromDate, rptObject.ToDate, rptObject.BrCode!);
                 if (result != null && result.Any())
                 {
@@ -167,11 +141,9 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramSocietyName", societyName ) ,
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_SalaryForTheYear", payList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_SalaryForTheYear", payList));
             }
             catch (Exception ex)
             {

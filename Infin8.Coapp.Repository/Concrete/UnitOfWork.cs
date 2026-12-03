@@ -147,6 +147,7 @@ namespace Infin8.Coapp.Repository
         private ReportsTermDepositsRepository? _reportsTermDepositsRepository;
         private ReportsFinalAccountsRepository? _reportsFinalAccountsRepository;
         private ReportsEmployeeRepository? _reportsEmployeeRepository;
+        private CatalogueReportRepository? _catalogueReports;
         private ReportsGBRepository? _reportsGBRepository;
         #endregion
 
@@ -330,6 +331,7 @@ namespace Infin8.Coapp.Repository
         public IReportsTermDepositsRepository ReportsTermDeposits => _reportsTermDepositsRepository ??= new ReportsTermDepositsRepository(_context);
         public IReportsFinalAccountsRepository ReportsFinalAccounts => _reportsFinalAccountsRepository ??= new ReportsFinalAccountsRepository(_context);
         public IReportsEmployeeRepository ReportsEmployee => _reportsEmployeeRepository ??= new ReportsEmployeeRepository(_context);
+        public ICatalogueReportRepository CatalogueReports => _catalogueReports ??= new CatalogueReportRepository(_context);
         public IReportsGBRepository ReportsGB => _reportsGBRepository ??= new ReportsGBRepository(_context);
         #endregion
 

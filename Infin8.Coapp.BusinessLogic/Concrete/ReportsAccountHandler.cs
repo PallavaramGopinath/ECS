@@ -154,41 +154,36 @@ namespace Infin8.Coapp.BusinessLogic
             }
             return glListFinal;
         }
-        public async Task<List<rptFinBalanceSheet>> GetBalanceSheet(DateTime fromDate, DateTime toDate, decimal yrId,string brCode)
+        public async Task<List<rptFinBalanceSheet>> GetBalanceSheet(DateTime fromDate, DateTime toDate, decimal yrId, string brCode)
         {
-            List<rptFinBalanceSheet> balanceSheet = new List<rptFinBalanceSheet>();
-            try
-            {
-                if (!await _unitOfWork.Accounts.UpdateLedgerBalance(yrId, fromDate, toDate, brCode))
+            var balances = await _unitOfWork.Accounts.StatementLedgers(brCode, yrId, fromDate, toDate);
+            var net = balances.Where(b => b.FinalId == 3).Sum(b => Math.Round(b.Closing, 2))
+                - balances.Where(b => b.FinalId == 4).Sum(b => Math.Round(b.Closing, 2));
+            return balances.Where(b => b.FinalId <= 2).OrderBy(b => b.FinalId).ThenBy(b => b.GroupOrder).ThenBy(b => b.LedgerOrder)
+                .Select(b => new rptFinBalanceSheet
                 {
-                    return balanceSheet;
-                }
-                var balanceSheetTmp = await _unitOfWork.ReportsAccount.GetBalanceSheet(fromDate, toDate, yrId,brCode);
-                if(balanceSheetTmp != null) balanceSheet= balanceSheetTmp;
-            }
-            catch (Exception)
-            {
-                throw;
-            }
-            return balanceSheet;
+                    Led_Id = b.LedgerId, Led_Name = b.LedgerName, Grp_Id = b.GroupId, Grp_Name = b.GroupName,
+                    Fnl_Id = b.FinalId, Fnl_Name = b.FinalName, OB_Amt = (double)b.Opening, CB_Amt = (double)Math.Round(b.Closing, 2),
+                    Profit = (double)Math.Max(0, net), Loss = (double)Math.Max(0, -net)
+                }).ToList();
         }
-        public async Task<List<rptFinLossAndProfit>> GetLossAndProfit(DateTime fromDate, DateTime toDate, decimal yrId,string brCode)
+
+        public async Task<List<rptFinLossAndProfit>> GetLossAndProfit(DateTime fromDate, DateTime toDate, decimal yrId, string brCode)
         {
-            List<rptFinLossAndProfit> lossAndProfitList = new List<rptFinLossAndProfit>();
-            try
+            var balances = await _unitOfWork.Accounts.StatementLedgers(brCode, yrId, fromDate, toDate);
+            var ordered = balances.OrderBy(b => b.GroupId).ThenBy(b => b.LedgerId);
+            var expense = ordered.Where(b => b.FinalId == 4).ToList();
+            var income = ordered.Where(b => b.FinalId == 3).ToList();
+            return Enumerable.Range(0, Math.Max(expense.Count, income.Count)).Select(i =>
             {
-                if(! await _unitOfWork.Accounts.UpdateLedgerBalance(yrId,fromDate ,toDate ,brCode))
+                var left = expense.ElementAtOrDefault(i);
+                var right = income.ElementAtOrDefault(i);
+                return new rptFinLossAndProfit
                 {
-                    return lossAndProfitList;
-                }
-                var lpTmp = await _unitOfWork.ReportsAccount.GetLossAndProfit(fromDate, toDate, yrId,brCode);
-                if(lpTmp != null) lossAndProfitList = lpTmp;
-            }
-            catch (Exception)
-            {
-                throw;
-            }
-            return lossAndProfitList;
+                    LLed_Id = left?.LedgerId ?? 0, LLed_Name = left?.LedgerName, LAmount = (double)Math.Round(left?.Closing ?? 0, 2),
+                    PLed_Id = right?.LedgerId ?? 0, PLed_Name = right?.LedgerName, PAmount = (double)Math.Round(right?.Closing ?? 0, 2)
+                };
+            }).ToList();
         }
         public async Task<List<rptFinReceiptAndCharges>> GetReceiptAndCharges(DateTime fromDate, DateTime toDate, decimal yrId,string brCode)
         {

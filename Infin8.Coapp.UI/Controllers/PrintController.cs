@@ -1,4 +1,6 @@
-﻿using Infin8.Coapp.BusinessLogic;
+﻿using Infin8.Coapp.Reporting;
+using Infin8.Coapp.UI.Controllers;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Microsoft.AspNetCore.Http;
@@ -23,9 +25,11 @@ namespace Infin8.Coapp.API.Controllers
         private readonly IGeneralHandler _generalHandler;
         private readonly IWebHostEnvironment _webHostEnvironment;
         string societyName = "";
-        public PrintController(IReportsHandler reportsHandler,IUtilityHandler utilityHandler, 
+        private readonly ReportOutput _output;
+        public PrintController(ReportOutput output, IReportsHandler reportsHandler,IUtilityHandler utilityHandler,
             IGeneralHandler generalHandler, IWebHostEnvironment webHostEnvironment)
         {
+            _output = output;
             _webHostEnvironment = webHostEnvironment;
             _reportHandler = reportsHandler;
             _utilityHandler = utilityHandler;
@@ -418,6 +422,7 @@ namespace Infin8.Coapp.API.Controllers
 
         [HttpPost]
         [Route("print-fdbond")]
+        [ReportExport]
         public async Task<FileContentResult> Print_FDBond([FromBody] rptReceiptObject rptObject)
         {
             Reports_Master report = new();
@@ -427,18 +432,9 @@ namespace Infin8.Coapp.API.Controllers
             {
                 societyName = await _generalHandler.GetSocietyName(rptObject.brCode!);
                 report = await _reportHandler.GetReportNameWithSignature(116);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
-
-                var fdBondData = await _reportHandler.GetFDBondPreprinted(rptObject.vocId); ///  .GetFDPaymentList(rptObject.vocId);
+                var fdBondData = await _reportHandler.GetFDBondPreprinted(rptObject.vocId, rptObject.DepositId, rptObject.brCode); ///  .GetFDPaymentList(rptObject.vocId);
                 if (fdBondData != null) 
                 {
                     fDBond = fdBondData;
@@ -454,9 +450,8 @@ namespace Infin8.Coapp.API.Controllers
                     new ReportParameter("ParamThirdSignature", report.ThirdSignature )
                 };
 
-                localReport.DataSources.Add(new ReportDataSource("Ds_FDBond", dth));
-                localReport.SetParameters(parameters);
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_FDBond", dth));
             }
             catch (Exception ex)
             {
@@ -470,6 +465,7 @@ namespace Infin8.Coapp.API.Controllers
         /// <summary>Dividend payment list for one dividend payment voucher (report 146; status DVP / DVPM).</summary>
         [HttpPost]
         [Route("print-dividend-paymentlist")]
+        [ReportExport]
         public async Task<IActionResult> Print_DividendPaymentList([FromBody] rptReceiptObject rptObject)
         {
             string brCode = rptObject.brCode ?? "";
@@ -502,47 +498,65 @@ namespace Infin8.Coapp.API.Controllers
         /// <summary>FD bond on plain paper with the society's name and address (report 147): report 116's data, another layout.</summary>
         [HttpPost]
         [Route("print-fdbond-plain")]
+        [ReportExport]
         public async Task<IActionResult> Print_FDBondPlain([FromBody] rptReceiptObject rptObject)
         {
             string brCode = rptObject.brCode ?? "";
             var report = await _reportHandler.GetReportNameWithSignature(147);
-            var bond = await _reportHandler.GetFDBondPreprinted(rptObject.vocId) ?? new rptFDBond();
+            var bond = await _reportHandler.GetFDBondPreprinted(rptObject.vocId, rptObject.DepositId, rptObject.brCode) ?? new rptFDBond();
             var society = await _generalHandler.GetSocietyData(brCode);
             string withAddress = string.Join(", ", new[] { society?.Bank_Name, society?.Bank_Address, society?.Bank_Address2, society?.Bank_City, society?.Bank_Pincode }
                 .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
-            var localReport = new LocalReport { EnableExternalImages = true };
-            using (FileStream stream = System.IO.File.OpenRead(Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "")))
-            {
-                localReport.LoadReportDefinition(stream);
-            }
-            localReport.DataSources.Add(new ReportDataSource("Ds_FDBond", ObjectToDataTable(bond)));
-            localReport.SetParameters(new[]
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
+            return File(_output.Render(path, new[]
             {
                 new ReportParameter("paramSocietyName", society?.Bank_Name ?? ""),
                 new ReportParameter("ParamFirstSignature", report.FirstSignature ?? ""),
                 new ReportParameter("ParamSecondSignature", report.SecondSignature ?? ""),
                 new ReportParameter("ParamThirdSignature", report.ThirdSignature ?? ""),
                 new ReportParameter("ParamSocietyNameWithAddress", withAddress)
-            });
-            return File(localReport.Render("PDF"), "application/pdf");
+            },
+                    new ReportDataSource("Ds_FDBond", ObjectToDataTable(bond))), "application/pdf");
+        }
+
+        [HttpPost("export-fd-bonds"), ReportExport]
+        public async Task<IActionResult> ExportBonds(rptReportTDObject request)
+        {
+            if (_output.Format == null || request.ReportId is not (116 or 147) || request.TDList?.Count is not > 0)
+                return BadRequest("Select at least one fixed deposit.");
+            var choices = await _reportHandler.GetFDBondVouchersAsync(request.FromDate, request.ToDate, request.BrCode!, useDepositId: true);
+            var allowed = choices.Select(c => decimal.Parse(c.Value!)).ToHashSet();
+            var bonds = new List<rptFDBond>();
+            foreach (var id in request.TDList.Distinct())
+            {
+                if (!allowed.Contains(id)) return BadRequest("Refresh the fixed deposit selection.");
+                var bond = await _reportHandler.GetFDBondPreprinted(0, id, request.BrCode);
+                if (string.IsNullOrWhiteSpace(bond?.TD_No)) return NotFound();
+                bonds.Add(bond);
+            }
+            var society = await _generalHandler.GetSocietyData(request.BrCode!);
+            var report = await _reportHandler.GetReportNameWithSignature(request.ReportId);
+            var layout = _output.Layout(request.ReportId, report.ReportName, report.ReportFileName);
+            string address = string.Join(", ", new[] { society?.Bank_Name, society?.Bank_Address, society?.Bank_Address2,
+                society?.Bank_City, society?.Bank_Pincode }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
+            var parameters = new[] { new ReportParameter("paramSocietyName", society?.Bank_Name ?? ""),
+                new ReportParameter("ParamSocietyNameWithAddress", address), new ReportParameter("ParamFirstSignature", report.FirstSignature ?? ""),
+                new ReportParameter("ParamSecondSignature", report.SecondSignature ?? ""), new ReportParameter("ParamThirdSignature", report.ThirdSignature ?? "") };
+            return File(_output.Render(Path.Combine(_webHostEnvironment.ContentRootPath, "Reports", layout),
+                parameters, new ReportDataSource("Ds_FDBond", bonds)), "application/octet-stream");
         }
 
         /// <summary>Fixed deposits opened between two dates (yyyy-MM-dd), voucher id / FD number, for the bond reprint picker.</summary>
         [HttpGet]
         [Route("FDBondVouchers/{fromDate}/{toDate}/{brCode}")]
-        public async Task<List<DropdownItem>> FDBondVouchers(DateTime fromDate, DateTime toDate, string brCode) =>
-            await _reportHandler.GetFDBondVouchersAsync(fromDate, toDate, brCode);
+        public async Task<List<DropdownItem>> FDBondVouchers(DateTime fromDate, DateTime toDate, string brCode, bool useDepositId = false) =>
+            await _reportHandler.GetFDBondVouchersAsync(fromDate, toDate, brCode, useDepositId);
 
         private IActionResult RenderList(Reports_Master report, string dataSet, System.Collections.IEnumerable rows, ReportParameter[] parameters)
         {
-            var localReport = new LocalReport { EnableExternalImages = true };
-            using (FileStream stream = System.IO.File.OpenRead(Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "")))
-            {
-                localReport.LoadReportDefinition(stream);
-            }
-            localReport.DataSources.Add(new ReportDataSource(dataSet, rows));
-            localReport.SetParameters(parameters);
-            return File(localReport.Render("PDF"), "application/pdf");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
+                return File(_output.Render(path, parameters,
+                    new ReportDataSource(dataSet, rows)), "application/pdf");
         }
 
         [HttpPost]

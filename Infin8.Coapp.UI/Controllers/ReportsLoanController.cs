@@ -1,4 +1,5 @@
-﻿using Infin8.Coapp.BusinessLogic;
+﻿using Infin8.Coapp.Reporting;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
@@ -10,6 +11,7 @@ namespace Infin8.Coapp.UI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [ReportExport]
     public class ReportsLoanController : ControllerBase
     {
         private readonly IReportsHandler _reportHandler;
@@ -17,10 +19,12 @@ namespace Infin8.Coapp.UI.Controllers
         private readonly IReportsLoanHandler _reportsLoanHandler;
         private readonly IGeneralHandler _generalHandler;
         string societyName = "";
-        public ReportsLoanController(IWebHostEnvironment webHostEnvironment,
+        private readonly ReportOutput _output;
+        public ReportsLoanController(ReportOutput output, IWebHostEnvironment webHostEnvironment,
             IReportsLoanHandler reportsLoanHandler, IReportsHandler reportsHandler,
             IGeneralHandler generalHandler)
         {
+            _output = output;
             _reportsLoanHandler = reportsLoanHandler;
             _webHostEnvironment = webHostEnvironment;
             _generalHandler = generalHandler;
@@ -43,7 +47,7 @@ namespace Infin8.Coapp.UI.Controllers
                 //societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 societyName = await _generalHandler.GetSocietyName(brCode);
                 report = await _reportHandler.GetReportNameWithSignature(reportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
                 reportHeader = "Fixed Deposit Loan outstanding as on " + asOnDate;
                 var parameters = new Dictionary<string, string>
                 {
@@ -79,7 +83,7 @@ namespace Infin8.Coapp.UI.Controllers
                 //societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 societyName = await _generalHandler.GetSocietyName(brCode);
                 report = await _reportHandler.GetReportNameWithSignature(reportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
                 switch(loanType)
                 {
                     case 3:
@@ -135,7 +139,7 @@ namespace Infin8.Coapp.UI.Controllers
             DateTime.TryParse(fromDate, out DateTime from);
             DateTime.TryParse(toDate, out DateTime to);
             var report = await _reportHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(_webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(_webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var parameters = new Dictionary<string, string>
             {
                 { "paramSocietyName", await _generalHandler.GetSocietyName(brCode) },
@@ -156,7 +160,7 @@ namespace Infin8.Coapp.UI.Controllers
         {
             DateTime.TryParse(asOnDate, out DateTime asOn);
             var report = await _reportHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(_webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(_webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var parameters = new Dictionary<string, string>
             {
                 { "paramSocietyName", await _generalHandler.GetSocietyName(brCode) },
@@ -184,7 +188,7 @@ namespace Infin8.Coapp.UI.Controllers
             var loanIds = rptObject.LoanNoList ?? new List<decimal>();
             if (loanIds.Count == 0) return BadRequest("Select at least one loan.");
             var report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-            var path = Path.Combine(_webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(_webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var parameters = new Dictionary<string, string>
             {
                 { "paramSocietyName", await _generalHandler.GetSocietyName(rptObject.BrCode ?? "") },

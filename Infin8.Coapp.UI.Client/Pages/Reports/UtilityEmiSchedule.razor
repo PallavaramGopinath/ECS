@@ -1,3 +1,4 @@
+@inherits ReportExportPage
 @page "/utility-emi-schedule"
 @* Loan repayment (EMI) schedule, report 126. The schedule is computed here and again on the server with the
    same EmiScheduleCalculator, so the screen and the print always agree. *@
@@ -77,60 +78,22 @@ else
     </div>
 }
 
-@if (!string.IsNullOrEmpty(printError))
-{
-    <div class="alert alert-danger mt-2">@printError</div>
-}
-<div class="mt-2">
-    <button type="button" class="btn btn-primary" disabled="@(invalid != null || isPrinting)" @onclick="Print">
-        <i class="bi bi-printer"></i> Print
-    </button>
-</div>
+<ReportExportButtons Disabled="@(invalid != null)" Busy="@ExportBusy" Error="@ExportError"
+                     OnExport='format => RunReport(format, () => PrintReport("api/ReportsUtility/print-emi", request))' />
 
 @code {
     private readonly rptReportEmiObject request = new() { InstalmentType = EmiScheduleCalculator.EqualInstalment };
     private List<rptUtlityEMI> schedule = new();
     private double instalment;
     private string? invalid = "Enter the principal.";
-    private string? printError;
-    private bool isPrinting;
     private static readonly CultureInfo IndianCulture = CreateIndianCulture();
 
     private void Recompute()
     {
-        printError = null;
         invalid = EmiScheduleCalculator.Validate(request);
         if (invalid != null) { schedule = new(); return; }
         instalment = EmiScheduleCalculator.InstalmentAmount(request);
         schedule = EmiScheduleCalculator.Schedule(request);
-    }
-
-    private async Task Print()
-    {
-        isPrinting = true;
-        printError = null;
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync("api/ReportsUtility/print-emi", request);
-            if (!response.IsSuccessStatusCode)
-            {
-                printError = response.StatusCode == HttpStatusCode.BadRequest
-                    ? (await response.Content.ReadAsStringAsync()).Trim('"')
-                    : $"Could not print the schedule ({(int)response.StatusCode}).";
-                return;
-            }
-            var bytes = await response.Content.ReadAsByteArrayAsync();
-            if (bytes.Length == 0) { printError = "The report server returned an empty PDF."; return; }
-            await JSRuntime.InvokeVoidAsync("openPdfInNewTab", Convert.ToBase64String(bytes));
-        }
-        catch (Exception ex)
-        {
-            printError = $"Could not print the schedule: {ex.Message}";
-        }
-        finally
-        {
-            isPrinting = false;
-        }
     }
 
     private static CultureInfo CreateIndianCulture()

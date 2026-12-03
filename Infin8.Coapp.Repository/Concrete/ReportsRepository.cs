@@ -789,12 +789,12 @@ namespace Infin8.Coapp.Repository
             return (fdPmtList,chequeDetails);
         }
 
-        public async Task<rptFDBond> GetFDBondPreprinted(decimal vocId)
+        public async Task<rptFDBond> GetFDBondPreprinted(decimal vocId, decimal? depositId = null, string? branch = null)
         {
             rptFDBond fDBond = new rptFDBond();
             try
             {
-                fDBond = await GetFDBondData(vocId);
+                fDBond = await GetFDBondData(vocId, depositId, branch);
 
                 switch (fDBond.InterestPayableFrequency)
                 {
@@ -864,7 +864,7 @@ namespace Infin8.Coapp.Repository
             return fDBond;
         }
 
-        public async Task<rptFDBond> GetFDBondData(decimal vocId)
+        public async Task<rptFDBond> GetFDBondData(decimal vocId, decimal? depositId = null, string? branch = null)
         {
             rptFDBond _bond = new rptFDBond();
             try
@@ -909,7 +909,8 @@ namespace Infin8.Coapp.Repository
                                    join mm in CSISContext.mem_master on tdm.Mem_Id equals mm.mem_id
                                    join fv in CSISContext.Fin_Voucher on tdm.Voc_Id equals fv.Voc_Id into fvGroup
                                    from fv in fvGroup.DefaultIfEmpty()
-                                   where tdm.Voc_Id == vocId
+                                   where (depositId == null ? tdm.Voc_Id == vocId : tdm.TD_Id == depositId && tdm.BrCode == branch)
+                                         && tds.BrCode == tdm.BrCode && mm.brcode == tdm.BrCode && fv.BrCode == tdm.BrCode
                                          && tdm.TD_Delete == false
                                          && fv.Voc_Delete == false
                                          && tdm.Voc_Status == "V"
@@ -1087,17 +1088,20 @@ namespace Infin8.Coapp.Repository
                           }).AsNoTracking().ToListAsync();
         }
 
-        public async Task<List<DropdownItem>> GetFDBondVouchersAsync(DateTime fromDate, DateTime toDate, string brCode)
+        public async Task<List<DropdownItem>> GetFDBondVouchersAsync(DateTime fromDate, DateTime toDate, string brCode, bool useDepositId = false)
         {
             DateTime periodFrom = fromDate.Date, periodEnd = toDate.Date.AddDays(1);
             var rows = await (from tm in CSISContext.TermDeposit_Master
                               join ts in CSISContext.TermDeposit_Schemes on tm.TDScheme_Id equals ts.TDScheme_Id
-                              where ts.TDSchemeType == "F" && !tm.TD_Delete && tm.Voc_Status == "V" && tm.Voc_Id > 0
+                              join v in CSISContext.Fin_Voucher on tm.Voc_Id equals v.Voc_Id
+                              join m in CSISContext.mem_master on tm.Mem_Id equals m.mem_id
+                              where v.BrCode == brCode && m.brcode == brCode && !v.Voc_Delete && v.Voc_Status == "V"
+                                    && ts.TDSchemeType == "F" && !tm.TD_Delete && tm.Voc_Status == "V" && tm.Voc_Id > 0
                                     && tm.AccountOpenDate >= periodFrom && tm.AccountOpenDate < periodEnd
                                     && tm.BrCode == brCode && ts.BrCode == brCode
                               orderby tm.TD_No
-                              select new { tm.Voc_Id, tm.TD_No, tm.TDH_Name }).AsNoTracking().ToListAsync();
-            return rows.Select(r => new DropdownItem { Value = r.Voc_Id.ToString(), Text = $"{r.TD_No} - {r.TDH_Name}" }).ToList();
+                              select new { tm.Voc_Id, tm.TD_Id, tm.TD_No, tm.TDH_Name }).AsNoTracking().ToListAsync();
+            return rows.Select(r => new DropdownItem { Value = (useDepositId ? r.TD_Id : r.Voc_Id).ToString(), Text = $"{r.TD_No} - {r.TDH_Name}" }).ToList();
         }
     }
 }

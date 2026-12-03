@@ -20,6 +20,14 @@ public class AccountLedgerBalance : AccountMovement
         opening + (ReceiptsIncreaseBalance ? receipts - payments : payments - receipts);
 }
 
+public class StatementLedgerBalance : AccountLedgerBalance
+{
+    public int FinalId { get; set; }
+    public string? FinalName { get; set; }
+    public int GroupOrder { get; set; }
+    public int LedgerOrder { get; set; }
+}
+
 public class AccountDayMovement : AccountMovement
 {
     public DateTime Date { get; set; }

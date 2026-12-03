@@ -24,10 +24,10 @@ namespace Infin8.Coapp.BusinessLogic
             return await _unitOfWork.ReportsEmployee.GetEmployee12MonthsSalary(fromDate, toDate, brCode);
         }
 
-        public async Task<List<rptEmpPayBill>> GetEmpPayBill(decimal empId, decimal payId)
+        public async Task<List<rptEmpPayBill>> GetEmpPayBill(decimal empId, decimal payId, string brCode)
         {
             List<rptEmpPayBill> payList= new List<rptEmpPayBill>(); 
-            var payListTmp =  await _unitOfWork.ReportsEmployee.GetEmpPayBill(empId, payId);
+            var payListTmp =  await _unitOfWork.ReportsEmployee.GetEmpPayBill(empId, payId, brCode);
             var schemeNames = payListTmp.Select(x => x.Scheme_Name).Distinct().ToList();
             if(payListTmp != null && payListTmp.Any()) payList = payListTmp;
             foreach (var schemes in payList.Where(x=> x.Pay_Component_Type == 3))

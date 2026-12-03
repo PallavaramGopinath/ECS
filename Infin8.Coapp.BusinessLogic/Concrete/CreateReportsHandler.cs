@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace Infin8.Coapp.BusinessLogic
 {
-    public class CreateReportsHandler : ICreateReportsHandler
+    public class CreateReportsHandler(ReportOutput output) : ICreateReportsHandler
     {
         //public byte[] CreateLocalReport(string dsName, Stream path, IEnumerable result, Dictionary<string, string> parameterDictionary)
         //{
@@ -16,7 +16,7 @@ namespace Infin8.Coapp.BusinessLogic
         //}
         public byte[] CreateLocalReport(string dsName, Stream path, IEnumerable result, Dictionary<string, string> parameterDictionary)
         {
-            //throw new NotImplementedException();
+            if (output.Format != null) return output.Export(path, parameterDictionary, new Microsoft.Reporting.NETCore.ReportDataSource(dsName, result));
             return MicrosoftReport.CreateLocalReport(dsName, path, result, parameterDictionary);
         }
     }

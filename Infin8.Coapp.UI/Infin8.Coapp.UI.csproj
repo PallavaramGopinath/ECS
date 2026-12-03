@@ -26,6 +26,7 @@
   </ItemGroup>
   
   <ItemGroup>
+    <None Update="Reports/**/*.rdlc" CopyToPublishDirectory="PreserveNewest" />
     <Folder Include="wwwroot\uploads\jewels\" />
   </ItemGroup>
   

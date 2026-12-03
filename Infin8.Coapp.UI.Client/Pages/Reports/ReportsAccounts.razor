@@ -1,4 +1,5 @@
-﻿@page "/report-accounts"
+﻿@inherits ReportExportPage
+@page "/report-accounts"
 @using Infin8.Coapp.Dto
 @* @rendermode @(new InteractiveServerRenderMode(prerender: false)) *@
 @inject IJSRuntime JSRuntime
@@ -32,6 +33,7 @@ else
                         <InputSelect class="form-select shadow-none"
                                      @bind-Value="rptAccObject.ReportId"
                                      @bind-Value:after="handlerSelectRportName">
+                            <option value="0">Select report</option>
                             @foreach (var rpt in reportList)
                             {
                                 <option value="@rpt.Value">@rpt.Text</option>
@@ -138,19 +140,7 @@ else
     }
 
     <!-- Button -->
-    <button type="button" class="btn btn-primary mt-3" disabled="@isPrintDisbled" @onclick="HandlePrint">
-        @* <i class="oi oi-print" aria-hidden="true"></i> *@
-        @if(_isFetchingData)
-        {
-            <span class="spinner-border spinner-border-sm" role="status" area-hidden="true"></span>
-            <span class="ps-2">Loading....</span>
-        }
-        else
-        {
-            <i class="oi oi-print" aria-hidden="true"></i>
-            <span class="ps-2">Print</span>
-        }
-    </button>
+    <ReportExportButtons Disabled="@isPrintDisbled" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
 }
 <!-- Show spinner while loading data -->
 
@@ -177,7 +167,6 @@ else
         BrCode = "11001"
     };
 
-    private byte[] fileBytes;
     private bool _isLoading = true;
     private bool isAsonDate = false;
     private bool isBetweenDates = false;
@@ -337,260 +326,64 @@ else
                     await Print_BalanceSheet();
                     break;
                 case 38:    /// Loss and profit statement
-                    await Print_LossAndProfit(); /// 2025-08-06 all zero shows (error)
+                    await Print_LossAndProfit();
                     break;
                 case 125:   /// Receipt during the year
                     break;
             }
         }
-        catch (Exception)
-        {
-            _isFetchingData = false;
-        }
-        _isFetchingData = false;
+        finally { _isFetchingData = false; }
     }
 
     private async Task Print_LedgerNameList()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportAccountObject>($"api/ReportsAccount/print-ledgerName", rptAccObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return;
-                }
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", Convert.ToBase64String(fileBytes));
-            }
-            else
-            {
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsAccount/print-ledgerName", rptAccObject);
     }
 
     private async Task Print_ChittaBook()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportAccountObject>($"api/ReportsAccount/print-chitta", rptAccObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsAccount/print-chitta", rptAccObject);
     }
 
     private async Task Print_DayBook()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportAccountObject>($"api/ReportsAccount/print-daybook", rptAccObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsAccount/print-daybook", rptAccObject);
     }
 
     private async Task Print_GeneralLedger()
     {
-        try
+        if (selectedLedgers != null)
         {
-            // rptAccObject.LedgerList!.Clear();
-            if (selectedLedgers != null)
-            {
-                rptAccObject.LedgerList = selectedLedgers
-                    .Select(item =>
-                    {
-                        // Use decimal.TryParse for safe conversion
-                        bool success = decimal.TryParse(item.Value, out decimal decimalValue);
-                        return new { success, decimalValue }; // Project to an anonymous type
-                    })
-                    .Where(parsed => parsed.success) // Filter out unsuccessful conversions
-                    .Select(parsed => parsed.decimalValue) // Select only the decimal value
-                    .ToList();
-            }
-            else
-            {
-                rptAccObject.LedgerList = new List<decimal>(); // Ensure the list is not null
-            }
-            var response = await _httpClient.PostAsJsonAsync<rptReportAccountObject>($"api/ReportsAccount/print-generalLedger", rptAccObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
+            rptAccObject.LedgerList = selectedLedgers
+                .Select(item =>
                 {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
 
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
+                bool success = decimal.TryParse(item.Value, out decimal decimalValue);
+                return new { success, decimalValue }; // Project to an anonymous type
+                })
+                .Where(parsed => parsed.success) // Filter out unsuccessful conversions
+                .Select(parsed => parsed.decimalValue) // Select only the decimal value
+                .ToList();
         }
-        catch (Exception ex)
+        else
         {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
+            rptAccObject.LedgerList = new List<decimal>(); // Ensure the list is not null
         }
+        await PrintReport("api/ReportsAccount/print-generalLedger", rptAccObject);
     }
 
     private async Task Print_ReceiptAndCharges()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportAccountObject>($"api/ReportsAccount/print-receiptAndCharges", rptAccObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-                // await JSRuntime.InvokeVoidAsync("openExcelInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsAccount/print-receiptAndCharges", rptAccObject);
     }
 
     private async Task Print_BalanceSheet()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportAccountObject>($"api/ReportsAccount/print-balanceSheet", rptAccObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsAccount/print-balanceSheet", rptAccObject);
     }
 
     private async Task Print_LossAndProfit()
     {
-        try
-        {
-
-            var response = await _httpClient.PostAsJsonAsync<rptReportAccountObject>($"api/ReportsAccount/print-lossAndProfit", rptAccObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsAccount/print-lossAndProfit", rptAccObject);
     }
 }

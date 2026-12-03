@@ -86,3 +86,34 @@ function printElement(elementId, title) {
     setTimeout(() => frame.remove(), 1000);
 }
 
+
+// Open during the user's click so browsers can retain the tab while the server builds the report.
+const reportPdfTabs = new Map();
+function reserveReportPdfTab() {
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) return null;
+    tab.opener = null;
+    tab.document.title = "Preparing PDF";
+    tab.document.body.textContent = "Preparing PDF…";
+    const key = String(performance.now());
+    reportPdfTabs.set(key, tab);
+    return key;
+}
+
+function releaseReportPdfTab(key) {
+    const tab = reportPdfTabs.get(key);
+    if (tab) tab.close();
+    reportPdfTabs.delete(key);
+}
+
+function showReportPdf(key, filename, bytes) {
+    const tab = reportPdfTabs.get(key);
+    reportPdfTabs.delete(key);
+    if (!tab || tab.closed) {
+        saveAsFile(filename, bytes, "application/pdf");
+        return;
+    }
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    tab.location.replace(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+}

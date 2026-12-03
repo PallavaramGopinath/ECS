@@ -1,0 +1,63 @@
+@using Infin8.Coapp.Dto
+@inject HttpClient Http
+
+@if (ChoiceLabel != null)
+{
+    <label class="form-label mt-2">@ChoiceLabel
+        <select class="form-select" @bind="selected" disabled="@loading">
+            <option value="0">Select @ChoiceLabel.ToLowerInvariant()</option>
+            @foreach (var option in choices) { <option value="@option.Value">@option.Text</option> }
+        </select>
+    </label>
+    @if (message != null) { <div role="status">@message</div> }
+}
+@if (ReportId == 108)
+{
+    @foreach (var person in applicants)
+    {
+        <div class="d-flex gap-2 align-items-end my-2" @key="person">
+            <label>Member number<input class="form-control" @bind="person.MemberNo" /></label>
+            <label>Gross pay<input class="form-control" type="number" min="0" @bind="person.GrossPay" /></label>
+            <label>Net pay<input class="form-control" type="number" min="0" @bind="person.NetPay" /></label>
+            <button type="button" class="btn btn-outline-secondary" @onclick="() => applicants.Remove(person)">Remove</button>
+        </div>
+    }
+    <button type="button" class="btn btn-outline-secondary" @onclick="() => applicants.Add(new())">Add applicant</button>
+}
+
+@code {
+    [Parameter] public int ReportId { get; set; }
+    [Parameter] public int LoanType { get; set; }
+    [Parameter] public DateTime From { get; set; }
+    [Parameter] public DateTime To { get; set; }
+    private string? ChoiceLabel => ReportId switch { 13 => "Fund-sharing period", 15 => "Sanction", 108 => "Loan scheme", 146 => "Dividend payment voucher", _ => null };
+    private string? loadedUrl, message;
+    private List<DropdownItem> choices = [];
+    private List<ReimbursementPay> applicants = [new()];
+    private decimal selected;
+    private bool loading;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var url = $"api/catalogue-reports/choices/{ReportId}?from={From:yyyy-MM-dd}&to={To:yyyy-MM-dd}&loanType={LoanType}";
+        if (loadedUrl == url) return;
+        loadedUrl = url;
+        selected = 0;
+        message = null;
+        choices = [];
+        if (ChoiceLabel == null) return;
+        loading = true;
+        try
+        {
+            var result = await Http.GetFromJsonAsync<List<DropdownItem>>(url) ?? [];
+            if (loadedUrl != url) return;
+            choices = result;
+            if (choices.Count == 0) message = "No choices for these filters.";
+        }
+        catch (HttpRequestException) { if (loadedUrl == url) message = "Could not load the choices."; }
+        finally { if (loadedUrl == url) loading = false; }
+    }
+
+    public CatalogueReportRequest Request() => new() { ReportId = ReportId, From = From, To = To, LoanType = LoanType,
+        SelectionId = selected, Applicants = ReportId == 108 ? applicants : [] };
+}

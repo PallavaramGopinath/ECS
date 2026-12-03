@@ -33,6 +33,8 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents()
     .AddInteractiveWebAssemblyComponents();
 builder.Services.AddControllers();
+builder.Services.AddScoped<Infin8.Coapp.Reporting.ReportOutput>();
+builder.Services.AddScoped<CatalogueReportHandler>();
 
 builder.Services.AddAntiforgery();
 

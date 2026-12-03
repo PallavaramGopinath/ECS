@@ -220,7 +220,7 @@ namespace Infin8.Coapp.Repository
             return loans;
         }
 
-        public  async Task<List<rptLoanDCB>> GetLoanDCB(DateTime fromDate, DateTime toDate,string brCode)
+        public  async Task<List<rptLoanDCB>> GetLoanDCB(DateTime fromDate, DateTime toDate,string brCode, int loanType)
         {
             
             List<rptLoanDCB> dcbList = new List<rptLoanDCB>();
@@ -249,7 +249,7 @@ namespace Infin8.Coapp.Repository
 	                        INNER JOIN Loan_Schemes ON Loan_Master.Scheme_Id = Loan_Schemes.Scheme_Id) 
 	                        INNER JOIN Mem_Master ON Loan_Master.mem_Id = Mem_Master.mem_Id 
 	                        Where Loan_Trn.Trn_Date <@fromDate  And Loan_Trn.TrnTr_Delete = false AND Loan_Master.Loan_Delete = false 
-                            And Loan_Master.Loan_Type in(1, 6) And Loan_Trn.brCode = @brCode AND Loan_Trn.voc_status = 'V' AND mem_master.brcode = @brCode
+                            And Loan_Master.Loan_Type = @loanType And Loan_Trn.brCode = @brCode AND Loan_Trn.voc_status = 'V' AND mem_master.brcode = @brCode AND Loan_Master.brcode = @brCode AND Loan_Schemes.brcode = @brCode
 	                        GROUP BY Loan_Trn.Loan_id, Loan_Master.Mem_Id,Loan_Master.Scheme_Id,Loan_Schemes.Scheme_Name,Loan_Master.Loan_No,Mem_Master.memberNo, Mem_Master.memberName, 
 	                        Mem_Master.PreAdd1 , Mem_Master.PreAdd2, Mem_Master.PreAdd3, Mem_Master.PrePin 
 	                        Having Sum(Loan_Trn.Disb_Amt) - Sum(Loan_Trn.PrlColl_Amt) > 0
@@ -261,7 +261,7 @@ namespace Infin8.Coapp.Repository
 	                        FROM ((Loan_Trn INNER JOIN Loan_Master ON Loan_Trn.Loan_id = Loan_Master.Loan_id) INNER JOIN Loan_Schemes ON Loan_Master.Scheme_Id = Loan_Schemes.Scheme_Id) 
 	                        INNER JOIN Mem_Master ON Loan_Master.mem_Id = Mem_Master.mem_Id 
 	                        WHERE Loan_Trn.Trn_Date >= @fromDate  AND Loan_Trn.Trn_Date <= @demandDate AND Loan_Trn.TrnTr_Delete = false AND Loan_Master.Loan_Delete = false 
-                            AND Loan_Master.Loan_Type In (1,6) And Loan_Trn.brCode = @brCode AND Loan_Trn.voc_status = 'V' AND mem_master.brcode = @brCode
+                            AND Loan_Master.Loan_Type = @loanType And Loan_Trn.brCode = @brCode AND Loan_Trn.voc_status = 'V' AND mem_master.brcode = @brCode AND Loan_Master.brcode = @brCode AND Loan_Schemes.brcode = @brCode
 	                        GROUP BY Loan_Trn.Loan_id, Loan_Master.Mem_Id,Loan_Master.Scheme_Id,Loan_Schemes.Scheme_Name,Loan_Master.Loan_No,Mem_Master.memberNo, Mem_Master.memberName, 
 	                        Mem_Master.PreAdd1 , Mem_Master.PreAdd2, Mem_Master.PreAdd3, Mem_Master.PrePin, Loan_Trn.Disb_Amt 
                         UNION
@@ -273,7 +273,7 @@ namespace Infin8.Coapp.Repository
 	                        FROM ((Loan_Trn INNER JOIN Loan_Master ON Loan_Trn.Loan_id = Loan_Master.Loan_id) INNER JOIN Loan_Schemes ON Loan_Master.Scheme_Id = Loan_Schemes.Scheme_Id) 
 	                        INNER JOIN Mem_Master ON Loan_Master.mem_Id = Mem_Master.mem_Id 
 	                        WHERE Loan_Trn.Trn_Date >= @fromDate  AND Loan_Trn.Trn_Date <= @toDate AND Loan_Trn.TrnTr_Delete = false AND Loan_Master.Loan_Delete = false 
-                            AND Loan_Master.Loan_Type  In (1,6)  And Loan_Trn.brCode = @brCode AND Loan_Trn.voc_status = 'V' AND mem_master.brcode = @brCode
+                            AND Loan_Master.Loan_Type = @loanType  And Loan_Trn.brCode = @brCode AND Loan_Trn.voc_status = 'V' AND mem_master.brcode = @brCode AND Loan_Master.brcode = @brCode AND Loan_Schemes.brcode = @brCode
 	                        GROUP BY Loan_Trn.Loan_id, Loan_Master.Mem_Id,Loan_Master.Scheme_Id,Loan_Schemes.Scheme_Name,Loan_Master.Loan_No,Mem_Master.memberNo, Mem_Master.memberName, 
 	                        Mem_Master.PreAdd1 , Mem_Master.PreAdd2, Mem_Master.PreAdd3, Mem_Master.PrePin, Loan_Trn.Disb_Amt 
                         )
@@ -281,11 +281,17 @@ namespace Infin8.Coapp.Repository
 	                    Sum(Disb_Amt) AS Disb_Amt, Sum(Loan_OS) AS Loan_OS, Sum(ArrPrlDem) AS ArrPrlDem, Sum(ArrIntDem) AS ArrIntDem, Sum(ArrIODDem) AS ArrIODDem, 
 	                    Sum(ArrPIDem) AS ArrPIDem, 	Sum(CurrPrlDem) AS CurrPrlDem, Sum(CurrIntDem) AS CurrIntDem, Sum(CurrIODDem) AS CurrIODDem, Sum(CurrPIDem) AS CurrPIDem,
 	                    Sum(PrlColl_Amt) As PrlColl_Amt, Sum(IntColl_Amt) AS IntColl_Amt, Sum(IODColl_Amt) AS IODColl_Amt, Sum(PIColl_Amt) AS PIColl_Amt 
-	                    FROM Dt1
+	                    , 0 AS AdvPrl, 0 AS AdvPrlBefore, 0 AS AdvPrlDuring, 0 AS Recper, 0 AS Due_To,
+                      0 AS PrlBal, 0 AS IntBal, 0 AS IODBal, 0 AS PIBal,
+                      0 AS TotalPrlDem, 0 AS TotalIntDem, 0 AS TotalIODDem, 0 AS TotalPIDem,
+                      (SELECT m.perno FROM mem_master m WHERE m.mem_id = Dt1.Mem_Id AND m.brcode = @brCode) AS PerNo,
+                      (SELECT m.token_personno FROM mem_master m WHERE m.mem_id = Dt1.Mem_Id AND m.brcode = @brCode) AS Token_PersonNo
+                        FROM Dt1
 	                    GROUP BY Loan_id, Mem_Id, Scheme_Id,Scheme_Name,Loan_No,memberNo, memberName, PreAdd1,PreAdd2, PreAdd3,PrePin
 	                    ORDER BY Scheme_Id, Loan_No"
                             , new NpgsqlParameter("@fromDate", fromDate)
                             , new NpgsqlParameter("@toDate", toDate)
+                            , new NpgsqlParameter("@loanType",loanType)
                             , new NpgsqlParameter("@demandDate", demandDate)
                             , new NpgsqlParameter ("@brCode",brCode )).ToList();
                 #endregion 

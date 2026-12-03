@@ -1,4 +1,5 @@
-﻿using Infin8.Coapp.BusinessLogic;
+﻿using Infin8.Coapp.Reporting;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.ReportServices.Interface;
@@ -10,6 +11,7 @@ namespace Infin8.Coapp.UI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [ReportExport]
     public class ReportsAuditController : ControllerBase
     {
         private readonly IReportsHandler _reportHandler;
@@ -19,10 +21,12 @@ namespace Infin8.Coapp.UI.Controllers
         //private readonly IReportsAudit   _reportsAudit;
         string societyName = "";
         string reportHeader = "";
-        public ReportsAuditController(IGeneralHandler generalHandler, IReportsMemberHandler reportsMemberHandler,
+        private readonly ReportOutput _output;
+        public ReportsAuditController(ReportOutput output, IGeneralHandler generalHandler, IReportsMemberHandler reportsMemberHandler,
             IWebHostEnvironment webHostEnvironment, IReportsHandler reportHandler, 
             IReportsFinalAccountsHandler reportsFinalAccountHandler )
         {
+            _output = output;
             _generalHandler = generalHandler;
             _webHostEnvironment = webHostEnvironment;
             _reportHandler = reportHandler;
@@ -41,16 +45,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptMemberTrn> memTrnList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
                 switch (rptObject.TrnType)
                 {
                     case 3:
@@ -84,11 +79,8 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_ScheduleMemberTrn", memTrnList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_ScheduleMemberTrn", memTrnList));
             }
             catch (Exception ex)
             {
@@ -108,16 +100,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptFALoanOutstanding> jlList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 if(rptObject.LoanType == 2)
                     reportHeader = "Jewel Loan Outstanding Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
@@ -135,11 +118,8 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_FALoanOutstanding", jlList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_FALoanOutstanding", jlList));
             }
             catch (Exception ex)
             {
@@ -159,16 +139,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptTermDepositOutstanding> tdList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
                 if(rptObject.TDType =="F")
                     reportHeader = "Fixed deposit outstanding from Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
                 else
@@ -186,11 +157,8 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_TermDepositOutstanding", tdList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_TermDepositOutstanding", tdList));
             }
             catch (Exception ex)
             {
@@ -211,18 +179,10 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptFALedgerTrn> ledgetList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
 
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    //localReport.ReportPath = path;
-                    localReport.LoadReportDefinition(stream);
-                }
+
                 switch (rptObject.FnlId)
                 {
                     case 0:
@@ -257,11 +217,8 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_FALedgerTrn", ledgetList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_FALedgerTrn", ledgetList));
                 #endregion 
 
                 //pdfAsBytes = await _reportsAudit.GetLedgerOutstanding(rptObject);
@@ -281,7 +238,7 @@ namespace Infin8.Coapp.UI.Controllers
             DateTime.TryParse(fromDate, out DateTime from);
             DateTime.TryParse(toDate, out DateTime to);
             var report = await _reportHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var parameters = new Dictionary<string, string>
             {
                 { "paramSocietyName", await _generalHandler.GetSocietyName(brCode) },
@@ -309,7 +266,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptFADividend> dividendList = new();
                 societyName = await _generalHandler.GetSocietyName(brCode);
                 report = await _reportHandler.GetReportNameWithSignature(reportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 reportHeader = "Members Dividend from " + fromDate  + " to " + toDate ;
                 var parameters = new Dictionary<string, string>

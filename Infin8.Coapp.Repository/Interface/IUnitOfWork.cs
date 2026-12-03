@@ -131,6 +131,7 @@ namespace Infin8.Coapp.Repository
         IReportsTermDepositsRepository ReportsTermDeposits { get; }
         IReportsFinalAccountsRepository ReportsFinalAccounts { get; }
         IReportsEmployeeRepository ReportsEmployee { get; }
+        ICatalogueReportRepository CatalogueReports { get; }
         IReportsGBRepository ReportsGB { get; }
         #endregion
 

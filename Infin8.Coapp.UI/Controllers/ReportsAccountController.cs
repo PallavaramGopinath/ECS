@@ -1,4 +1,5 @@
-﻿using Infin8.Coapp.BusinessLogic;
+﻿using Infin8.Coapp.Reporting;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Microsoft.AspNetCore.Components.Forms;
@@ -11,6 +12,7 @@ namespace Infin8.Coapp.UI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [ReportExport]
     public class ReportsAccountController : ControllerBase
     {
         private readonly IReportsHandler _reportHandler;
@@ -19,11 +21,13 @@ namespace Infin8.Coapp.UI.Controllers
         private readonly IReportsAccountHandler _reportsAccountHandler;
         string societyName = "";
         
-        public ReportsAccountController(IWebHostEnvironment webHostEnvironment,
+        private readonly ReportOutput _output;
+        public ReportsAccountController(ReportOutput output, IWebHostEnvironment webHostEnvironment,
             IReportsAccountHandler reportsAccountHandler , 
             IGeneralHandler generalHandler,
             IReportsHandler reportsHandler)    
         {
+            _output = output;
             _reportHandler = reportsHandler;
             _webHostEnvironment = webHostEnvironment;
             _reportsAccountHandler = reportsAccountHandler;
@@ -37,21 +41,15 @@ namespace Infin8.Coapp.UI.Controllers
             byte[] pdfAsBytes = Array.Empty<byte>();
             societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
             Reports_Master report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-            LocalReport localReport = new LocalReport { EnableExternalImages = true };
-            using (FileStream stream = System.IO.File.OpenRead(path))
-            {
-                localReport.LoadReportDefinition(stream);
-            }
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
             var ledgers = await _reportsAccountHandler.GetLedgerNameList(rptObject.BrCode!);
-            localReport.DataSources.Add(new ReportDataSource("Ds_LedgerNameList", ledgers));
-            localReport.SetParameters(new[]
+                pdfAsBytes = _output.Render(path, new[]
             {
                 new ReportParameter("paramSocietyName", societyName),
                 new ReportParameter("paramReportHeader", "Ledger Name List")
-            });
-            pdfAsBytes = localReport.Render("PDF");
+            },
+                    new ReportDataSource("Ds_LedgerNameList", ledgers));
             return CreatePDFAsBytes(pdfAsBytes);
         }
 
@@ -69,16 +67,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptDayBook2> _chittaPmtList = new();
 
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var chittaData = await _reportsAccountHandler.GetChittaBook(rptObject.FromDateString!, rptObject.ToDateString!, rptObject.YrId, rptObject.BrCode!);
                 if (chittaData != null && chittaData.Any())
@@ -96,11 +85,9 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("ParamSecondSignature", report.SecondSignature ),
                     new ReportParameter("ParamThirdSignature", report.ThirdSignature )
                 };
-                //localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_ChittaBook", _chittaRptList));
-                localReport.SetParameters(parameters);
-                //localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_ChittaBook", _chittaRptList));
             }
             catch (Exception)
             {
@@ -123,16 +110,7 @@ namespace Infin8.Coapp.UI.Controllers
 
 
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var daybookData = await _reportsAccountHandler.GetDayBook(rptObject.FromDateString!, rptObject.ToDateString!, rptObject.YrId, rptObject.BrCode!);
                 if (daybookData != null && daybookData.Any())
@@ -147,11 +125,9 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("ParamSecondSignature", report.SecondSignature ),
                     new ReportParameter("ParamThirdSignature", report.ThirdSignature )
                 };
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_DayBook", dayBookList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_DayBook", dayBookList));
             }
             catch (Exception)
             {
@@ -175,16 +151,7 @@ namespace Infin8.Coapp.UI.Controllers
 
 
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
                 reportHeader = "General Ledger";
                 var glLedgerData = await _reportsAccountHandler.GetGeneralLedger(rptObject.FromDate, rptObject.ToDate,rptObject.LedgerList!, rptObject.YrId, rptObject.BrCode!);
                 if (glLedgerData != null && glLedgerData.Any())
@@ -200,11 +167,9 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("ParamSecondSignature", report.SecondSignature ),
                     new ReportParameter("ParamThirdSignature", report.ThirdSignature )
                 };
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_GeneralLedger", glList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_GeneralLedger", glList));
                 //pdfAsBytes = localReport.Render("Excel");
                 //pdfAsBytes = localReport.Render("Word");
             }
@@ -230,16 +195,7 @@ namespace Infin8.Coapp.UI.Controllers
 
 
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
                 reportHeader = "Receipt And Charges from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
                 var rncData = await _reportsAccountHandler.GetReceiptAndCharges(rptObject.FromDate, rptObject.ToDate,rptObject.YrId, rptObject.BrCode!);
                 if (rncData != null && rncData.Any())
@@ -252,11 +208,9 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramSocietyName", societyName ) ,
                     new ReportParameter("paramReportHeader", reportHeader ) ,
                 };
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_ReceiptAndCharges", rncList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_ReceiptAndCharges", rncList));
                 //pdfAsBytes = localReport.Render("Excel");
                 //pdfAsBytes = localReport.Render("Word");
             }
@@ -281,16 +235,7 @@ namespace Infin8.Coapp.UI.Controllers
 
 
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
                 var blsData = await _reportsAccountHandler.GetBalanceSheet(rptObject.FromDate, rptObject.ToDate, rptObject.YrId, rptObject.BrCode!);
                 if (blsData != null && blsData.Any())
                 {
@@ -303,11 +248,9 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramFromDate", rptObject.FromDateString ) ,
                     new ReportParameter("paramToDate", rptObject.ToDateString ) 
                 };
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_BalanceSheet", balanceSheetList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_BalanceSheet", balanceSheetList));
                 //pdfAsBytes = localReport.Render("Excel");
                 //pdfAsBytes = localReport.Render("Word");
             }
@@ -333,16 +276,7 @@ namespace Infin8.Coapp.UI.Controllers
 
 
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
                 reportHeader = "Loss and Profit statement from " + rptObject.FromDate.ToString("dd-MM-yyyy")  + " to " + rptObject.ToDate.ToString("dd-MM-yyyy") ;
                 var lnpData = await _reportsAccountHandler.GetLossAndProfit(rptObject.FromDate, rptObject.ToDate, rptObject.YrId, rptObject.BrCode!);
                 if (lnpData != null && lnpData.Any())
@@ -355,11 +289,9 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramSocietyName", societyName ) ,
                     new ReportParameter("paramReportHeader", reportHeader ) 
                 };
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_LossAndProfit", lossAndProfitList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_LossAndProfit", lossAndProfitList));
                 //pdfAsBytes = localReport.Render("Excel");
                 //pdfAsBytes = localReport.Render("Word");
             }

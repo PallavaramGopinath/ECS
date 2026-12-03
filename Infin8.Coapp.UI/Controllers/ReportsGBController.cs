@@ -1,4 +1,5 @@
-﻿using Infin8.Coapp.BusinessLogic;
+﻿using Infin8.Coapp.Reporting;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.BusinessLogic.Interface;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
@@ -9,6 +10,7 @@ namespace Infin8.Coapp.UI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [ReportExport]
     public class ReportsGBController : ControllerBase
     {
         private readonly IReportsHandler _reportHandler;
@@ -18,9 +20,11 @@ namespace Infin8.Coapp.UI.Controllers
         private readonly IMemPayableMasterHandler _memPayableMasterHandler;
         string societyName = "";
 
-        public ReportsGBController(IReportsHandler reportsHandler, IWebHostEnvironment webHostEnvironment,
+        private readonly ReportOutput _output;
+        public ReportsGBController(ReportOutput output, IReportsHandler reportsHandler, IWebHostEnvironment webHostEnvironment,
                IReportsGBHandler reportsGBHandler, IGeneralHandler generalHandler, IMemPayableMasterHandler memPayableMasterHandler)
         {
+            _output = output;
             _reportHandler = reportsHandler;
             _webHostEnvironment = webHostEnvironment;
             _generalHandler = generalHandler;
@@ -43,7 +47,7 @@ namespace Infin8.Coapp.UI.Controllers
                 master = await _memPayableMasterHandler.GetMemPayableMasterByPbleMasterId(pbleMasterId, brCode);
                 societyName = await _generalHandler.GetSocietyName(brCode);
                 report = await _reportHandler.GetReportNameWithSignature(reportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 if (reportId == 56)
                     reportHeader = "Dividend working sheet  from " + master.FromDate .ToString("dd-MM-yyyy") + " to " + master.ToDate .ToString("dd-MM-yyyy");
@@ -86,7 +90,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptLoanOutstanding> loanList = new();
                 societyName = await _generalHandler.GetSocietyName(brCode);
                 report = await _reportHandler.GetReportNameWithSignature(reportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 if (reportId == 97)
                     reportHeader = "Dividend Pending List Year-Wise as on " + asOnDate;
@@ -128,7 +132,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptLoanOutstanding> loanList = new();
                 societyName = await _generalHandler.GetSocietyName(brCode);
                 report = await _reportHandler.GetReportNameWithSignature(reportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
               
                 reportHeader = "Dividend Paid for the period from " + fromDate + "to " + toDate ;
 

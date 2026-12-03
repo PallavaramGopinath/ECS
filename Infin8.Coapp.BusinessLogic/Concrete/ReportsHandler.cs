@@ -88,17 +88,17 @@ namespace Infin8.Coapp.BusinessLogic
             return await _unitOfWork.ReportsMaster.GetFDPaymentList(vocId);
         }
 
-        public async Task<rptFDBond> GetFDBondPreprinted(decimal vocId)
+        public async Task<rptFDBond> GetFDBondPreprinted(decimal vocId, decimal? depositId = null, string? branch = null)
         {
-            var bond = await _unitOfWork.ReportsMaster.GetFDBondPreprinted(vocId);
+            var bond = await _unitOfWork.ReportsMaster.GetFDBondPreprinted(vocId, depositId, branch);
             // the bond prints the deposit in words; the repository cannot reach RupeesInWords, so fill it here
             if (bond != null) bond.RsInWords = _utilityHandler.RupeesInWords(bond.DepositAmount);
             return bond!;
         }
 
-        public async Task<rptFDBond> GetFDBondData(decimal vocId)
+        public async Task<rptFDBond> GetFDBondData(decimal vocId, decimal? depositId = null, string? branch = null)
         {
-            return await _unitOfWork.ReportsMaster.GetFDBondData(vocId);
+            return await _unitOfWork.ReportsMaster.GetFDBondData(vocId, depositId, branch);
         }
         #endregion
 
@@ -172,7 +172,7 @@ namespace Infin8.Coapp.BusinessLogic
         public Task<List<rptMemberSuspenseBulk>> GetMemberSuspenseBulkAsync(decimal vocId, string brCode) =>
             _unitOfWork.ReportsMaster.GetMemberSuspenseBulkAsync(vocId, brCode);
 
-        public Task<List<DropdownItem>> GetFDBondVouchersAsync(DateTime fromDate, DateTime toDate, string brCode) =>
-            _unitOfWork.ReportsMaster.GetFDBondVouchersAsync(fromDate, toDate, brCode);
+        public Task<List<DropdownItem>> GetFDBondVouchersAsync(DateTime fromDate, DateTime toDate, string brCode, bool useDepositId = false) =>
+            _unitOfWork.ReportsMaster.GetFDBondVouchersAsync(fromDate, toDate, brCode, useDepositId);
     }
 }

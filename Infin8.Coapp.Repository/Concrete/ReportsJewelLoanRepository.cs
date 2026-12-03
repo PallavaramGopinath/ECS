@@ -95,7 +95,7 @@ namespace Infin8.Coapp.Repository
             {
                 // Equivalent of the LoanTrnAgg CTE
                 var loanTrnAgg = CSISContext.Loan_Trn
-                    .Where(trn => trn.TrnTr_Delete == false && trn.Trn_Date <= asOnDate)
+                    .Where(trn => trn.BrCode == brCode && trn.Voc_Status == "V" && !trn.TrnTr_Delete && trn.Trn_Date <= asOnDate)
                     .GroupBy(trn => trn.Loan_Id)
                     .Select(g => new
                     {
@@ -105,7 +105,7 @@ namespace Infin8.Coapp.Repository
                     });
 
                 // Equivalent of the JloAgg CTE
-                var jloAgg = CSISContext.JL_Ornments
+                var jloAgg = CSISContext.JL_Ornments.Where(o => o.BrCode == brCode && !o.JLO_Delete)
                     .GroupBy(orn => orn.Loan_Id)
                     .Select(g => new
                     {
@@ -119,7 +119,7 @@ namespace Infin8.Coapp.Repository
                                  join lt in loanTrnAgg on lm.Loan_Id equals lt.LoanId
                                  join ja in jloAgg on lm.Loan_Id equals ja.LoanId
                                  join jd in CSISContext.JL_Details on lm.Loan_Id equals jd.Loan_Id
-                                 where lm.Loan_Type == 2 && lm.Loan_Delete == false
+                                 where lm.BrCode == brCode && mm.brcode == brCode && jd.BrCode == brCode && lm.Voc_Status == "V" && lm.Loan_Type == 2 && lm.Loan_Delete == false
                                  let loanOs = lt.TotalDisb_Amt - lt.TotalPrlColl_Amt
                                  where loanOs > 0
                                  orderby lm.Loan_No
@@ -138,7 +138,7 @@ namespace Infin8.Coapp.Repository
                                      NetWeight = jd.NetWeight,
                                      NetValue = jd.NetValue,
                                      RatePerGram = jd.RatePerGram,
-                                     JLO_Name = string.Join(", ", CSISContext.JL_Ornments
+                                     JLO_Name = string.Join(", ", CSISContext.JL_Ornments.Where(o => o.BrCode == brCode && !o.JLO_Delete)
                                                                      .Where(orn => orn.Loan_Id == lm.Loan_Id)
                                                                      .Select(orn => orn.JLO_Name + "-" + orn.JLO_Nos)),
                                      JLO_Nos = ja.Total_JLO_Nos
@@ -855,7 +855,8 @@ namespace Infin8.Coapp.Repository
                     join jld in CSISContext.JL_Details on mas.Loan_Id equals jld.Loan_Id
                     join ls in CSISContext.Loan_Schemes on mas.Scheme_Id equals ls.Scheme_Id
                     join orn in CSISContext.JL_Ornments on mas.Loan_Id equals orn.Loan_Id
-                    where (mas.San_Date >= fromDate && mas.San_Date <= toDate)
+                    where mas.BrCode == brCode && mem.brcode == brCode && jld.BrCode == brCode && ls.BrCode == brCode
+                          && orn.BrCode == brCode && mas.Voc_Status == "V" && mas.Loan_Type == 2 && (mas.San_Date >= fromDate && mas.San_Date <= toDate)
                           && mas.Loan_Delete == false
                           && orn.JLO_Delete == false
                     select new
@@ -1012,9 +1013,11 @@ namespace Infin8.Coapp.Repository
             try
             {
                 // --- Part 1 of UNION: Regular Collections ---
+                var posted = CSISContext.Loan_Trn.Where(t => t.BrCode == brCode && t.Voc_Status == "V" && !t.TrnTr_Delete && t.Trn_Date <= toDate);
+                var loans = CSISContext.Loan_Master.Where(l => l.BrCode == brCode && l.Voc_Status == "V" && !l.Loan_Delete);
                 var collections =
-                    from trn in CSISContext.Loan_Trn
-                    join master in CSISContext.Loan_Master on trn.Loan_Id equals master.Loan_Id
+                    from trn in posted
+                    join master in loans on trn.Loan_Id equals master.Loan_Id
                     where trn.Trn_Date >= fromDate && trn.Trn_Date <= toDate
                           && trn.TrnTr_Delete == false
                           && master.Loan_Type == 2
@@ -1048,8 +1051,8 @@ namespace Infin8.Coapp.Repository
 
                 // --- Subquery for Fully Cleared Loans ---
                 var fullyClearedLoanIds =
-                    from trn in CSISContext.Loan_Trn
-                    join master in CSISContext.Loan_Master on trn.Loan_Id equals master.Loan_Id
+                    from trn in posted
+                    join master in loans on trn.Loan_Id equals master.Loan_Id
                     where master.Loan_Type == 2 && trn.TrnTr_Delete == false
                     group new { trn, master } by new { trn.Loan_Id, master.San_Amt } into g
                     where g.Key.San_Amt - g.Sum(x => x.trn.PrlColl_Amt) == 0
@@ -1059,8 +1062,8 @@ namespace Infin8.Coapp.Repository
 
                 // --- Part 2 of UNION: Fully Cleared Loan Collections ---
                 var fullyClearedCollections =
-                    from trn in CSISContext.Loan_Trn
-                    join master in CSISContext.Loan_Master on trn.Loan_Id equals master.Loan_Id
+                    from trn in posted
+                    join master in loans on trn.Loan_Id equals master.Loan_Id
                     where fullyClearedLoanIds.Contains(trn.Loan_Id)
                           && trn.Trn_Date >= fromDate && trn.Trn_Date <= toDate
                     group new { trn, master } by new
@@ -1093,8 +1096,8 @@ namespace Infin8.Coapp.Repository
 
                 // --- Subquery for Partially Cleared Loans ---
                 var partiallyClearedLoanIds =
-                    from trn in CSISContext.Loan_Trn
-                    join master in CSISContext.Loan_Master on trn.Loan_Id equals master.Loan_Id
+                    from trn in posted
+                    join master in loans on trn.Loan_Id equals master.Loan_Id
                     where master.Loan_Type == 2 && trn.TrnTr_Delete == false
                     group new { trn, master } by new { trn.Loan_Id, master.San_Amt } into g
                     where g.Key.San_Amt > g.Sum(x => x.trn.PrlColl_Amt)
@@ -1104,8 +1107,8 @@ namespace Infin8.Coapp.Repository
 
                 // --- Part 3 of UNION: Partially Cleared Loan Collections ---
                 var partiallyClearedCollections =
-                    from trn in CSISContext.Loan_Trn
-                    join master in CSISContext.Loan_Master on trn.Loan_Id equals master.Loan_Id
+                    from trn in posted
+                    join master in loans on trn.Loan_Id equals master.Loan_Id
                     where partiallyClearedLoanIds.Contains(trn.Loan_Id)
                           && trn.Trn_Date >= fromDate && trn.Trn_Date <= toDate
                     group new { trn, master } by new

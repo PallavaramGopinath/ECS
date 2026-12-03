@@ -59,7 +59,7 @@
                     }
                     <div class="col-auto d-flex flex-wrap gap-2">
                         <button class="btn btn-primary" disabled="@(loading || error != null || !HasRows)" @onclick="PrintAsync">
-                            <i class="bi bi-printer me-1"></i>Print
+                            <i class="bi bi-printer me-1"></i>Print PDF
                         </button>
                         <button type="button" class="btn btn-outline-primary" disabled="@(exporting || loading || error != null || !HasRows)" @onclick="DownloadExcelAsync">
                             <i class="bi bi-file-earmark-excel me-1"></i>@(exporting ? "Preparing Excel…" : "Download Excel")
@@ -124,7 +124,7 @@
 
     @if (ready && institution == InstitutionType.ECS && !loading && error == null)
     {
-        <section @ref="reportSheet" class="print-sheet @(reportId == 22 ? "vertical-sheet" : "")">
+        <section @ref="reportSheet" data-due-date="@SelectedDate.ToString("yyyy-MM-dd")" data-calculation-date="@(reportId == 27 ? null : summary?.CalculationDate.ToString("yyyy-MM-dd"))" class="print-sheet @(reportId == 22 ? "vertical-sheet" : "")">
             @if (reportId != 22)
             {
                 <header class="text-center mb-3">

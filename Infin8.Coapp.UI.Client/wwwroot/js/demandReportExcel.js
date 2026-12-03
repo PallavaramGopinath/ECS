@@ -29,6 +29,13 @@ export function readWorksheet(section, groupSeparator, decimalSeparator, negativ
         addMerge(row, 0, columnCount);
     }
 
+    for (const [label, iso] of [["Due date", section.dataset.dueDate], ["Calculation date", section.dataset.calculationDate]]) {
+        if (!iso) continue;
+        const row = rows.length + 1;
+        const serial = (Date.parse(iso + "T00:00:00Z") - Date.UTC(1899, 11, 30)) / 86400000;
+        rows.push(`<row r="${row}">${textCell("A" + row, label, true)}<c r="B${row}" s="5"><v>${serial}</v></c></row>`);
+    }
+
     for (const tr of table.rows) {
         const row = rows.length + 1;
         const cells = [];

@@ -14,7 +14,7 @@
 
         public long Scheme_Id { get; set; }
         public string? Scheme_Name { get; set; }
-        public int Loan_Id { get; set; }
+        public decimal Loan_Id { get; set; }
         public string? Loan_No { get; set; }
         public double Disb_Amt { get; set; }
         public double ArrPrlDem { get; set; }

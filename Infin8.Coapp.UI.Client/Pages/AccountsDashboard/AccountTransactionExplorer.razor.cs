@@ -163,6 +163,43 @@ public partial class AccountTransactionExplorer
         finally { busy = false; }
     }
 
+    private async Task DownloadExcel()
+    {
+        var sheet = new List<SheetRow>();
+        void Add(bool bold, params object?[] values) =>
+            sheet.Add(new(values.Select(v => new SheetCell(v)).ToList(), Emphasis: bold));
+        Add(false, "Branch", branch, "From", yearStart, "As of", asOf);
+        if (level > Level.Groups) Add(false, string.Join(" › ", PathLabels()));
+        if (level == Level.Voucher && voucher != null)
+        {
+            Add(false, "Voucher", selectedVoucherNumber, "Date", voucher.Voc_Date);
+            Add(false, "Transaction ID", voucher.Voc_Id.ToString(), "Type", voucher.GetTransactionTypeName(), "Amount", voucher.Amount);
+            Add(false, "Receipt no.", voucher.Voc_Rpt_No, "Payment no.", voucher.Voc_Pmt_No);
+            Add(false, "Member", voucher.Member, "Narration", voucher.Voc_Narration);
+            Add(true, "Ledger", "Mode", "Line narration", "Receipts", "Payments");
+            foreach (var t in voucher.Transactions)
+                Add(false, t.Led_Name ?? $"Ledger {t.Led_Id}", t.Voc_Trn_Type switch { 1 => "Cash", 2 => "Adjustment", _ => "—" }, t.Voc_Narr, t.Voc_Rpt, t.Voc_Pmt);
+            Add(true, "Voucher totals", null, null, voucher.Transactions.Sum(t => (decimal)t.Voc_Rpt), voucher.Transactions.Sum(t => (decimal)t.Voc_Pmt));
+            if (voucher.BankReferences.Any()) Add(true, "Bank", "Cheque no.", "Cheque date", "Amount");
+            foreach (var bank in voucher.BankReferences) Add(false, bank.BankName, bank.ChequeNo, bank.ChequeDate, bank.Amount);
+        }
+        else if (level == Level.Vouchers)
+        {
+            Add(true, "Voucher", "Receipt / payment no.", "Narration", "Receipts", "Payments");
+            foreach (var r in rows) Add(false, r.Label, r.SlipNumbers, r.Narration, r.Receipts, r.Payments);
+            Add(true, "Total", null, null, rows.Sum(r => r.Receipts), rows.Sum(r => r.Payments));
+        }
+        else
+        {
+            Add(true, RowLabels[(int)level], "Opening balance", "Receipts", "Payments", "Closing balance");
+            foreach (var r in rows) Add(false, level is Level.Months or Level.Days ? r.Date : r.Label, r.Opening, r.Receipts, r.Payments, r.Closing);
+            if (rows.Count > 0) Add(true, "Total", TotalOpening, rows.Sum(r => r.Receipts), rows.Sum(r => r.Payments), TotalClosing);
+        }
+        var title = Titles[(int)level];
+        var bytes = ReportWorkbook.Write([title], [2.8, 2, 3, 2, 2, 2], sheet);
+        await JS.InvokeVoidAsync("saveAsFile", $"{title} {Iso(asOf)}.xlsx", bytes, SingleSheetWorkbook.ContentType);
+    }
+
     private async Task Print() => await JS.InvokeVoidAsync("printElement", "account-explorer-report",
         $"Account Transaction Explorer · {Titles[(int)level]} · {DisplayDate(asOf)}");
 }

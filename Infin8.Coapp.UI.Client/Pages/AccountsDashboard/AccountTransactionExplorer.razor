@@ -17,8 +17,9 @@
         @if (loaded)
         {
             <button type="button" class="btn btn-outline-secondary ms-auto" disabled="@busy" @onclick="Print">
-                <i class="bi bi-printer" aria-hidden="true"></i> Print @Titles[(int)level].ToLowerInvariant()
+                <i class="bi bi-printer" aria-hidden="true"></i> Print PDF
             </button>
+            <button type="button" class="btn btn-outline-primary" disabled="@busy" @onclick="DownloadExcel">Download Excel</button>
             @if (!busy && level == Level.Voucher && voucher is { Amount: > 0 })
             {
                 var printUrl = $"api/account-explorer/vouchers/{voucher.Voc_Id}/print";

@@ -1,4 +1,5 @@
-﻿using Infin8.Coapp.BusinessLogic;
+﻿using Infin8.Coapp.Reporting;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Utility;
@@ -12,6 +13,7 @@ namespace Infin8.Coapp.UI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [ReportExport]
     public class ReportsJLController : ControllerBase
     {
         private readonly IWebHostEnvironment _webHostEnvironment;
@@ -24,11 +26,13 @@ namespace Infin8.Coapp.UI.Controllers
         private DateTime toDateForController;
         private string brCodeForController ="";
         string societyName = "";
-        public ReportsJLController( IWebHostEnvironment webHostEnvironment,
+        private readonly ReportOutput _output;
+        public ReportsJLController(ReportOutput output,  IWebHostEnvironment webHostEnvironment,
             IReportsJewelLoanHandler reportsJewelLoanHandler, IReportsHandler reportHandler, 
             IGeneralHandler generalHandler, IJLMaximimumLimitHandler jLMaximimumLimitHandler,
             IUtilityHandler  utilityHandler)
         {
+            _output = output;
             _webHostEnvironment = webHostEnvironment;
             _reportsJewelLoanHandler = reportsJewelLoanHandler;
             _reportHandler = reportHandler;
@@ -48,6 +52,17 @@ namespace Infin8.Coapp.UI.Controllers
             return maxLimit;
         }
 
+        internal static ReportDataSource VerificationTotals(List<rptJewelLoanVerificationList> records)
+        {
+            var rate = records.Select(r => r.RatePerGram).FirstOrDefault();
+            var gross = records.Sum(r => r.GrossWeight);
+            var net = records.Sum(r => r.NetWeight);
+            return new ReportDataSource("Ds_JLVerificationTotal", new[] { new {
+                Disb_Amt = records.Sum(r => r.Disb_Amt), RatePerGram = rate, GrossWeight = gross, NetWeight = net,
+                Wastage = gross - net, NetValue = records.Sum(r => r.NetValue), GrossValue = gross * rate,
+                Loan_OS = records.Sum(r => r.Loan_OS), JLO_Nos = records.Sum(r => r.JLO_Nos) } });
+        }
+
         [HttpPost]
         [Route("print-jewelloan-verification")]
         public async Task<FileContentResult> Print_JewelLoan_Verification(rptReportJewelObject rptObject)
@@ -60,59 +75,23 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptJewelLoanVerificationList> verificationList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
-
-                var jlList = await _reportsJewelLoanHandler.GetJewelLoanVerificationList(rptObject.FromDate, rptObject.BrCode!);
+                var jlList = await _reportsJewelLoanHandler.GetJewelLoanVerificationList(rptObject.AsOnDate, rptObject.BrCode!);
                 if (jlList != null && jlList.Any())
                 {
                     verificationList = jlList.ToList();
                 }
-                DataTable dth = new DataTable();
-                dth.Columns.Add("Disb_Amt");
-                dth.Columns.Add("RatePerGram");
-                dth.Columns.Add("GrossWeight");
-                dth.Columns.Add("NetWeight");
-
-                dth.Columns.Add("NetValue");
-                dth.Columns.Add("GrossValue");
-                dth.Columns.Add("Loan_OS");
-                dth.Columns.Add("JLO_Nos");
-                dth.Columns.Add("Wastage");
-                DataRow dr = dth.NewRow();
-                dr["Disb_Amt"] = verificationList.Sum(x => x.Disb_Amt); /// Convert.ToInt64(verificationTotal.Disb_Amt);
-                dr["RatePerGram"] = verificationList.Select(x => x.RatePerGram).FirstOrDefault(); ///  verificationTotal.RatePerGram;
-                dr["GrossWeight"] = String.Format("{0:0.000}", verificationList.Sum(x => x.GrossWeight)); /// verificationTotal.GrossWeight);
-                dr["NetWeight"] = String.Format("{0:0.000}", verificationList.Sum(x => x.NetWeight)); ///  verificationTotal.NetWeight);
-                dr["Wastage"] = String.Format("{0:0.000}", verificationList.Sum(x => x.GrossWeight) - verificationList.Sum(x => x.NetValue)); /// verificationTotal.GrossWeight - verificationTotal.NetWeight);
-
-                dr["NetValue"] = verificationList.Sum(x => x.NetValue); ///  Convert.ToInt64(verificationTotal.NetValue);
-                dr["GrossValue"] = verificationList.Sum(x => x.GrossWeight) * verificationList.Select(x => x.RatePerGram).FirstOrDefault(); ///  Convert.ToInt64(verificationTotal.GrossValue);
-                dr["Loan_OS"] = verificationList.Sum(x => x.Loan_OS); /// Convert.ToInt64(verificationTotal.Loan_OS);
-                dr["JLO_Nos"] = verificationList.Sum(x => x.JLO_Nos); /// verificationTotal.JLO_Nos;
-
-                dth.Rows.Add(dr);
                 reportHeader = "Jewel Loan Verification List as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy");
                 var parameters = new[]
                 {
                     new ReportParameter("paramSocietyName", societyName ) ,
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
-                
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_JLVerification", verificationList));
-                localReport.DataSources.Add(new ReportDataSource("Ds_JLVerificationTotal", dth));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_JLVerification", verificationList),
+                    VerificationTotals(verificationList));
             }
             catch (Exception)
             {
@@ -134,16 +113,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptJewelLoanStockRegisterList> stockList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var jlList = await _reportsJewelLoanHandler.GetJewelLoanStockRegisteList(rptObject.FromDate,rptObject.ToDate,2, rptObject.BrCode!);
                 if (jlList != null && jlList.Any())
@@ -158,11 +128,8 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_JLStockRegister", stockList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_JLStockRegister", stockList));
             }
             catch (Exception)
             {
@@ -184,16 +151,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptJewelLoanOutstandingList> osList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var osListData = await _reportsJewelLoanHandler.GetJewelLoanOutstandingList(rptObject.AsOnDate ,rptObject.BrCode!);
                 if (osListData != null && osListData.Any())
@@ -208,11 +166,8 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_JLOutstanding", osList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_JLOutstanding", osList));
             }
             catch (Exception)
             {
@@ -234,16 +189,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptJewelLoanOverdueList> odList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var odListData = await _reportsJewelLoanHandler.GetJewelLoanOverdueList(rptObject.AsOnDate, rptObject.BrCode!);
                 if (odListData != null && odListData.Any())
@@ -258,11 +204,8 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_JLOvedue", odList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_JLOvedue", odList));
             }
             catch (Exception)
             {
@@ -284,16 +227,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptJewelLoanOverdueList> odList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var odListData = await _reportsJewelLoanHandler.GetJewelLoanAboveLimitList(rptObject.AsOnDate,rptObject.MaximumLimit , rptObject.BrCode!);
                 if (odListData != null && odListData.Any())
@@ -308,11 +242,8 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_JLAboveLimit", odList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_JLAboveLimit", odList));
             }
             catch (Exception)
             {
@@ -334,16 +265,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptJewelLoanIssueRegister> loanList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var loanListData = await _reportsJewelLoanHandler.GetJewelLoanIssueRegisterList(rptObject.FromDate ,rptObject.ToDate, rptObject.BrCode!);
                 if (loanListData != null && loanListData.Any())
@@ -358,11 +280,8 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_JLIssueRegister", loanList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_JLIssueRegister", loanList));
             }
             catch (Exception)
             {
@@ -384,16 +303,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptJewelLoanRedemption> loanList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var loanListData = await _reportsJewelLoanHandler.GetJewelLoanRedemption(rptObject.FromDate, rptObject.ToDate, rptObject.BrCode!);
                 if (loanListData != null && loanListData.Any())
@@ -408,11 +318,8 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_JLRedemption", loanList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_JLRedemption", loanList));
             }
             catch (Exception)
             {
@@ -435,16 +342,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptJewelLoanClaim> loanList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var loanListData = await _reportsJewelLoanHandler.GetJewelLoanClaim(rptObject.FromDate, rptObject.ToDate, rptObject.BrCode!);
                 if (loanListData != null && loanListData.Any())
@@ -464,12 +362,9 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramClaimDate", asOnDate),
                     new ReportParameter("ParamThirdSignature",report.ThirdSignature),
                 };
-                                         
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_JLClaim", loanList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_JLClaim", loanList));
             }
             catch (Exception)
             {
@@ -524,7 +419,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptJewelLoanLedgerMain> loanList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
                 LocalReport localReport = new LocalReport
                 {
                     EnableExternalImages = true,
@@ -748,7 +643,7 @@ namespace Infin8.Coapp.UI.Controllers
 
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 LocalReport localReport = new LocalReport
                 {
@@ -850,7 +745,7 @@ namespace Infin8.Coapp.UI.Controllers
 
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 LocalReport localReport = new LocalReport
                 {

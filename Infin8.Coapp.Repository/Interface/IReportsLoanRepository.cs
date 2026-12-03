@@ -14,7 +14,7 @@ namespace Infin8.Coapp.Repository
         Task<List<DtoLoanNo>> GetMemberLoansAsync(decimal memId, int loanType, string brCode);
         Task<List<rptLoanOutstanding>> GetLoanOutstanding(DateTime toDate, int loanType, string brCode);
         Task<List<rptLoanOutstanding>> GetLoanOutstandingWithAgewise(DateTime toDate, int loanType,string brCode);
-        Task<List<rptLoanDCB>> GetLoanDCB(DateTime fromDate, DateTime toDate,string brCode);
+        Task<List<rptLoanDCB>> GetLoanDCB(DateTime fromDate, DateTime toDate,string brCode, int loanType);
         Task<List<rptLoanDisbursementHSIS>> GetLoanDisbursement(DateTime fromDate, DateTime toDate, int loanType, string brCode);
     }
 }

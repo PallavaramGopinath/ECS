@@ -1,4 +1,5 @@
-﻿@page "/report-member"
+﻿@inherits ReportExportPage
+@page "/report-member"
 
 <h3>ReportsMember</h3>
 @using Infin8.Coapp.Dto
@@ -33,6 +34,7 @@ else
                         <InputSelect class="form-select shadow-none"
                                      @bind-Value="rptObject.ReportId"
                                      @bind-Value:after="handlerSelectRportName">
+                            <option value="0">Select report</option>
                             @foreach (var rpt in reportList)
                             {
                                 <option value="@rpt.Value">@rpt.Text</option>
@@ -178,9 +180,9 @@ else
                         @foreach (var mType in memberTypes )
                         {
                             <div class="form-check">
-                                <input class="form-check-input" type="checkbox" id="@($"mType_{mType.Value}")"
+                                <input class="form-check-input" type="checkbox" id="@($"mType_{mType.Value}")" checked="@selectedItems.Contains(mType)"
                                        @onchange="e => ToggleLoanSelection(mType, (bool)e.Value)" />
-                                <label class="form-check-label" for="@($"mType_{mType.Name }")">
+                                <label class="form-check-label" for="@($"mType_{mType.Value}")">
                                     @mType.Name
                                 </label>
                             </div>
@@ -194,19 +196,12 @@ else
     <!-- Select From Member No to Member No -->
 
     <!-- Button -->
-    <button type="button" class="btn btn-primary mt-3" disabled="@isPrintDisbled" @onclick="HandlePrint">
-        @* <i class="oi oi-print" aria-hidden="true"></i> *@
-        @if (_isFetchingData)
-        {
-            <span class="spinner-border spinner-border-sm" role="status" area-hidden="true"></span>
-            <span class="ps-2">Loading....</span>
-        }
-        else
-        {
-            <i class="oi oi-print" aria-hidden="true"></i>
-            <span class="ps-2">Print</span>
-        }
-    </button>
+    @if (UsesCatalogue)
+    {
+        <CatalogueReportOptions @key="rptObject.ReportId" @ref="catalogueOptions" ReportId="rptObject.ReportId"
+            From="rptObject.FromDate" To="rptObject.AsOnDate" />
+    }
+    <ReportExportButtons ShowRdlc="@(rptObject.ReportId != 12)" Disabled="@(isPrintDisbled || (isMemberTypeStatus && selectedItems.Count == 0))" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
 }
 <!-- Show spinner while loading data -->
 @if (_isFetchingData)
@@ -219,6 +214,8 @@ else
 }
 
 @code {
+    private CatalogueReportOptions? catalogueOptions;
+    private bool UsesCatalogue => rptObject.ReportId is 12 or 13;
     private bool _isLoading = true;
     private bool _isFetchingData = false;
     private bool isBetweenDates = false;
@@ -292,8 +289,9 @@ else
                 rptObject.BrCode = userInfoDto.BrCode;
                 rptObject.Yr_Id = userInfoDto.YrId;
                 rptObject.FromDate = userInfoDto.YrBeginningDate;
-                rptObject.ToDate = DateTime.UtcNow;
-                rptObject.AsOnDate = DateTime.UtcNow;
+                rptObject.ToDate = userInfoDto.CurrentDate;
+                rptObject.AsOnDate = userInfoDto.CurrentDate;
+                selectedItems = [memberTypes[0]];
 
                 var result = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Print/GetReportNameList/1/{rptObject.BrCode}");
                 if (result!.Count > 0)
@@ -315,8 +313,8 @@ else
 
     private void handlerSelectRportName()
     {
-        isBetweenDates = false;
-        isPrintDisbled = false;
+        isBetweenDates = isAsonDate = isMemberNo = isMemberTypeStatus = isVoutersList = false;
+        isPrintDisbled = rptObject.ReportId == 0;
         try
         {
             switch (rptObject.ReportId)
@@ -343,6 +341,7 @@ else
                     isBetweenDates = true;
                     break;
                 case 10:   /// Members List
+                    isAsonDate = true;
                     isMemberTypeStatus = true;
                     break;
                 case 11:    /// Member admission register
@@ -354,6 +353,9 @@ else
                     break;
                 case 140: /// Member address in A4 sheet
                     isMemberTypeStatus = true;
+                    break;
+                case 12:
+                    isAsonDate = true;
                     break;
                 case 142:   /// Member new admission
                     isBetweenDates = true;
@@ -381,7 +383,7 @@ else
             memDetails.Dob = mem.Dob;
             memDetails.Age = mem.Age;
             rptObject.Mem_Id = mem.Mem_Id;
-            rptObject.MemberNo = mem.Mem_Id.ToString();
+            rptObject.MemberNo = mem.MemberNo;
 
         }
         else
@@ -410,6 +412,11 @@ else
 
     private async Task HandlePrint()
     {
+        if (UsesCatalogue && catalogueOptions != null)
+        {
+            await PrintReport("api/catalogue-reports", catalogueOptions.Request());
+            return;
+        }
         _isFetchingData = true;
         try
         {
@@ -425,13 +432,13 @@ else
                     await Print_MemberTrnMemberWiseDateWise(rptObject.FromDate, rptObject.ToDate, 1, rptObject.ReportId, rptObject.BrCode!);
                     break;
                 case 5:    /// share capital outstanding mem-wise
-                    await Print_MemberTrnOSLedgerWise(rptObject.ToDate, 3, rptObject.ReportId, rptObject.BrCode!);
+                    await Print_MemberTrnOSLedgerWise(rptObject.AsOnDate, 3, rptObject.ReportId, rptObject.BrCode!);
                     break;
                 case 6:    /// Sundry creditor Led-wise
-                    await Print_MemberTrnOSLedgerWise(rptObject.ToDate, 2, rptObject.ReportId, rptObject.BrCode!);
+                    await Print_MemberTrnOSLedgerWise(rptObject.AsOnDate, 2, rptObject.ReportId, rptObject.BrCode!);
                     break;
                 case 7:    /// Sundry debtor Led-wise
-                    await Print_MemberTrnOSLedgerWise(rptObject.ToDate, 1, rptObject.ReportId, rptObject.BrCode!);
+                    await Print_MemberTrnOSLedgerWise(rptObject.AsOnDate, 1, rptObject.ReportId, rptObject.BrCode!);
                     break;
                 case 9:    /// Member cancellation
                     await Print_MemberCancellation(rptObject.FromDate, rptObject.ToDate, rptObject.ReportId, rptObject.BrCode!);
@@ -456,178 +463,70 @@ else
                     break;
             }
         }
-        catch (Exception ex)
-        {
-            Console.Write(ex.Message);
-            _isFetchingData = false;
-        }
-        _isFetchingData = false;
+        finally { _isFetchingData = false; }
     }
 
     private async Task Print_MemberTrnMemberWiseDateWise(DateTime fromDate, DateTime toDate, int trnType,int reportId,string brCode)
     {
-        try
-        {
-            // string formatedFromDate = rptObject.FromDate.ToString("yyyy-MM-dd");
-            // string formatedToDate = rptObject.ToDate.ToString("yyyy-MM-dd");
-            string formatedFromDate = fromDate.ToString("yyyy-MM-dd");
-            string formatedToDate = toDate.ToString("yyyy-MM-dd");
-            // var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsMember/GetShareCapitalMemberWise/{formatedFromDate}/{formatedToDate}/3/{rptObject.ReportId}/{rptObject.BrCode}");
-            var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsMember/GetShareCapitalMemberWise/{formatedFromDate}/{formatedToDate}/{trnType}/{reportId}/{brCode}");
-            // 1. Convert byte array to a Base64 string
-            var base64String = Convert.ToBase64String(fileBytes!);
-
-            // 2. Call the new JavaScript function to open the PDF in a new tab
-            await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-        }
-        catch (Exception ex)
-        {
-
-            throw;
-        }
+        string formatedFromDate = fromDate.ToString("yyyy-MM-dd");
+        string formatedToDate = toDate.ToString("yyyy-MM-dd");
+        await PrintReport($"api/ReportsMember/GetShareCapitalMemberWise/{formatedFromDate}/{formatedToDate}/{trnType}/{reportId}/{brCode}");
     }
     private async Task Print_MemberTrnOSLedgerWise( DateTime toDate, int trnType, int reportId, string brCode)
     {
-        try
-        {
-            string formatedToDate = toDate.ToString("yyyy-MM-dd");
-            var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsMember/GetMemberTrnOS/{formatedToDate}/{trnType}/{reportId}/{brCode}");
-            // 1. Convert byte array to a Base64 string
-            var base64String = Convert.ToBase64String(fileBytes!);
-
-            // 2. Call the new JavaScript function to open the PDF in a new tab
-            await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-        }
-        catch (Exception ex)
-        {
-
-            throw;
-        }
+        string formatedToDate = toDate.ToString("yyyy-MM-dd");
+        await PrintReport($"api/ReportsMember/GetMemberTrnOS/{formatedToDate}/{trnType}/{reportId}/{brCode}");
     }
     private async Task Print_MembersList()
     {
-        try
+        string formatedToDate = rptObject.AsOnDate.ToString("yyyy-MM-dd");
+        var queryString = new System.Text.StringBuilder($"asOnDate={Uri.EscapeDataString(rptObject.AsOnDate.ToString("yyyy-MM-dd"))}");
+        queryString.Append($"&memberTypeList=");
+        for (int i = 0; i < selectedItems.Count; i++ )
         {
-            string formatedToDate = rptObject.AsOnDate.ToString("yyyy-MM-dd");
-            var queryString = new System.Text.StringBuilder($"asOnDate={Uri.EscapeDataString(rptObject.AsOnDate.ToString("yyyy-MM-dd"))}");
-            queryString.Append($"&memberTypeList=");
-            for (int i = 0; i < selectedItems.Count; i++ )
-            {
-                queryString.Append(selectedItems[i].Value);
-                if (i < selectedItems.Count - 1)
-                    queryString.Append("&memberTypeList=");
-            }
-            queryString.Append($"&memberStatus={rptObject.MemberStatus }");
-            queryString.Append($"&reportId={rptObject.ReportId}");
-            queryString.Append($"&brCode={rptObject.BrCode}");
-            var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsMember/GetMemberList?{queryString}");
-            // 1. Convert byte array to a Base64 string
-            var base64String = Convert.ToBase64String(fileBytes!);
-
-            // 2. Call the new JavaScript function to open the PDF in a new tab
-            await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
+            queryString.Append(selectedItems[i].Value);
+            if (i < selectedItems.Count - 1)
+                queryString.Append("&memberTypeList=");
         }
-        catch (Exception)
-        {
-
-            throw;
-        }
+        queryString.Append($"&memberStatus={rptObject.MemberStatus }");
+        queryString.Append($"&reportId={rptObject.ReportId}");
+        queryString.Append($"&brCode={rptObject.BrCode}");
+        await PrintReport($"api/ReportsMember/GetMemberList?{queryString}");
     }
     private async Task Print_MembersVoutersList()
     {
-        try
-        {
-            string formatedToDate = rptObject.AsOnDate.ToString("yyyy-MM-dd");
-            var queryString = new System.Text.StringBuilder($"asOnDate={Uri.EscapeDataString(rptObject.AsOnDate.ToString("yyyy-MM-dd"))}");
-            queryString.Append($"&memberTypeList=1");
-            // for (int i = 0; i < selectedItems.Count; i++)
-            // {
-            //     queryString.Append(selectedItems[i].Value);
-            //     if (i < selectedItems.Count - 1)
-            //         queryString.Append("&memberTypeList=");
-            // }
-            // queryString.Append($"&memberStatus={rptObject.MemberStatus}");
-            queryString.Append($"&memberStatus=1");
-            queryString.Append($"&minimumSCBalance={rptObject.MinimumMemberShareCapital}");
-            queryString.Append($"&reportId={rptObject.ReportId}");
-            queryString.Append($"&brCode={rptObject.BrCode}");
-            var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsMember/GetVoutersList?{queryString}");
-            // 1. Convert byte array to a Base64 string
-            var base64String = Convert.ToBase64String(fileBytes!);
-
-            // 2. Call the new JavaScript function to open the PDF in a new tab
-            await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-        }
-        catch (Exception)
-        {
-
-            throw;
-        }
+        string formatedToDate = rptObject.AsOnDate.ToString("yyyy-MM-dd");
+        var queryString = new System.Text.StringBuilder($"asOnDate={Uri.EscapeDataString(rptObject.AsOnDate.ToString("yyyy-MM-dd"))}");
+        queryString.Append($"&memberTypeList=1");
+        queryString.Append($"&memberStatus=1");
+        queryString.Append($"&minimumSCBalance={rptObject.MinimumMemberShareCapital}");
+        queryString.Append($"&reportId={rptObject.ReportId}");
+        queryString.Append($"&brCode={rptObject.BrCode}");
+        await PrintReport($"api/ReportsMember/GetVoutersList?{queryString}");
     }
     private async Task Print_MemberRegister()
     {
-        try
-        {
-            var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsMember/GetMemberRegister/{rptObject.Mem_Id}/{rptObject.ReportId}/{rptObject.BrCode}");
-            // 1. Convert byte array to a Base64 string
-            var base64String = Convert.ToBase64String(fileBytes!);
-
-            // 2. Call the new JavaScript function to open the PDF in a new tab
-            await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-        }
-        catch (Exception)
-        {
-
-            throw;
-        }
+        await PrintReport($"api/ReportsMember/GetMemberRegister/{rptObject.Mem_Id}/{rptObject.ReportId}/{rptObject.BrCode}");
     }
     private async Task Print_MemberAddress()
     {
         var query = new System.Text.StringBuilder();
         foreach (var t in selectedItems) query.Append($"memberTypeList={t.Value}&");
         query.Append($"memberStatus={rptObject.MemberStatus}&reportId={rptObject.ReportId}&brCode={rptObject.BrCode}");
-        var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsMember/GetMemberAddress?{query}");
-        await JSRuntime.InvokeVoidAsync("openPdfInNewTab", Convert.ToBase64String(fileBytes!));
+        await PrintReport($"api/ReportsMember/GetMemberAddress?{query}");
     }
     private async Task Print_MemberCancellation(DateTime fromDate, DateTime toDate, int reportId, string brCode)
     {
-        var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsMember/GetMemberCancellation/{fromDate:yyyy-MM-dd}/{toDate:yyyy-MM-dd}/{reportId}/{brCode}");
-        await JSRuntime.InvokeVoidAsync("openPdfInNewTab", Convert.ToBase64String(fileBytes!));
+        await PrintReport($"api/ReportsMember/GetMemberCancellation/{fromDate:yyyy-MM-dd}/{toDate:yyyy-MM-dd}/{reportId}/{brCode}");
     }
     private async Task Print_MembersNewAdmission(DateTime fromDate, DateTime toDate, int reportId, string brCode)
     {
-        try
-        {
-            string formatedFromDate = fromDate.ToString("yyyy-MM-dd");
-            string formatedToDate = toDate.ToString("yyyy-MM-dd");
-            var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsMember/GetNewMembers/{formatedFromDate}/{formatedToDate}/{reportId}/{brCode}");
-            // 1. Convert byte array to a Base64 string
-            var base64String = Convert.ToBase64String(fileBytes!);
-
-            // 2. Call the new JavaScript function to open the PDF in a new tab
-            await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-        }
-        catch (Exception )
-        {
-
-            throw;
-        }
+        string formatedFromDate = fromDate.ToString("yyyy-MM-dd");
+        string formatedToDate = toDate.ToString("yyyy-MM-dd");
+        await PrintReport($"api/ReportsMember/GetNewMembers/{formatedFromDate}/{formatedToDate}/{reportId}/{brCode}");
     }
     private async Task Print_MemberKYC()
     {
-        try
-        {
-            var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsMember/GetMemberKYC/{rptObject.Mem_Id}/{rptObject.ReportId}/{rptObject.BrCode}");
-            // 1. Convert byte array to a Base64 string
-            var base64String = Convert.ToBase64String(fileBytes!);
-
-            // 2. Call the new JavaScript function to open the PDF in a new tab
-            await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-        }
-        catch (Exception )
-        {
-            
-            throw;
-        }
+        await PrintReport($"api/ReportsMember/GetMemberKYC/{rptObject.Mem_Id}/{rptObject.ReportId}/{rptObject.BrCode}");
     }
 }

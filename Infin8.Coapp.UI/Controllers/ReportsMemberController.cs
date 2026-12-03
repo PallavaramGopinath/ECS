@@ -1,4 +1,5 @@
-﻿using Infin8.Coapp.BusinessLogic;
+﻿using Infin8.Coapp.Reporting;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Repository;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -7,15 +8,18 @@ namespace Infin8.Coapp.UI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [ReportExport]
     public class ReportsMemberController : ControllerBase
     {
         private readonly IWebHostEnvironment _webHostEnvironment;
         private readonly IReportsMemberHandler _reportsMemberHandler;
         private readonly IReportsHandler _reportsHandler;
         private readonly IGeneralHandler _generalHandler;
-        public ReportsMemberController(IWebHostEnvironment webHostEnvironment, IReportsMemberHandler reportsMemberHandler,
+        private readonly ReportOutput _output;
+        public ReportsMemberController(ReportOutput output, IWebHostEnvironment webHostEnvironment, IReportsMemberHandler reportsMemberHandler,
             IReportsHandler reportsHandler, IGeneralHandler generalHandler)
         {
+            _output = output;
             _webHostEnvironment = webHostEnvironment;
             _reportsMemberHandler = reportsMemberHandler;
             _reportsHandler = reportsHandler;
@@ -48,7 +52,7 @@ namespace Infin8.Coapp.UI.Controllers
             DateTime.TryParse(fromDateStr, out DateTime fromDate);
             DateTime.TryParse(toDateStr, out DateTime toDate);
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
             var parameters = new Dictionary<string, string>
             {
@@ -84,7 +88,7 @@ namespace Infin8.Coapp.UI.Controllers
             }
             DateTime.TryParse(toDateStr, out DateTime toDate);
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
             var parameters = new Dictionary<string, string>
             {
@@ -105,7 +109,7 @@ namespace Infin8.Coapp.UI.Controllers
         public async Task<byte[]> GetMemberList([FromQuery] DateTime asOnDate,[FromQuery] List<int> memberTypeList, [FromQuery] int memberStatus, [FromQuery] int reportId, [FromQuery] string brCode)
         {
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
             var parameters = new Dictionary<string, string>
             {
@@ -126,7 +130,7 @@ namespace Infin8.Coapp.UI.Controllers
         public async Task<byte[]> GetMemberVoutersList([FromQuery] DateTime asOnDate, [FromQuery] List<int> memberTypeList, [FromQuery] int memberStatus,[FromQuery] int minimumSCBalance, [FromQuery] int reportId, [FromQuery] string brCode)
         {
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
             var parameters = new Dictionary<string, string>
             {
@@ -147,7 +151,7 @@ namespace Infin8.Coapp.UI.Controllers
         public async Task<byte[]> GetMemberRegister(decimal memId, int reportId,string brCode)
         {
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
             //var kyc = await _reportsMemberHandler.GetMemberKYC(memId);
             var parameters = new Dictionary<string, string>
@@ -167,11 +171,11 @@ namespace Infin8.Coapp.UI.Controllers
         [Route("GetNewMembers/{fromDateStr}/{toDateStr}/{reportId:int}/{brCode}")]
         public async Task<byte[]> GetNewMembers(string fromDateStr, string toDateStr, int trnType, int reportId, string brCode)
         {
-            string reportHeader = "Member Suspense Debtor Member-wise from " + fromDateStr + " to " + toDateStr;
+            string reportHeader = "Admission of new members from " + fromDateStr + " to " + toDateStr;
             DateTime.TryParse(fromDateStr, out DateTime fromDate);
             DateTime.TryParse(toDateStr, out DateTime toDate);
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
             var parameters = new Dictionary<string, string>
             {
@@ -195,7 +199,7 @@ namespace Infin8.Coapp.UI.Controllers
         {
             if (string.IsNullOrWhiteSpace(fromMemNo) || string.IsNullOrWhiteSpace(toMemNo)) return BadRequest("Enter the member number range.");
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             byte[] pdfAsBytes;
             using (FileStream stream = System.IO.File.OpenRead(path))
             {
@@ -209,7 +213,7 @@ namespace Infin8.Coapp.UI.Controllers
         public async Task<byte[]> GetMemberAddress([FromQuery] List<int> memberTypeList, [FromQuery] int memberStatus, [FromQuery] int reportId, [FromQuery] string brCode)
         {
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             // MemberAddress.rdlc is an address-label sheet and declares no report parameters.
             var parameters = new Dictionary<string, string>();
             byte[] pdfAsBytes;
@@ -227,7 +231,7 @@ namespace Infin8.Coapp.UI.Controllers
             DateTime.TryParse(fromDateStr, out DateTime fromDate);
             DateTime.TryParse(toDateStr, out DateTime toDate);
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var parameters = new Dictionary<string, string>
             {
                 { "paramSocietyName", await _generalHandler.GetSocietyName(brCode) },
@@ -246,7 +250,7 @@ namespace Infin8.Coapp.UI.Controllers
         public async Task<byte[]> GetMemberKYC(decimal memId, int reportId, string brCode)
         {
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
+            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
             //var kyc = await _reportsMemberHandler.GetMemberKYC(memId);
             var parameters = new Dictionary<string, string>

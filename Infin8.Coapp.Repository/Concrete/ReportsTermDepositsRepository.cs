@@ -142,7 +142,7 @@ namespace Infin8.Coapp.Repository
 
         }
 
-        public async Task<List<rptTermDepositRegister>> GetTermDepositRegister(List<decimal> TDIdList, DateTime fromDate, DateTime toDate, string TDSchemeType)
+        public async Task<List<rptTermDepositRegister>> GetTermDepositRegister(List<decimal> TDIdList, DateTime fromDate, DateTime toDate, string TDSchemeType, string brCode)
         {
             List<rptTermDepositRegister> tdList = new List<rptTermDepositRegister>();
             try
@@ -191,7 +191,7 @@ namespace Infin8.Coapp.Repository
                 // First part of the UNION query (Trn_Date < fromDate)
                 var preFromDateData =
                     from t in CSISContext.TermDeposit_Trn
-                    where t.Trn_Date < fromDate && !t.TD_Delete
+                    where t.BrCode == brCode && t.Trn_Date < fromDate && !t.TD_Delete
                     group t by t.TD_Id into g
                     select new
                     {
@@ -210,7 +210,7 @@ namespace Infin8.Coapp.Repository
                 // Second part of the UNION query (Trn_Date between fromDate and toDate)
                 var inDateRangeData =
                     from t in CSISContext.TermDeposit_Trn
-                    where t.Trn_Date >= fromDate && t.Trn_Date <= toDate && !t.TD_Delete &&
+                    where t.BrCode == brCode && t.Trn_Date >= fromDate && t.Trn_Date <= toDate && !t.TD_Delete &&
                         (t.DepositReceiptAmount > 0 || t.DepositPaidAmount > 0 || t.InterestCalculatedAmount > 0 ||
                          t.InterestPaidAmount > 0 || t.PenalCalculatedAmount > 0 || t.PenalReceivedAmount > 0)
                     select new
@@ -233,7 +233,7 @@ namespace Infin8.Coapp.Repository
                 // Filter scheme types
                 var tdSchemes =
                     from s in CSISContext.TermDeposit_Schemes
-                    where s.TDSchemeType == TDSchemeType
+                    where s.BrCode == brCode && s.TDSchemeType == TDSchemeType
                     select s;
 
                 // Perform the final join operation
@@ -242,7 +242,7 @@ namespace Infin8.Coapp.Repository
                     join y in CSISContext.TermDeposit_Master on x.TD_Id equals y.TD_Id
                     join z in CSISContext.mem_master on y.Mem_Id equals z.mem_id
                     join a in tdSchemes on y.TDScheme_Id equals a.TDScheme_Id
-                    where TDIdList.Contains(x.TD_Id)
+                    where y.BrCode == brCode && z.brcode == brCode && TDIdList.Contains(x.TD_Id)
                     select new rptTermDepositRegister
                     {
                         // Map properties from x, y, z, and a to rptTermDepositRegister
@@ -598,9 +598,9 @@ namespace Infin8.Coapp.Repository
                 var db1Part1 = from trn in CSISContext.TermDeposit_Trn
                                join mas in CSISContext.TermDeposit_Master on trn.TD_Id equals mas.TD_Id
                                join scheme in CSISContext.TermDeposit_Schemes on mas.TDScheme_Id equals scheme.TDScheme_Id
-                               where trn.TD_Delete == false
+                               where trn.BrCode == brCode && mas.BrCode == brCode && scheme.BrCode == brCode
+                                  && trn.Voc_Status == "V" && mas.Voc_Status == "V" && !trn.TD_Delete
                                   && mas.TD_Delete == false
-                                  && mas.AccountClosed == false
                                   && trn.Trn_Date <= asOnDate.Date
                                   && scheme.TDSchemeType == tdSchemeType
                                group trn by new
@@ -641,7 +641,9 @@ namespace Infin8.Coapp.Repository
                 var db1Part2 = from mas in CSISContext.TermDeposit_Master
                                join trn in CSISContext.TermDeposit_Trn on mas.TD_Id equals trn.TD_Id
                                join scheme in CSISContext.TermDeposit_Schemes on mas.TDScheme_Id equals scheme.TDScheme_Id
-                               where mas.MaturityDate.Date <= asOnDate.Date
+                               where trn.BrCode == brCode && mas.BrCode == brCode && scheme.BrCode == brCode
+                                  && trn.Voc_Status == "V" && mas.Voc_Status == "V" && trn.Trn_Date <= asOnDate.Date
+                                  && mas.MaturityDate.Date <= asOnDate.Date
                                   && trn.TD_Delete == false
                                   && mas.TD_Delete == false
                                   && scheme.TDSchemeType == tdSchemeType 
@@ -795,6 +797,7 @@ namespace Infin8.Coapp.Repository
                                        where mas.BrCode == brCode
                                           && trn.BrCode == brCode
                                           && sch.BrCode == brCode
+                                          && trn.Voc_Status == "V" && mas.Voc_Status == "V" && trn.Trn_Date <= asOnDate.Date
                                           && mas.MaturityDate.Date <= asOnDate.Date
                                           && trn.TD_Delete == false
                                           && mas.TD_Delete == false

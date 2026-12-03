@@ -1,3 +1,4 @@
+﻿using Infin8.Coapp.Reporting;
 using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Utility;
@@ -10,6 +11,7 @@ namespace Infin8.Coapp.UI.Controllers
     /// <summary>Utility prints that need no transaction data: the loan repayment (EMI) schedule, report 126.</summary>
     [Route("api/[controller]")]
     [ApiController]
+    [ReportExport]
     [Authorize]
     public class ReportsUtilityController : ControllerBase
     {
@@ -19,8 +21,10 @@ namespace Infin8.Coapp.UI.Controllers
         private readonly IGeneralHandler _generalHandler;
         private readonly IWebHostEnvironment _webHostEnvironment;
 
-        public ReportsUtilityController(IReportsHandler reportHandler, IGeneralHandler generalHandler, IWebHostEnvironment webHostEnvironment)
+        private readonly ReportOutput _output;
+        public ReportsUtilityController(ReportOutput output, IReportsHandler reportHandler, IGeneralHandler generalHandler, IWebHostEnvironment webHostEnvironment)
         {
+            _output = output;
             _reportHandler = reportHandler;
             _generalHandler = generalHandler;
             _webHostEnvironment = webHostEnvironment;
@@ -35,19 +39,13 @@ namespace Infin8.Coapp.UI.Controllers
             if (invalid != null) return BadRequest(invalid);
 
             var report = await _reportHandler.GetReportNameWithSignature(EmiScheduleReportId);
-            var path = Path.Combine(_webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-            var localReport = new LocalReport { EnableExternalImages = true };
-            using (FileStream stream = System.IO.File.OpenRead(path))
-            {
-                localReport.LoadReportDefinition(stream);
-            }
-            localReport.DataSources.Add(new ReportDataSource("Ds_UtilityEMI", EmiScheduleCalculator.Schedule(request)));
-            localReport.SetParameters(new[]
+            var path = Path.Combine(_webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
+            return File(_output.Render(path, new[]
             {
                 new ReportParameter("paramSocietyName", await _generalHandler.GetSocietyName(this.GetUserInfoDto().BrCode ?? "")),
                 new ReportParameter("paramReportHeader", EmiScheduleCalculator.Header(request))
-            });
-            return File(localReport.Render("PDF"), "application/pdf");
+            },
+                    new ReportDataSource("Ds_UtilityEMI", EmiScheduleCalculator.Schedule(request))), "application/pdf");
         }
     }
 }

@@ -225,7 +225,8 @@ namespace Infin8.Coapp.Repository
                     var query = from memTrn in CSISContext.Mem_Trn
                                 join finLedger in CSISContext.Fin_Ledger on memTrn.Led_Id equals finLedger.Led_Id
                                 join memMaster in CSISContext.mem_master on memTrn.Mem_Id equals memMaster.mem_id
-                                where memTrn.Trn_Type == trnType
+                                where memTrn.BrCode == brCode && memMaster.brcode == brCode && finLedger.BrCode == brCode
+                                      && memTrn.Voc_Status == "V" && memTrn.Trn_Type == trnType
                                       && memTrn.Trn_Date <= toDate
                                       && memTrn.MemTrn_Delete == false
                                       && memMaster.membertype <= 4
@@ -269,7 +270,8 @@ namespace Infin8.Coapp.Repository
                     var query = from memTrn in CSISContext.Mem_Trn
                                 join finLedger in CSISContext.Fin_Ledger on memTrn.Led_Id equals finLedger.Led_Id
                                 join memMaster in CSISContext.mem_master on memTrn.Mem_Id equals memMaster.mem_id
-                                where memTrn.Trn_Type == trnType
+                                where memTrn.BrCode == brCode && memMaster.brcode == brCode && finLedger.BrCode == brCode
+                                      && memTrn.Voc_Status == "V" && memTrn.Trn_Type == trnType
                                       && memTrn.Trn_Date <= toDate
                                       && memTrn.MemTrn_Delete == false
                                       && memMaster.membertype <= 4
@@ -405,17 +407,16 @@ namespace Infin8.Coapp.Repository
 
                 #region linq new
                 // First part - Opening Balance query
-                await Task.Delay(1000);
-                var openingBalanceQuery = GetOpeningBalanceQuery(fromDate, trnType);
+                var openingBalanceQuery = GetOpeningBalanceQuery(fromDate, trnType, brCode);
 
                 // Second part - Transaction period query
-                var transactionPeriodQuery = GetTransactionPeriodQuery(fromDate, toDate, trnType);
+                var transactionPeriodQuery = GetTransactionPeriodQuery(fromDate, toDate, trnType, brCode);
 
                 // Union the two queries
                 var unionQuery = openingBalanceQuery.Union(transactionPeriodQuery);
 
                 // Execute the query
-                var rawResults = unionQuery.ToList();
+                var rawResults = await unionQuery.ToListAsync();
 
                 // Group and aggregate the results
                 memTrnList = (from mem in rawResults
@@ -447,6 +448,7 @@ namespace Infin8.Coapp.Repository
                               .OrderBy(x => x.Trn_Type)
                               .ThenBy(x => x.Mem_Id)
                               .ThenBy(x => x.Led_Id)
+                              .ThenBy(x => x.Trn_Date)
                               .ToList();
 
                 // Calculate closing balance for each transaction
@@ -499,7 +501,7 @@ namespace Infin8.Coapp.Repository
             return memTrnList;
         }
 
-        private IQueryable<rptMemberTrn> GetOpeningBalanceQuery(DateTime fromDate, int trnType)
+        private IQueryable<rptMemberTrn> GetOpeningBalanceQuery(DateTime fromDate, int trnType, string brCode)
         {
             switch (trnType)
             {
@@ -508,7 +510,7 @@ namespace Infin8.Coapp.Repository
                     return (from mt in CSISContext.Mem_Trn
                             join mm in CSISContext.mem_master on mt.Mem_Id equals mm.mem_id
                             join fl in CSISContext.Fin_Ledger on mt.Led_Id equals fl.Led_Id
-                            where mt.MemTrn_Delete == false &&
+                            where mt.BrCode == brCode && mm.brcode == brCode && fl.BrCode == brCode && mt.Voc_Status == "V" && !mt.MemTrn_Delete &&
                                   mt.Trn_Date < fromDate &&
                                   mt.Trn_Type == trnType
                             group new { mt, mm, fl } by new
@@ -543,7 +545,7 @@ namespace Infin8.Coapp.Repository
                     return (from mt in CSISContext.Mem_Trn
                             join mm in CSISContext.mem_master on mt.Mem_Id equals mm.mem_id
                             join fl in CSISContext.Fin_Ledger on mt.Led_Id equals fl.Led_Id
-                            where mt.MemTrn_Delete == false &&
+                            where mt.BrCode == brCode && mm.brcode == brCode && fl.BrCode == brCode && mt.Voc_Status == "V" && !mt.MemTrn_Delete &&
                                   mt.Trn_Date < fromDate &&
                                   mt.Trn_Type == trnType
                             group new { mt, mm, fl } by new
@@ -577,12 +579,12 @@ namespace Infin8.Coapp.Repository
             }
         }
 
-        private IQueryable<rptMemberTrn> GetTransactionPeriodQuery(DateTime fromDate, DateTime toDate, int trnType)
+        private IQueryable<rptMemberTrn> GetTransactionPeriodQuery(DateTime fromDate, DateTime toDate, int trnType, string brCode)
         {
             return (from mt in CSISContext.Mem_Trn
                     join mm in CSISContext.mem_master on mt.Mem_Id equals mm.mem_id
                     join fl in CSISContext.Fin_Ledger on mt.Led_Id equals fl.Led_Id
-                    where mt.MemTrn_Delete == false &&
+                    where mt.BrCode == brCode && mm.brcode == brCode && fl.BrCode == brCode && mt.Voc_Status == "V" && !mt.MemTrn_Delete &&
                           mt.Trn_Date >= fromDate &&
                           mt.Trn_Date <= toDate &&
                           mt.Trn_Type == trnType
@@ -795,16 +797,16 @@ namespace Infin8.Coapp.Repository
                 var memListTmp = await (from mm in CSISContext.mem_master
                                         join bm in CSISContext.Bank_Master on mm.bankname equals bm.Bank_Name into bankJoin
                                         from bm in bankJoin.DefaultIfEmpty()
-                                        join ra in CSISContext.Refer_Area on mm.prearea_id equals ra.Area_Id into areaJoin
+                                        join ra in CSISContext.Refer_Area.Where(r => r.BrCode == brCode) on mm.prearea_id equals ra.Area_Id into areaJoin
                                         from ra in areaJoin.DefaultIfEmpty()
                                         where mm.memberdelete == false &&
                                               memberTypeList.Contains(mm.membertype) &&
-                                              mm.memberstatus == memberStatus &&
+                                              (mm.memberstatus == memberStatus || (memberStatus == 3 && (mm.memberstatus == 1 || mm.memberstatus == 2))) &&
                                               //memberStatusList.Contains(mm.memberstatus) &&
                                               mm.isaccountclosed == false &&
                                               (mm.admissiondate == null || mm.admissiondate <= asOnDate)
                                               && mm.brcode == brCode
-                                              && ra.BrCode == brCode
+
                                         orderby mm.membertype, mm.memberno
                                         select new rptMemberList
                                         {
@@ -977,22 +979,20 @@ namespace Infin8.Coapp.Repository
             try
             {
                 var memListTmp = await (from mm in CSISContext.mem_master
-                                        join rdCaste in CSISContext.Refer_Data on mm.caste_id equals rdCaste.ReferId into casteJoin
+                                        join rdCaste in CSISContext.Refer_Data.Where(r => r.BrCode == brCode) on mm.caste_id equals rdCaste.ReferId into casteJoin
                                         from rdCaste in casteJoin.DefaultIfEmpty()
-                                        join rdCommunity in CSISContext.Refer_Data on mm.comm_id equals rdCommunity.ReferId into communityJoin
+                                        join rdCommunity in CSISContext.Refer_Data.Where(r => r.BrCode == brCode) on mm.comm_id equals rdCommunity.ReferId into communityJoin
                                         from rdCommunity in communityJoin.DefaultIfEmpty()
-                                        join area in CSISContext.Refer_Area on mm.prearea_id equals area.Area_Id into areaJoin
+                                        join area in CSISContext.Refer_Area.Where(r => r.BrCode == brCode) on mm.prearea_id equals area.Area_Id into areaJoin
                                         from area in areaJoin.DefaultIfEmpty()
                                         where mm.memberdelete == false &&
                                               memberTypeList.Contains(mm.membertype) &&
                                               memberStatusList.Contains(mm.memberstatus) &&
-                                              CSISContext.Mem_Trn.Where(mt => mt.MemTrn_Delete == false && mt.Trn_Type == 3 && mt.Trn_Date <= asOnDate && mt.Mem_Id == mm.mem_id)
+                                              CSISContext.Mem_Trn.Where(mt => mt.BrCode == brCode && mt.MemTrn_Delete == false && mt.Trn_Type == 3 && mt.Trn_Date <= asOnDate && mt.Mem_Id == mm.mem_id)
                                                              .GroupBy(mt => mt.Mem_Id)
                                                              .Where(g => g.Sum(mt => mt.Rpt_Amt) - g.Sum(mt => mt.Pmt_Amt) >= minimumSCBalance)
                                                              .Any()
-                                            && rdCaste.BrCode == brCode
-                                            && rdCommunity.BrCode == brCode
-                                            && area.BrCode == brCode
+                                            && mm.brcode == brCode
                                         orderby mm.membertype, mm.memberno
                                         select new rptMemberVoutersList
                                         {

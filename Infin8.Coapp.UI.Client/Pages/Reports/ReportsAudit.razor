@@ -1,4 +1,5 @@
-﻿@page "/report-audit"
+﻿@inherits ReportExportPage
+@page "/report-audit"
 @using Infin8.Coapp.Dto
 @* @rendermode @(new InteractiveServerRenderMode(prerender: false)) *@
 @inject IJSRuntime JSRuntime
@@ -31,6 +32,7 @@ else
                         <InputSelect class="form-select shadow-none"
                                      @bind-Value="rptObject.ReportId"
                                      @bind-Value:after="handlerSelectRportName">
+                            <option value="0">Select report</option>
                             @foreach (var rpt in reportList)
                             {
                                 <option value="@rpt.Value">@rpt.Text</option>
@@ -102,7 +104,8 @@ else
                             <InputSelect class="form-select shadow-none"
                                          @bind-Value="rptObject.FnlId"
                                          @bind-Value:after="handlerSelectRportName">
-                                @foreach (var rpt in fnlList)
+
+                            @foreach (var rpt in fnlList)
                                 {
                                     <option value="@rpt.Value">@rpt.Text</option>
                                 }
@@ -115,19 +118,7 @@ else
     }
 
     <!-- Button -->
-    <button type="button" class="btn btn-primary mt-3" disabled="@isPrintDisbled" @onclick="HandlePrint">
-        @* <i class="oi oi-print" aria-hidden="true"></i> *@
-        @if (_isFetchingData)
-        {
-            <span class="spinner-border spinner-border-sm" role="status" area-hidden="true"></span>
-            <span class="ps-2">Loading....</span>
-        }
-        else
-        {
-            <i class="oi oi-print" aria-hidden="true"></i>
-            <span class="ps-2">Print</span>
-        }
-    </button>
+    <ReportExportButtons Disabled="@isPrintDisbled" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
 }
 
 <!-- Show spinner while loading data -->
@@ -150,7 +141,7 @@ else
     private List<DropdownItem> selectedLedgers = new();
     private double loanOSLimit = 0;
     private string memberNo = "";
-    private byte[] fileBytes;
+
     private bool _isLoading = true;
     private bool isBetweenDates = true;
     private bool isOrderBy = false;
@@ -342,15 +333,20 @@ else
                     await Print_Ledgger();
                     break;
                 case 86:    /// Recurring deposit outstanding
-                    // Print_TermDepositOutstandingFA(rptId, "R");
+                    rptObject.TDType = "R";
+                    await Print_TermDeposit_Outstanding();
                     break;
                 case 113:   /// employee due to outstanding
-                    // Print_MemberTrnFA(rptId, 5);
+                    rptObject.TrnType = 5;
+                    await Print_MemberTrn();
                     break;
                 case 114:   /// employee due by outstanding
-                    // Print_MemberTrnFA(rptId, 6);
+                    rptObject.TrnType = 6;
+                    await Print_MemberTrn();
                     break;
                 case 115:
+                    rptObject.LoanType = 1;
+                    await Print_JewelLoan_Outstanding();
                     // if (TSISGlobalVariables.gSocietyType == 1)
                     //     loanType = 1;
                     // else
@@ -384,202 +380,37 @@ else
                     break;
             }
         }
-        catch (Exception)
-        {
-            _isFetchingData = false;
-        }
-        _isFetchingData = false;
+        finally { _isFetchingData = false; }
     }
 
     private async Task Print_MemberTrn()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportAuditObject>($"api/ReportsAudit/print-audit-memtrn", rptObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsAudit/print-audit-memtrn", rptObject);
     }
 
     private async Task Print_JewelLoan_Outstanding()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportAuditObject>($"api/ReportsAudit/print-audit-jewelloan", rptObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsAudit/print-audit-jewelloan", rptObject);
     }
 
     private async Task Print_TermDeposit_Outstanding()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportAuditObject>($"api/ReportsAudit/print-audit-termdeposit", rptObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsAudit/print-audit-termdeposit", rptObject);
     }
 
     private async Task Print_Ledgger()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportAuditObject>($"api/ReportsAudit/print-audit-ledger", rptObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine(ex.Message);
-        }
-        // try
-        // {
-        //     var response = await _httpClient.PostAsJsonAsync<rptReportAuditObject>($"api/ReportsAudit/print-audit-ledger", rptObject);
-
-        //     if (response.IsSuccessStatusCode)
-        //     {
-        //         fileBytes = await response.Content.ReadAsByteArrayAsync();
-        //         // If fileBytes is null or empty, the API returned nothing.
-        //         if (fileBytes == null || fileBytes.Length == 0)
-        //         {
-        //             Console.WriteLine("Error: API returned a success status code but with no content.");
-        //             return; // Stop here
-        //         }
-        //         // 1. Convert byte array to a Base64 string
-        //         var base64String = Convert.ToBase64String(fileBytes);
-
-        //         // 2. Call the new JavaScript function to open the PDF in a new tab
-        //         await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-        //     }
-        //     else
-        //     {
-        //         // Log or show error
-        //         Console.WriteLine($"Error: {response.StatusCode}");
-        //     }
-        // }
-        // catch (Exception ex)
-        // {
-        //     // Log or show error
-        //     Console.WriteLine($"Error: {ex.Message}");
-        // }
+        await PrintReport("api/ReportsAudit/print-audit-ledger", rptObject);
     }
 
     private async Task Print_FDInterestPaidPayable()
     {
-        try
-        {
-            var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsAudit/print-audit-fd-interest/{rptObject.FromDate:yyyy-MM-dd}/{rptObject.ToDate:yyyy-MM-dd}/{rptObject.ReportId}/{rptObject.BrCode}");
-            await JSRuntime.InvokeVoidAsync("openPdfInNewTab", Convert.ToBase64String(fileBytes!));
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport($"api/ReportsAudit/print-audit-fd-interest/{rptObject.FromDate:yyyy-MM-dd}/{rptObject.ToDate:yyyy-MM-dd}/{rptObject.ReportId}/{rptObject.BrCode}");
     }
 
     private async Task Print_Dividend()
     {
-        try
-        {
-            var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsAudit/print-audit-dividend/{rptObject.FromDate.ToString("dd-MM-yyyy")}/{rptObject.ToDate.ToString("dd-MM-yyyy")}/{rptObject.ReportId}/{rptObject.BrCode}");
-            // 1. Convert byte array to a Base64 string
-            var base64String = Convert.ToBase64String(fileBytes!);
-            // 2. Call the new JavaScript function to open the PDF in a new tab
-            await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport($"api/ReportsAudit/print-audit-dividend/{rptObject.FromDate.ToString("yyyy-MM-dd")}/{rptObject.ToDate.ToString("yyyy-MM-dd")}/{rptObject.ReportId}/{rptObject.BrCode}");
     }
 
 }

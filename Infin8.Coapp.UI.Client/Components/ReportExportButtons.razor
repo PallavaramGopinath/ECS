@@ -1,0 +1,20 @@
+<div class="d-flex flex-wrap gap-2 mt-3">
+    <button type="button" class="btn btn-primary" disabled="@(Disabled || Busy)" @onclick='() => OnExport.InvokeAsync("pdf")'>Print PDF</button>
+    <button type="button" class="btn btn-outline-primary" disabled="@(Disabled || Busy)" @onclick='() => OnExport.InvokeAsync("xlsx")'>Download Excel</button>
+    @if (ShowRdlc)
+    {
+        <button type="button" class="btn btn-outline-secondary" disabled="@(Disabled || Busy)" @onclick='() => OnExport.InvokeAsync("")'>Print (RDLC)</button>
+    }
+</div>
+@if (!string.IsNullOrEmpty(Error))
+{
+    <div class="alert alert-warning mt-2" role="alert">@Error</div>
+}
+
+@code {
+    [Parameter] public bool ShowRdlc { get; set; } = true;
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback<string> OnExport { get; set; }
+}

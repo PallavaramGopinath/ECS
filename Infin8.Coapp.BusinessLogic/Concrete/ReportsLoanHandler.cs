@@ -52,13 +52,13 @@ namespace Infin8.Coapp.BusinessLogic
             var rows = await _unitOfWork.ReportsLoan.GetLoanDisbursement(fromDate, toDate, loanType, brCode);
             return _createReportsHandler.CreateLocalReport(datasetName, reportStream, rows, parameters);
         }
-        public async Task<List<rptLoanDCB>> GetLoanDCB(DateTime fromDate, DateTime toDate,string brCode)
+        public async Task<List<rptLoanDCB>> GetLoanDCB(DateTime fromDate, DateTime toDate,string brCode, int loanType)
         {
             List<rptLoanDCB> dcbList = new List<rptLoanDCB>();
             double _dueToAmt = 0;
             try
             {
-                dcbList = await _unitOfWork.ReportsLoan.GetLoanDCB(fromDate, toDate,brCode);
+                dcbList = await _unitOfWork.ReportsLoan.GetLoanDCB(fromDate, toDate,brCode, loanType);
                 foreach (var dcb in dcbList) 
                 {
                     _dueToAmt = 0;

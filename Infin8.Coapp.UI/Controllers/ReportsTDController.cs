@@ -1,4 +1,5 @@
-﻿using Infin8.Coapp.BusinessLogic;
+﻿using Infin8.Coapp.Reporting;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Microsoft.AspNetCore.Http;
@@ -10,6 +11,7 @@ namespace Infin8.Coapp.UI.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [ReportExport]
     public class ReportsTDController : ControllerBase
     {
         private readonly IReportsHandler _reportHandler;
@@ -17,9 +19,11 @@ namespace Infin8.Coapp.UI.Controllers
         private readonly IReportsTermDepositsHandler _reportsTermDepositsHandler;
         private readonly IGeneralHandler _generalHandler;
         string societyName = "";
-        public ReportsTDController(IWebHostEnvironment webHostEnvironment, IReportsHandler reportsHandler,
+        private readonly ReportOutput _output;
+        public ReportsTDController(ReportOutput output, IWebHostEnvironment webHostEnvironment, IReportsHandler reportsHandler,
             IReportsTermDepositsHandler reportsTermDepositsHandler, IGeneralHandler generalHandler)
         {
+            _output = output;
             _reportHandler = reportsHandler;
             _webHostEnvironment = webHostEnvironment;
             _reportsTermDepositsHandler = reportsTermDepositsHandler;
@@ -72,18 +76,9 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptTermDepositRegister> tdRegisterList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
-
-                var tdList = await _reportsTermDepositsHandler.GetTermDepositRegister(rptObject.TDList!, rptObject.FromDate, rptObject.ToDate, rptObject.TDSchemeType!);
+                var tdList = await _reportsTermDepositsHandler.GetTermDepositRegister(rptObject.TDList!, rptObject.FromDate, rptObject.ToDate, rptObject.TDSchemeType!, rptObject.BrCode!);
                 if (tdList != null && tdList.Any())
                 {
                     tdRegisterList = tdList.ToList();
@@ -93,11 +88,8 @@ namespace Infin8.Coapp.UI.Controllers
                     new ReportParameter("paramSocietyName", societyName )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_FixedDepositRegister", tdRegisterList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_FixedDepositRegister", tdRegisterList));
             }
             catch (Exception)
             {
@@ -119,16 +111,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptFDOutstanding> tdOutstandingList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var tdList = await _reportsTermDepositsHandler.GetTermDepositOutstanding(rptObject.AsOnDate, rptObject.TDSchemeType!, rptObject.BrCode!);
                 if (tdList != null && tdList.Any())
@@ -167,11 +150,8 @@ namespace Infin8.Coapp.UI.Controllers
                      new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_FixedDepositOutstanding", tdOutstandingList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_FixedDepositOutstanding", tdOutstandingList));
             }
             catch (Exception ex)
             {
@@ -192,16 +172,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptFDOutstanding> tdOutstandingList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var tdList = await _reportsTermDepositsHandler.GetTermDepositOutstandingIndividual(rptObject.MemId, rptObject.AsOnDate, rptObject.TDSchemeType!, rptObject.BrCode!);
                 if (tdList != null && tdList.Any())
@@ -240,11 +211,8 @@ namespace Infin8.Coapp.UI.Controllers
                      new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_FixedDepositOutstanding", tdOutstandingList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_FixedDepositOutstanding", tdOutstandingList));
             }
             catch (Exception)
             {
@@ -266,16 +234,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptTermDepositPayable> tdPayableList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var tdList = await _reportsTermDepositsHandler.GetTermDepositPayable(rptObject.AsOnDate, rptObject.TDSchemeType!, rptObject.BrCode!);
                 if (tdList != null && tdList.Any())
@@ -290,11 +249,8 @@ namespace Infin8.Coapp.UI.Controllers
                      new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_TermDepositPayable", tdPayableList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_TermDepositPayable", tdPayableList));
             }
             catch (Exception)
             {
@@ -316,16 +272,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptTermDepositPayable> tdPayableList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var tdList = await _reportsTermDepositsHandler.GetTermDepositMaturityPayable(rptObject.AsOnDate, rptObject.TDSchemeType!, rptObject.BrCode!);
                 if (tdList != null && tdList.Any())
@@ -340,11 +287,8 @@ namespace Infin8.Coapp.UI.Controllers
                      new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_TermDepositPayable", tdPayableList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_TermDepositPayable", tdPayableList));
             }
             catch (Exception)
             {
@@ -366,16 +310,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptTDNewBetweenDates> tdReceivedList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var tdList = await _reportsTermDepositsHandler.GetTermDepositrReceivedDuringPeriod(rptObject.FromDate, rptObject.ToDate, rptObject.TDSchemeType!, rptObject.BrCode!);
                 if (tdList != null && tdList.Any())
@@ -394,11 +329,8 @@ namespace Infin8.Coapp.UI.Controllers
                      new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_NewTDBetweenDates", tdReceivedList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_NewTDBetweenDates", tdReceivedList));
             }
             catch (Exception)
             {
@@ -420,16 +352,7 @@ namespace Infin8.Coapp.UI.Controllers
                 List<rptTDRefundBetweenDates> tdRefundList = new();
                 societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "");
-                LocalReport localReport = new LocalReport
-                {
-                    EnableExternalImages = true,
-                };
-
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    localReport.LoadReportDefinition(stream);
-                }
+                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
                 var tdList = await _reportsTermDepositsHandler.GetFDRefundBetweenDated(rptObject.FromDate, rptObject.ToDate, rptObject.TDSchemeType!, rptObject.BrCode!);
                 if (tdList != null && tdList.Any())
@@ -444,11 +367,8 @@ namespace Infin8.Coapp.UI.Controllers
                      new ReportParameter("paramReportHeader", reportHeader )
                 };
 
-                localReport.DataSources.Clear();
-                localReport.DataSources.Add(new ReportDataSource("Ds_TDRefundBetweenDates", tdRefundList));
-                localReport.SetParameters(parameters);
-                localReport.Refresh();
-                pdfAsBytes = localReport.Render("PDF");
+                pdfAsBytes = _output.Render(path, parameters,
+                    new ReportDataSource("Ds_TDRefundBetweenDates", tdRefundList));
             }
             catch (Exception ex)
             {

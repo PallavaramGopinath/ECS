@@ -1,0 +1,187 @@
+# Report exports for menu 11005007
+
+The inventory uses enabled report options for branch 11005 in `ecs_test`. Staff can use **Print PDF** and **Download Excel** for every option below. Catalogue-backed exports use the layout definitions and report datasets. Demand and the transaction explorer use their browser print layouts.
+
+## Menu routing
+
+| Entry | Caption | Route | Options |
+| ---: | --- | --- | --- |
+| 1 | Accounts Reports | `report-accounts` | 7 |
+| 2 | Member Reports | `report-member` | 15 |
+| 3 | Fixed Deposit Reports | `report-termdeposit` | 14, group 4 |
+| 4 | Final Accounts & Audit Reports | `report-audit` | 15 |
+| 5 | Recurring Deposit Reports | `report-termdeposit` | 14, group 4 |
+| 6 | Jewel Loan Reports | `report-jewelloan` | 8 |
+| 7 | Income Tax Reports | `report-termdeposit` | 14, group 4 |
+| 8 | Dividend Reports | `report-gb` | 5 |
+| 9 | Employee Reports | `report-staff` | 4 |
+| 10 | Loan Reports | `reports-loan` | 13 across groups 2, 7 and 16 |
+| 11 | Loan Repayment Schedule | `utility-emi-schedule` | 2 instalment methods on report 126 |
+| 12 | ECS Demand Reports | `reports-demand` | 6 |
+| 13 | Account Transaction Explorer | `account-transaction-explorer` | 6 drill-down levels |
+
+Entries 3, 5 and 7 have distinct captions, the same route, and no distinguishing menu parameter. Each opens the same group 4 dropdown. On the loan page, the configured fixed-deposit-loan category contains three jewel-loan captions backed by Crystal file names. The table retains those captions. The recurring deposit, farm sector, non-farm sector, rural housing and SRTO loan categories expose no report option in this catalogue.
+
+## Development checks
+
+The solution build passed with 66 warnings and zero errors. On 3 December 2026, 95 selections produced 95 PDF/workbook pairs. PDFium opened every PDF and openpyxl opened every workbook. Direct controller and handler checks used a read-only PostgreSQL connection. Independent comparisons matched 25,243 projected worksheet rows to the report-source datasets, including 3,965 grouping or total rows containing a directly referenced sum. A separate comparison matched all 5,733 body and footer rows in the six demand views and six explorer levels to their worksheets. Headless Chrome printed those twelve Razor views.
+
+For populated catalogue tables, the comparison evaluated direct fields, dates, first values and sums against the source records and checked row multiplicity. For fixed forms it compared labelled worksheet fields with the selected records. The PDF check confirmed text on every page and checked numerical worksheet values against the printed text. Column placement and complex conditional expressions still require visual comparison with a reference print. The three-page EMI schedule and wide DCB statement received a visual check. Selecting two posted fixed deposits produced a two-page PDF in each bond layout.
+
+Most selections used October 2026. Historical periods supplied deposit openings and refunds, paid dividends, staff pay and the stop list. EMI inputs were ₹100,000 at 8.5% for 120 months and ₹120,000 at 0% for 24 months. The explorer used financial-year opening balances through 30 October 2026 and followed one ledger down to a voucher.
+
+**Pending acceptance checks.** The available Mac was a Mac Studio with an M4 Max. Staff sign-in, Safari print preview and physical printing on the requested Mac mini M4 remain pending, including alignment on preprinted FD stationery. The 21 options marked **Empty selection** need populated records to verify detail and totals. A Windows RDLC printout comparison and visual review of every page remain pending.
+
+## Results by report option
+
+The prior columns describe the original action on this menu. “RDLC” identifies a print action that depended on that renderer. “Browser” identifies an existing browser-print action. The Pages column gives the length of the tested PDF. Source rows count input records, including supplied opening or summary rows. Demand and explorer counts include displayed detail and footer rows.
+
+### Accounts
+
+| ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
+| ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
+| 31 | Ledger Name List | `LedgerName.rdlc` | RDLC | No | Yes | Yes | 4 | 148 source rows |
+| 32 | Chitta Book | `ChittaBook.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row, 1 subtotal/total row checked |
+| 33 | Day Book | `DayBook_BySlNo.rdlc` | RDLC | No | Yes | Yes | 6 | 88 source rows, 26 subtotal/total rows checked |
+| 34 | General Ledger | `FinGeneralLedger.rdlc` | RDLC | No | Yes | Yes | 1 | 3 source rows, 1 subtotal/total row checked |
+| 35 | Receipt and Charges | `FinReceiptAndCharges_LDB.rdlc` | RDLC | No | Yes | Yes | 2 | 40 source rows, 2 subtotal/total rows checked |
+| 37 | Balance Sheet | `FinBalanceSheet.rdlc` | RDLC | No | Yes | Yes | 4 | 81 source rows, 2 subtotal/total rows checked |
+| 38 | Loss and Profit Statement | `FinLossAndProfit.rdlc` | RDLC | No | Yes | Yes | 2 | 44 source rows, 1 subtotal/total row checked |
+
+### Member
+
+| ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
+| ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
+| 1 | Member Share Capital Date-wise | `MemberTransaction.rdlc` | RDLC | No | Yes | Yes | 53 | 741 source rows, 734 subtotal/total rows checked |
+| 2 | Member Suspense Creditors Date-wise | `MemberTransaction.rdlc` | RDLC | No | Yes | Yes | 2 | 21 source rows, 22 subtotal/total rows checked |
+| 3 | Member Suspense Debtors Date-wise | `MemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |
+| 5 | Member Share Capital Outstanding - Mem-wise | `MemberTransactionOS.rdlc` | RDLC | No | Yes | Yes | 17 | 733 source rows, 2 subtotal/total rows checked |
+| 6 | Member Suspense Creditors Outstanding - Led-wise | `MemberTransactionOS.rdlc` | RDLC | No | Yes | Yes | 1 | 21 source rows, 3 subtotal/total rows checked |
+| 7 | Member Suspense Debtors Outstanding - Led-wise | `MemberTransactionOS.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |
+| 9 | Members Cancellation | `MemberCancellation.rdlc` | RDLC | No | Yes | Yes | 46 | 984 source rows, 100 subtotal/total rows checked |
+| 10 | Members List | `MemberList.rdlc` | RDLC | No | Yes | Yes | 68 | 733 source rows |
+| 11 | Member Register | `MemberRegister.rdlc` | RDLC | No | Yes | Yes | 2 | 24 source rows |
+| 12 | Members Dividend and Interest on TD Pending List | `MembersDividendIntOnTDPendingList.rpt` → branch pending balances | No action | No | Yes | Yes | 40 | 1,299 source rows |
+| 13 | FWS sharing with FWD Statement | `DepositFWDFWS.rpt` → `FWDFWS.rdlc` | No action | No | Yes | Yes | 1 | **Empty selection** |
+| 121 | Members Vouters List | `MemberVoutersList.rdlc` | RDLC | No | Yes | Yes | 95 | 734 source rows |
+| 140 | Members' Address in A4 Sheet | `MemberAddress.rdlc` | RDLC | No | Yes | Yes | 733 | 733 source rows |
+| 142 | Admission of New Membeers | `MemberTransaction.rdlc` → `MemberNewAdmission.rdlc` | RDLC | No | Yes | Yes | 1 | 7 source rows, 1 subtotal/total row checked |
+| 144 | Member KYC | `MemberKYC.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row |
+
+### Term deposit (entries 3, 5 and 7)
+
+| ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
+| ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
+| 39 | Recurring Deposit Register | `RecurringDepositRegister_New.rdlc` → `RecurringDepositRegister.rdlc` | RDLC file missing | No | Yes | Yes | 1 | **Empty selection** |
+| 40 | Fixed Deposit Register | `FixedDepositRegister.rdlc` | RDLC | No | Yes | Yes | 1 | 2 source rows, 1 subtotal/total row checked |
+| 41 | Fixed Deposit Outstanding - Mem-wise | `FixedDepositOutstandingMem_wise.rdlc` | RDLC | No | Yes | Yes | 1 | 4 source rows, 5 subtotal/total rows checked |
+| 42 | Fixed Deposit Outstanding - FD-wise | `FixedDepositOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | 4 source rows, 2 subtotal/total rows checked |
+| 49 | Term Deposit Payable | `TermDepositPayable.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 51 | Recurring Deposit Outstanding - Mem-wise | `RecurringDepositOutstandingMem_wise.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 52 | Recurring Deposit Outstanding - RD-wise | `RecurringDepositOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 116 | FD Bond | `FDBond.rdlc` | RDLC | No | Yes | Yes | 2 | 2 source rows |
+| 120 | New FD Received During The Period | `TDNewBetweenDates.rdlc` | RDLC | No | Yes | Yes | 1 | 9 source rows, 2 subtotal/total rows checked |
+| 122 | Fixed Deposit Maturity Amount Payable | `TermDepositPayable.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |
+| 123 | Fixed Deposit OS for Individual | `FixedDepositOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |
+| 147 | FD Bond on Plain Sheet | `FDBond_withHeader.rdlc` | RDLC | No | Yes | Yes | 2 | 2 source rows |
+| 148 | FD Refund Between Dates | `TDRefundBetweenDates.rdlc` | RDLC | No | Yes | Yes | 1 | 9 source rows, 1 subtotal/total row checked |
+| 149 | FD Received Between Dates | `TDNewBetweenDates.rdlc` | RDLC | No | Yes | Yes | 1 | 9 source rows, 2 subtotal/total rows checked |
+
+### Final accounts and audit
+
+| ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
+| ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
+| 71 | Members Share Capital F/A | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 17 | 741 source rows, 2 subtotal/total rows checked |
+| 72 | Members  Due To F/A | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |
+| 73 | Members Due By F/A | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | 21 source rows, 3 subtotal/total rows checked |
+| 75 | Jewel Loan Outstanding for F/A | `FALoanOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 76 | FD Loan Outstanding for F/A | `FALoanOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 77 | RD Loan Outstanding for F/A | `FALoanOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 78 | Staff Loan Outstanding for F/A | `FALoanOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | 2 source rows, 5 subtotal/total rows checked |
+| 79 | Fixed Deposit Outstanding for F/A | `FATermDepositOutstanding.rdlc` | RDLC | No | Yes | Yes | 2 | 10 source rows, 2 subtotal/total rows checked |
+| 81 | Dividend F/A | `FADividend.rdlc` | RDLC | No | Yes | Yes | 31 | 910 source rows, 1 subtotal/total row checked |
+| 83 | Ledger Final Account Statement F/A | `FALedger.rdlc` | RDLC | No | Yes | Yes | 11 | 148 source rows, 22 subtotal/total rows checked |
+| 86 | Recurring Deposit Outstanding F/A | `FATermDepositOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 113 | Staff Sundry Debtor Outstanding | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 114 | Staff Sundry Creditor Outstanding | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 115 | Loan Outstanding for F/A HL | `FALoanOutstandingHL.rdlc` | RDLC | No | Yes | Yes | 36 | 546 source rows, 3 subtotal/total rows checked |
+| 150 | Interest Paid and Payable on Fixed Deposit | `FAIntPaidPayableOnFD.rdlc` | RDLC | No | Yes | Yes | 1 | 10 source rows, 1 subtotal/total row checked |
+
+### Jewel loan
+
+| ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
+| ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
+| 99 | Jewel Loan Verification List | `JewelLoan_Verification.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 100 | Jewel Loan Stock Register | `JewelLoan_StockRegister.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row (stock summary only) |
+| 101 | Jewel Loan Outstanding | `JewelLoan_Outstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 102 | Jewel Loan Overdue | `JewelLoan_Overdue.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 103 | Jewel Loan Above Maximum Limit | `JewelLoan_AboveLimit.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 105 | Jewel Loan Issue Register | `JewelLoan_IssueRegister.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 106 | Jewel Loan Redemption | `JewelLoan_Redemption.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 137 | Jewel Loan Claim | `JewelLoan_Claim.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+
+### Dividend
+
+| ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
+| ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
+| 56 | Dividend Calculation work sheet | `DividendWorkingSheet.rdlc` | RDLC | No | Yes | Yes | 77 | 1,798 source rows, 813 subtotal/total rows checked |
+| 97 | Dividend Pending List | `DividendPendingYearWise.rdlc` | RDLC | No | Yes | Yes | 29 | 1,299 source rows, 11 subtotal/total row checked |
+| 124 | Dividend Paid Statement | `DividendPaid.rdlc` | RDLC | No | Yes | Yes | 54 | 813 source rows, 814 subtotal/total rows checked |
+| 128 | Dividend Pending List Mem-wise & Year-wise | `DividendPendingMemWise.rdlc` | RDLC | No | Yes | Yes | 66 | 1,299 source rows, 909 subtotal/total rows checked |
+| 146 | Dividend Payment List | `DividendPaymentList.rdlc` | No action | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |
+
+### Staff
+
+| ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
+| ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
+| 66 | Pay Bill | `EmployeePayBill.rdlc` | RDLC | No | Yes | Yes | 1 | 4 source rows |
+| 67 | Pay Bill Office Note | `EmployeePayOfficeNote.rdlc` | RDLC | No | Yes | Yes | 1 | 4 source rows |
+| 87 | Employee Provided Fund Register | `EmployeePFRegister.rdlc` | RDLC | No | Yes | Yes | 1 | 17 source rows, 1 subtotal/total row checked |
+| 131 | Salary for the Year | `EmployeeSalaryForYear.rdlc` | RDLC | No | Yes | Yes | 2 | 29 source rows, 2 subtotal/total rows checked |
+
+### Loan
+
+| ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
+| ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
+| 15 | Loan Sanction Office Note | `OfficeNote.rdlc` | No action | No | Yes | Yes | 1 | 6 source rows, 1 subtotal/total row checked |
+| 16 | Loan Ledger | `LoanLedger.rdlc` | RDLC | No | Yes | Yes | 1 | 2 source rows, 1 subtotal/total row checked |
+| 18 | Loan Outstanding Scheme-wise- Loan No-wise | `LoanOutstanding.rdlc` | No action | No | Yes | Yes | 20 | 533 source rows, 3 subtotal/total rows checked |
+| 19 | Loan Outstanding Member-wise | `LoanOutstandingMem_Wise.rdlc` | RDLC | No | Yes | Yes | 64 | 533 source rows, 437 subtotal/total rows checked |
+| 20 | Loan Overdue List Scheme-wise- Loan No-wise | `LoanOutstanding.rdlc` | No action | No | Yes | Yes | 4 | 63 source rows, 3 subtotal/total rows checked |
+| 68 | JL Member wise Outstanding | `JLMembewiseOutstanding.rpt` → member-wise jewel balances | Crystal file sent to RDLC action | No | Yes | Yes | 1 | **Empty selection** |
+| 69 | Jewel Loan verification statement with ornaments | `JLVerificationStatement_ornaments.rpt` → `JewelLoan_Verification.rdlc` | Crystal file sent to RDLC action | No | Yes | Yes | 1 | **Empty selection** |
+| 70 | Member wise JL OS More than 8 Lakhs | `JLMemberWiseOutstanding.rpt` → member-wise balances above ₹800,000 | No action | No | Yes | Yes | 1 | **Empty selection** |
+| 107 | Demand Collection And Balance | `LoanDCB.rdlc` | No action | No | Yes | Yes | 35 | 531 source rows, 3 subtotal/total rows checked |
+| 108 | Loan Reimbursement Application (TSIS) | `LoanReimbursementApplication.rdlc` | No action | No | Yes | Yes | 1 | 1 source row, 1 subtotal/total row checked |
+| 132 | Loan Outstanding Factory-Wise and Active Members | `LoanOutstanding.rdlc` → active-member balances by factory | No action | No | Yes | Yes | 9 | 431 source rows |
+| 141 | Loan Disbursement (HSIS) | `LoanDisbursementHSIS.rdlc` | RDLC | No | Yes | Yes | 1 | 14 source rows, 2 subtotal/total rows checked |
+| 157 | Staff Loan Outstanding | `LoanOutstanding_Others.rdlc` | RDLC | No | Yes | Yes | 2 | 2 source rows, 3 subtotal/total rows checked |
+
+### Loan repayment schedule
+
+| ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
+| ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
+| 126 | Equated monthly instalment | `UtilityEMI.rdlc` | RDLC | No | Yes | Yes | 3 | 120 source rows, 1 subtotal/total row checked |
+| 126 | Equal monthly instalment | `UtilityEMI.rdlc` | RDLC | No | Yes | Yes | 1 | 24 source rows, 1 subtotal/total row checked |
+
+### ECS demand
+
+| ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
+| ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
+| 22 | Demand vertical | `ReportsDemand.razor` | Browser | Yes | Yes | Yes | 85 | Matched 3,465 displayed rows |
+| 23 | Demand horizontal | `ReportsDemand.razor` | Browser | Yes | Yes | Yes | 19 | Matched 734 displayed rows |
+| 24 | Demand member-wise abstract | `ReportsDemand.razor` | Browser | Yes | Yes | Yes | 20 | Matched 740 displayed rows |
+| 25 | Demand ledger-wise abstract | `ReportsDemand.razor` | Browser | Yes | Yes | Yes | 1 | Matched 5 displayed rows |
+| 26 | Demand list for recovery | `ReportsDemand.razor` | Browser | Yes | Yes | Yes | 19 | Matched 734 displayed rows |
+| 27 | Stop demand | `ReportsDemand.razor` | Browser | Yes | Yes | Yes | 1 | Matched 12 displayed rows |
+
+### Account transaction explorer
+
+| ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
+| ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
+| — | Account groups | `AccountTransactionExplorer.razor` | Browser | No | Yes | Yes | 1 | Matched 22 displayed rows |
+| — | Ledger balances | `AccountTransactionExplorer.razor` | Browser | No | Yes | Yes | 1 | Matched 2 displayed rows |
+| — | Monthly activity | `AccountTransactionExplorer.razor` | Browser | No | Yes | Yes | 1 | Matched 7 displayed rows |
+| — | Daily activity | `AccountTransactionExplorer.razor` | Browser | No | Yes | Yes | 1 | Matched 4 displayed rows |
+| — | Vouchers | `AccountTransactionExplorer.razor` | Browser | No | Yes | Yes | 1 | Matched 4 displayed rows |
+| — | Voucher detail | `AccountTransactionExplorer.razor` | Browser | No | Yes | Yes | 1 | Matched 4 displayed rows |

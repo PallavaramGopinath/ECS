@@ -1,4 +1,5 @@
-﻿@page "/report-jewelloan"
+﻿@inherits ReportExportPage
+@page "/report-jewelloan"
 @using Infin8.Coapp.Dto
 @* @rendermode @(new InteractiveServerRenderMode(prerender: false)) *@
 @inject IJSRuntime JSRuntime
@@ -31,6 +32,7 @@ else
                         <InputSelect class="form-select shadow-none"
                                      @bind-Value="rptJlObject.ReportId"
                                      @bind-Value:after="handlerSelectRportName">
+                            <option value="0">Select report</option>
                             @foreach (var rpt in reportList)
                             {
                                 <option value="@rpt.Value">@rpt.Text</option>
@@ -221,19 +223,7 @@ else
         
     }
     <!-- Button -->
-    <button type="button" class="btn btn-primary mt-3" disabled="@isPrintDisbled" @onclick="HandlePrint">
-        @* <i class="oi oi-print" aria-hidden="true"></i> *@
-        @if (_isFetchingData)
-        {
-            <span class="spinner-border spinner-border-sm" role="status" area-hidden="true"></span>
-            <span class="ps-2">Loading....</span>
-        }
-        else
-        {
-            <i class="oi oi-print" aria-hidden="true"></i>
-            <span class="ps-2">Print</span>
-        }
-    </button>
+    <ReportExportButtons Disabled="@isPrintDisbled" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
 }
 
 
@@ -254,7 +244,7 @@ else
     private List<DropdownItem> selectedLedgers = new();
     private double loanOSLimit = 0;
     private string memberNo = "";
-    private byte[] fileBytes;
+
     private bool _isLoading = true;
     private bool isAsonDate = false;
     private bool isBetweenDates = false;
@@ -516,307 +506,51 @@ else
                     // break;
             }
         }
-        catch (Exception)
-        {
-            _isFetchingData = false;
-        }
-        _isFetchingData = false;
+        finally { _isFetchingData = false; }
     }
 
     private async Task Print_JLVerificatonStatement()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportJewelObject>($"api/ReportsJL/print-jewelloan-verification", rptJlObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsJL/print-jewelloan-verification", rptJlObject);
     }
 
     private async Task Print_JLStockRegister()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportJewelObject>($"api/ReportsJL/print-jewelloan-stockregister", rptJlObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsJL/print-jewelloan-stockregister", rptJlObject);
     }
 
     private async Task Print_JLOutstanding()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportJewelObject>($"api/ReportsJL/print-jewelloan-outstanding", rptJlObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsJL/print-jewelloan-outstanding", rptJlObject);
     }
 
     private async Task Print_JLOverdue()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportJewelObject>($"api/ReportsJL/print-jewelloan-overdue", rptJlObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsJL/print-jewelloan-overdue", rptJlObject);
     }
 
     private async Task Print_JLAboveLimit()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportJewelObject>($"api/ReportsJL/print-jewelloan-aboveLimit", rptJlObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsJL/print-jewelloan-aboveLimit", rptJlObject);
     }
 
     private async Task Print_JLIssueRegister()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportJewelObject>($"api/ReportsJL/print-jewelloan-issueRegister", rptJlObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsJL/print-jewelloan-issueRegister", rptJlObject);
     }
 
     private async Task Print_JLRedemption()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportJewelObject>($"api/ReportsJL/print-jewelloan-redemption", rptJlObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsJL/print-jewelloan-redemption", rptJlObject);
     }
 
     private async Task Print_JLClaim()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportJewelObject>($"api/ReportsJL/print-jewelloan-claim", rptJlObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsJL/print-jewelloan-claim", rptJlObject);
     }
 
     private async Task Print_JLLedger()
     {
-        try
-        {
-            var response = await _httpClient.PostAsJsonAsync<rptReportJewelObject>($"api/ReportsJL/print-jewelloan-ledger", rptJlObject);
-            if (response.IsSuccessStatusCode)
-            {
-                fileBytes = await response.Content.ReadAsByteArrayAsync();
-                // If fileBytes is null or empty, the API returned nothing.
-                if (fileBytes == null || fileBytes.Length == 0)
-                {
-                    Console.WriteLine("Error: API returned a success status code but with no content.");
-                    return; // Stop here
-                }
-                // 1. Convert byte array to a Base64 string
-                var base64String = Convert.ToBase64String(fileBytes);
-
-                // 2. Call the new JavaScript function to open the PDF in a new tab
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-            }
-            else
-            {
-                // Log or show error
-                Console.WriteLine($"Error: {response.StatusCode}");
-            }
-        }
-        catch (Exception ex)
-        {
-            // Log or show error
-            Console.WriteLine($"Error: {ex.Message}");
-        }
+        await PrintReport("api/ReportsJL/print-jewelloan-ledger", rptJlObject);
     }
 }
