@@ -16,6 +16,8 @@ namespace Infin8.Coapp.Dto
         public int ReportId { get; set; }
         public List<decimal>? LedgerList { get; set; }
         public string? BrCode { get; set; }
+        public bool ShowPreviousYear { get; set; } = true;
+        public bool GroupsOnly { get; set; }
         public decimal Mem_Id { get; set; }
         public decimal Pay_Id { get; set; }
     }

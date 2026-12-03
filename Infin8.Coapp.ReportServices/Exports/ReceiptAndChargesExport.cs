@@ -94,7 +94,7 @@ public static class ReceiptAndChargesExport
             if (gap > 0) page.Add(new(gap));
             page.Add(new(RowHeight, new Cell($"Page No : {i + 1}/{pages.Count}", Style.RightSignature, 9)));
         }
-        return new RegisterLayout("Receipt and Charges", 74, Top, Widths, landscapeLegal: true).Write(format, pages, regular, bold);
+        return new RegisterLayout("Receipt and Charges", 74, Top, Widths, Paper.LandscapeLegal).Write(format, pages, regular, bold);
     }
 
     private static double[] Totals(IEnumerable<rptFinReceiptAndCharges> rows) =>

@@ -2,6 +2,7 @@
 @page "/report-accounts"
 @using Infin8.Coapp.Dto
 @inject HttpClient _httpClient
+@inject NavigationManager Navigation
 
 @rendermode InteractiveWebAssembly
 @using Infin8.Coapp.Utility
@@ -28,7 +29,7 @@ else
                     <div class="form-group">
                         <label for="account-report">Select Report</label>
                         <InputSelect id="account-report" class="form-select shadow-none"
-                                     @bind-Value="rptAccObject.ReportId">
+                                     @bind-Value="rptAccObject.ReportId" @bind-Value:after="ReportSelected">
                             <option value="0">Select report</option>
                             @foreach (var rpt in reportList)
                             {
@@ -169,6 +170,11 @@ else
             _isLoading = false;
             StateHasChanged();
         }
+    }
+
+    private void ReportSelected()
+    {
+        if (rptAccObject.ReportId == 37) Navigation.NavigateTo("/accounts/views/balance-sheet");
     }
 
     private void ToggleLedgerSelection(string id, bool selected)

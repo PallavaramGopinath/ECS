@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 
 namespace Infin8.Coapp.BusinessLogic
 {
-    public class ReportsAccountHandler : IReportsAccountHandler
+    public partial class ReportsAccountHandler : IReportsAccountHandler
     {
         readonly IUnitOfWork _unitOfWork;
         private IUtilityHandler _utility;

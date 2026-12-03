@@ -25,6 +25,7 @@ public class StatementLedgerBalance : AccountLedgerBalance
     public int FinalId { get; set; }
     public string? FinalName { get; set; }
     public int GroupOrder { get; set; }
+    public string? LedgerCode { get; set; }
     public int LedgerOrder { get; set; }
 }
 

@@ -61,7 +61,7 @@ public partial class AccountsRepository
                       orderby g.Grp_SlNo, g.Grp_Name, l.Led_Name, l.Led_Id
                       select new StatementLedgerBalance
                       {
-                          FinalId = g.Fnl_Id, FinalName = final.Fnl_Name, GroupOrder = g.Grp_SlNo, LedgerOrder = l.Led_SlNo,
+                          FinalId = g.Fnl_Id, FinalName = final.Fnl_Name, GroupOrder = g.Grp_SlNo, LedgerOrder = l.Led_SlNo, LedgerCode = l.Led_No,
                           GroupId = g.Grp_Id, GroupName = g.Grp_Name ?? "", LedgerId = l.Led_Id,
                           LedgerName = l.Led_Name ?? "", Opening = (decimal?)ob.Amount ?? 0,
                           Receipts = (decimal?)m.Receipts ?? 0, Payments = (decimal?)m.Payments ?? 0,
