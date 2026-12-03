@@ -76,7 +76,7 @@ public class ReportsAccountController(ReportOutput output, IWebHostEnvironment e
                 var payments = chitta.Where(r => r.voc_pmt > 0).OrderBy(r => r.Voc_Date).ThenBy(r => r.voc_pmt_No);
                 var orderedChitta = receipts.Concat(payments).ToList();
                 if (output.Format is "pdf" or "xlsx")
-                    return BookExport(DayBookExport.WriteChittaBook(output.Format, society, branch, from, to,
+                    return BookExport(ChittaBookExport.Write(output.Format, society, from, to,
                         orderedChitta, report.FirstSignature, report.SecondSignature, report.ThirdSignature));
                 data = new("Ds_ChittaBook", orderedChitta);
                 break;
