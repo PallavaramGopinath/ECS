@@ -161,7 +161,7 @@ namespace Infin8.Coapp.UI.Controllers
             fromMemNo = fromMemNo.Trim();
             toMemNo = toMemNo.Trim();
             var rows = await _reportsMemberHandler.GetMemberRegisterAsync(fromMemNo, toMemNo, brCode);
-            if (rows.Count == 0) return BadRequest("No members in this range.");
+            if (rows.Count == 0) return BadRequest($"No members numbered {fromMemNo} to {toMemNo} in this branch.");
             if (rows.Select(r => r.Mem_Id).Distinct().Count() > maxMembers) return BadRequest($"Print at most {maxMembers} members at a time.");
 
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
