@@ -105,7 +105,10 @@ public class ReportsAccountController(ReportOutput output, IWebHostEnvironment e
             case 37:
                 parameters.Add(new("paramFromDate", from.ToString("yyyy-MM-dd")));
                 parameters.Add(new("paramToDate", to.ToString("yyyy-MM-dd")));
-                data = new("Ds_BalanceSheet", await accounts.GetBalanceSheet(from, to, year, branch));
+                var balanceRows = await accounts.GetBalanceSheet(from, to, year, branch);
+                if (output.Format is "pdf" or "xlsx")
+                    return BookExport(BalanceSheetExport.Write(output.Format, society, from, to, balanceRows));
+                data = new("Ds_BalanceSheet", balanceRows);
                 break;
             case 38:
                 parameters.Add(new("paramReportHeader", $"{report.ReportName} from {from:dd-MM-yyyy} to {to:dd-MM-yyyy}"));

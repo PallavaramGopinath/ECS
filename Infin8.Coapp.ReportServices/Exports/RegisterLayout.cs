@@ -8,7 +8,7 @@ namespace Infin8.Coapp.Reporting;
 internal sealed class RegisterLayout(string sheetName, float left, float top, float[] widths, bool landscapeLegal = false)
 {
     internal enum Style { Text, Heading, Amount, BoldAmount, Title, Date, RightHeading, Signature, CenterSignature,
-        LedgerDate, OpeningAmount, CenterHeading, Month, RightSignature, Serial }
+        LedgerDate, OpeningAmount, CenterHeading, Month, RightSignature, Serial, DateHeading, Section }
     internal sealed record Cell(object? Value, Style Style = Style.Text, int Span = 1, int RowSpan = 1);
     internal sealed record Row(float Height, params Cell[] Cells)
     {
@@ -21,11 +21,11 @@ internal sealed class RegisterLayout(string sheetName, float left, float top, fl
         _ => throw new ArgumentException("Unsupported register format.", nameof(format))
     };
 
-    private static bool IsBold(Style style) => style is Style.Heading or Style.Month or Style.RightHeading or Style.CenterHeading or Style.OpeningAmount or Style.BoldAmount or Style.Title or Style.Date;
+    private static bool IsBold(Style style) => style is Style.Heading or Style.Month or Style.RightHeading or Style.CenterHeading or Style.OpeningAmount or Style.BoldAmount or Style.Title or Style.Date or Style.DateHeading or Style.Section;
     private static bool HasBorder(Style style) => style is not (Style.Title or Style.Signature or Style.CenterSignature or Style.RightSignature);
     private static SKTextAlign Alignment(Style style) => style switch {
-        Style.Amount or Style.BoldAmount or Style.OpeningAmount or Style.RightHeading or Style.RightSignature or Style.Serial => SKTextAlign.Right,
-        Style.Date or Style.Title or Style.CenterSignature or Style.CenterHeading => SKTextAlign.Center,
+        Style.Amount or Style.BoldAmount or Style.OpeningAmount or Style.RightHeading or Style.RightSignature or Style.Serial or Style.DateHeading => SKTextAlign.Right,
+        Style.Date or Style.Title or Style.CenterSignature or Style.CenterHeading or Style.Section => SKTextAlign.Center,
         _ => SKTextAlign.Left
     };
 
@@ -56,7 +56,7 @@ internal sealed class RegisterLayout(string sheetName, float left, float top, fl
                     var align = Alignment(cell.Style);
                     var anchor = align == SKTextAlign.Right ? x + width - 2 : align == SKTextAlign.Center ? x + width / 2 : x + 2;
                     var value = cell.Value switch {
-                        DateTime date when cell.Style == Style.LedgerDate => date.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
+                        DateTime date when cell.Style is Style.LedgerDate or Style.DateHeading => date.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
                         DateTime date => date.ToString("'CHITTA BOOK DATE 'dd-MM-yyyy", CultureInfo.InvariantCulture),
                         double amount => amount.ToString(cell.Style == Style.OpeningAmount ? "0.##" : "0.00", CultureInfo.InvariantCulture),
                         _ => cell.Value?.ToString() ?? ""
@@ -143,12 +143,12 @@ internal sealed class RegisterLayout(string sheetName, float left, float top, fl
         XElement Font(bool bold) => new(ns + "font", bold ? new XElement(ns + "b") : null,
             new XElement(ns + "sz", new XAttribute("val", 10)), new XElement(ns + "name", new XAttribute("val", "Arial")));
         XElement Format(Style style) => new(ns + "xf",
-            new XAttribute("numFmtId", style == Style.Date ? 164 : style == Style.LedgerDate ? 165 : style is Style.Amount or Style.BoldAmount ? 2 : 0),
+            new XAttribute("numFmtId", style == Style.Date ? 164 : style is Style.LedgerDate or Style.DateHeading ? 165 : style is Style.Amount or Style.BoldAmount ? 2 : 0),
             new XAttribute("fontId", IsBold(style) ? 1 : 0), new XAttribute("fillId", 0),
             new XAttribute("borderId", HasBorder(style) ? 1 : 0), new XAttribute("xfId", 0),
             new XAttribute("applyNumberFormat", 1), new XAttribute("applyFont", 1), new XAttribute("applyBorder", 1),
             new XAttribute("applyAlignment", 1), new XElement(ns + "alignment",
-                new XAttribute("horizontal", Alignment(style).ToString().ToLowerInvariant()), new XAttribute("vertical", style == Style.Month ? "top" : "center"),
+                new XAttribute("horizontal", Alignment(style).ToString().ToLowerInvariant()), new XAttribute("vertical", style is Style.Month or Style.Section ? "top" : "center"),
                 new XAttribute("wrapText", style is Style.Amount or Style.BoldAmount ? 0 : 1)));
         var standard = new XElement(ns + "xf", new XAttribute("numFmtId", 0), new XAttribute("fontId", 0),
             new XAttribute("fillId", 0), new XAttribute("borderId", 0));
