@@ -55,6 +55,12 @@ public class ReportsAccountController(ReportOutput output, IWebHostEnvironment e
             parameters.Add(new("ParamThirdSignature", report.ThirdSignature ?? ""));
         }
 
+        FileContentResult BookExport(byte[] bytes)
+        {
+            output.Title = report.ReportName;
+            return File(bytes, output.Format == "pdf" ? "application/pdf" : Infin8.Coapp.Utility.SingleSheetWorkbook.ContentType);
+        }
+
         ReportDataSource data;
         switch (reportId)
         {
@@ -68,16 +74,16 @@ public class ReportsAccountController(ReportOutput output, IWebHostEnvironment e
                     .ThenByDescending(r => r.voc_rpt_No is { Length: >= 3 } number ? number.Substring(1, 2) : r.voc_rpt_No)
                     .ThenBy(r => r.voc_Rpt_slNo);
                 var payments = chitta.Where(r => r.voc_pmt > 0).OrderBy(r => r.Voc_Date).ThenBy(r => r.voc_pmt_No);
-                data = new("Ds_ChittaBook", receipts.Concat(payments).ToList());
+                var orderedChitta = receipts.Concat(payments).ToList();
+                if (output.Format is "pdf" or "xlsx")
+                    return BookExport(DayBookExport.WriteChittaBook(output.Format, society, branch, from, to,
+                        orderedChitta, report.FirstSignature, report.SecondSignature, report.ThirdSignature));
+                data = new("Ds_ChittaBook", orderedChitta);
                 break;
             case 33:
                 var dayBook = await accounts.GetDayBook(from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"), year, branch);
                 if (output.Format is "pdf" or "xlsx")
-                {
-                    output.Title = report.ReportName;
-                    var export = DayBookExport.Write(output.Format, society, branch, from, to, dayBook);
-                    return File(export, output.Format == "pdf" ? "application/pdf" : Infin8.Coapp.Utility.SingleSheetWorkbook.ContentType);
-                }
+                    return BookExport(DayBookExport.Write(output.Format, society, branch, from, to, dayBook));
                 data = new("Ds_DayBook", dayBook);
                 break;
             case 34:

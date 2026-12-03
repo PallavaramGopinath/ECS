@@ -10,19 +10,28 @@ public static class DayBookExport
     // A4 landscape, with a 24-point margin at each side.
     private static readonly float[] Widths = [52, 108, 138, 28, 60, 60, 60, 108, 60, 60, 60];
     private const string AmountFormat = "#,##0.00";
-    private enum Kind { Date, Ledger, Detail, Subtotal, Summary, Empty }
+    private enum Kind { Date, Ledger, Detail, Subtotal, Summary, Footer, Empty }
     private sealed record Row(Kind Kind, params SheetCell[] Cells);
     private sealed record LineCell(float Width, List<string> Lines, bool Right);
     private sealed record PrintRow(Kind Kind, List<LineCell> Cells, int Lines);
 
     public static byte[] Write(string format, string society, string branch, DateTime from, DateTime to,
-        IEnumerable<rptDayBook2> postings)
+        IEnumerable<rptDayBook2> postings) =>
+        WriteBook(format, society, branch, from, to, postings, "Day Book", null);
+
+    public static byte[] WriteChittaBook(string format, string society, string branch, DateTime from, DateTime to,
+        IEnumerable<rptDayBook2> postings, string? firstSignature, string? secondSignature, string? thirdSignature) =>
+        WriteBook(format, society, branch, from, to, postings, "Chitta Book",
+            new Row(Kind.Footer, new(firstSignature, 4), new(secondSignature, 3), new(thirdSignature, 4)));
+
+    private static byte[] WriteBook(string format, string society, string branch, DateTime from, DateTime to,
+        IEnumerable<rptDayBook2> postings, string title, Row? chittaSignatures)
     {
-        string[] headings = [society, $"Branch {branch} — General Accounts", "Day Book",
+        string[] headings = [society, $"Branch {branch} — General Accounts", title,
             $"Period: {from:dd-MM-yyyy} to {to:dd-MM-yyyy}"];
-        var rows = BuildRows(postings);
+        var rows = BuildRows(postings, chittaSignatures);
         if (format == "pdf") return Pdf(headings, rows);
-        if (format != "xlsx") throw new ArgumentException("Unsupported Day Book format.", nameof(format));
+        if (format != "xlsx") throw new ArgumentException("Unsupported book export format.", nameof(format));
 
         List<SheetRow> sheet = [
             new([new("Voc Date"), new("Rpt No"), new("Particulars"), new("GLF"), new("Receipts", 3),
@@ -31,10 +40,10 @@ public static class DayBookExport
                 new("Cash"), new("Adjustment"), new("Total")], Header: true)
         ];
         sheet.AddRange(rows.Select(r => new SheetRow(r.Cells.ToList(), Emphasis: r.Kind != Kind.Detail)));
-        return ReportWorkbook.Write(headings, Widths.Select(w => w / 72d).ToArray(), sheet);
+        return ReportWorkbook.Write(headings, Widths.Select(w => w / 72d).ToArray(), sheet, landscape: true);
     }
 
-    private static List<Row> BuildRows(IEnumerable<rptDayBook2> postings)
+    private static List<Row> BuildRows(IEnumerable<rptDayBook2> postings, Row? chittaSignatures)
     {
         List<Row> rows = [];
         static SheetCell Amount(double? value) => new(value, NumberFormat: AmountFormat);
@@ -67,13 +76,23 @@ public static class DayBookExport
             var adjIn = day.Sum(p => p.voc_adj_rpt);
             var adjOut = day.Sum(p => p.voc_adj_pmt);
             var opening = day.First().Fin_db_ob;
-            var closing = day.First().Fin_db_cb;
+            // Chitta closes on the cash entries printed for the day, as in its RDLC.
+            var closing = chittaSignatures == null ? day.First().Fin_db_cb : opening + cashIn - cashOut;
             rows.Add(Summary("Total", cashIn, adjIn, cashIn + adjIn, cashOut, adjOut, cashOut + adjOut));
             rows.Add(Summary("Opening / Closing Balance", opening, null, opening, closing, null, closing));
             rows.Add(Summary("Grand Total", cashIn + opening, adjIn, cashIn + adjIn + opening,
                 cashOut + closing, adjOut, cashOut + adjOut + closing));
+            if (chittaSignatures != null)
+            {
+                rows.Add(new(Kind.Footer, new SheetCell(day.First().RsInWords, 11)));
+                rows.Add(chittaSignatures);
+            }
         }
-        if (rows.Count == 0) rows.Add(new(Kind.Empty, new SheetCell("No posted transactions for this period.", 11)));
+        if (rows.Count == 0)
+        {
+            var message = chittaSignatures == null ? "No posted transactions for this period." : "No posted cash transactions for this period.";
+            rows.Add(new(Kind.Empty, new SheetCell(message, 11)));
+        }
         return rows;
     }
 

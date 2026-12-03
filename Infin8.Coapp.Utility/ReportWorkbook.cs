@@ -8,7 +8,10 @@ public record SheetRow(List<SheetCell> Cells, bool Header = false, bool Emphasis
 
 public static class ReportWorkbook
 {
-    public static byte[] Write(IEnumerable<string> headings, double[] widths, IEnumerable<SheetRow> rows)
+    public static byte[] Write(IEnumerable<string> headings, double[] widths, IEnumerable<SheetRow> rows) =>
+        Write(headings, widths, rows, landscape: false);
+
+    public static byte[] Write(IEnumerable<string> headings, double[] widths, IEnumerable<SheetRow> rows, bool landscape)
     {
         XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         var data = new XElement(ns + "sheetData");
@@ -54,6 +57,12 @@ public static class ReportWorkbook
             new XElement(ns + "col", new XAttribute("min", i + 1), new XAttribute("max", i + 1),
                 new XAttribute("width", Math.Clamp(w * 15, 12, 90)), new XAttribute("customWidth", 1)))), data);
         if (merges.Count > 0) sheet.Add(new XElement(ns + "mergeCells", new XAttribute("count", merges.Count), merges));
+        if (landscape)
+        {
+            sheet.AddFirst(new XElement(ns + "sheetPr", new XElement(ns + "pageSetUpPr", new XAttribute("fitToPage", 1))));
+            sheet.Add(new XElement(ns + "pageSetup", new XAttribute("paperSize", 9), new XAttribute("orientation", "landscape"),
+                new XAttribute("fitToWidth", 1), new XAttribute("fitToHeight", 0)));
+        }
         return SingleSheetWorkbook.Create("Report", sheet.ToString(SaveOptions.DisableFormatting), formats);
     }
 
