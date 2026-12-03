@@ -63,9 +63,9 @@ The prior columns describe the original action on this menu. “RDLC” identifi
 | 1 | Member Share Capital Date-wise | `MemberTransaction.rdlc` → `MemberTransactionStatementExport` | RDLC | No | Yes | Yes | 15 | 741 source rows, 733 members. Opening 2,72,89,710 + receipts 2,74,900 − payments 0 = closing 2,75,64,610, matching SQL. Was 53 pages. |
 | 2 | Member Suspense Creditors Date-wise | `MemberTransaction.rdlc` → `MemberTransactionStatementExport` | RDLC | No | Yes | Yes | 1 | 21 source rows, 21 members in 2 ledgers. Ledger totals 9,633 and 8,67,231 and the abstract grand total 8,76,864 match SQL. |
 | 3 | Member Suspense Debtors Date-wise | `MemberTransaction.rdlc` → `MemberTransactionStatementExport` | RDLC | No | Yes | Yes | 1 | 1 source row, 1 member. Grand total 24,131 matches SQL. Payments precede receipts, as in the RDLC. |
-| 5 | Member Share Capital Outstanding - Mem-wise | `MemberTransactionOS.rdlc` | RDLC | No | Yes | Yes | 17 | 733 source rows, 2 subtotal/total rows checked |
-| 6 | Member Suspense Creditors Outstanding - Led-wise | `MemberTransactionOS.rdlc` | RDLC | No | Yes | Yes | 1 | 21 source rows, 3 subtotal/total rows checked |
-| 7 | Member Suspense Debtors Outstanding - Led-wise | `MemberTransactionOS.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |
+| 5 | Member Share Capital Outstanding - Mem-wise | `MemberTransactionOS.rdlc` → `MemberOutstandingExport` | RDLC | No | Yes | Yes | 15 | 733 source rows, 733 members. Grand total 2,75,64,610 as on 30 and 31 October matches SQL; 31 March 2026 gives 760 members and 2,80,17,930, also matching. Was 17 pages. |
+| 6 | Member Suspense Creditors Outstanding - Led-wise | `MemberTransactionOS.rdlc` → `MemberOutstandingExport` | RDLC | No | Yes | Yes | 1 | 21 source rows, 21 members in 2 ledgers. Ledger totals 9,633 and 8,67,231 and the abstract grand total 8,76,864 match SQL. |
+| 7 | Member Suspense Debtors Outstanding - Led-wise | `MemberTransactionOS.rdlc` → `MemberOutstandingExport` | RDLC | No | Yes | Yes | 1 | 1 source row, 1 member. Grand total 24,131 matches SQL. |
 | 9 | Members Cancellation | `MemberCancellation.rdlc` | RDLC | No | Yes | Yes | 46 | 984 source rows, 100 subtotal/total rows checked |
 | 10 | Members List | `MemberList.rdlc` | RDLC | No | Yes | Yes | 68 | 733 source rows |
 | 11 | Member Register | `MemberRegister.rdlc` | RDLC | No | Yes | Yes | 2 | 24 source rows |

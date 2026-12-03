@@ -67,9 +67,9 @@ Use one row per selection. The Browser cell covers the PDF and Excel pair. The W
 | 1 · Member Share Capital Date-wise | October period | 15 A4 portrait pages, 733 members, grand total closing 2,75,64,610.00, signatures on the last page | ☐ | ☐ |
 | 2 · Member Suspense Creditors Date-wise | October period | 1 page, 2 ledger totals and an abstract, grand total 8,76,864.00 | ☐ | ☐ |
 | 3 · Member Suspense Debtors Date-wise | October period | 1 page, 1 member, grand total 24,131.00, Payments column before Receipts | ☐ | ☐ |
-| 5 · Member Share Capital Outstanding - Mem-wise | 30 October balance | 733 source rows, 2 subtotal/total rows | ☐ | ☐ |
-| 6 · Member Suspense Creditors Outstanding - Led-wise | 30 October balance | 21 source rows, 3 subtotal/total rows | ☐ | ☐ |
-| 7 · Member Suspense Debtors Outstanding - Led-wise | 30 October balance | 1 source row, 2 subtotal/total rows | ☐ | ☐ |
+| 5 · Member Share Capital Outstanding - Mem-wise | 30 October balance | 15 A4 portrait pages, 733 members, grand total 2,75,64,610.00, signatures on the last page | ☐ | ☐ |
+| 6 · Member Suspense Creditors Outstanding - Led-wise | 30 October balance | 1 page, 2 ledger totals and an abstract, grand total 8,76,864.00 | ☐ | ☐ |
+| 7 · Member Suspense Debtors Outstanding - Led-wise | 30 October balance | 1 page, 1 member, grand total 24,131.00 | ☐ | ☐ |
 | 9 · Members Cancellation | 1 Jan 2025–30 Oct 2026 | 984 source rows, 100 subtotal/total rows | ☐ | ☐ |
 | 10 · Members List | 30 October, populated member type | 733 source rows | ☐ | ☐ |
 | 11 · Member Register | One member with register entries | 24 source rows | ☐ | ☐ |

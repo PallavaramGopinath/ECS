@@ -99,6 +99,17 @@ namespace Infin8.Coapp.UI.Controllers
                 
             }
             DateTime.TryParse(toDateStr, out DateTime toDate);
+            // Print PDF / Download Excel draw the outstanding list directly; the RDLC print below is unchanged.
+            if (_output.Format is "pdf" or "xlsx" && trnType is 1 or 2 or 3)
+            {
+                var statement = await _reportsHandler.GetMemberReport(reportId, brCode);
+                if (statement == null) return Array.Empty<byte>();
+                var bank = await _generalHandler.GetSocietyData(brCode);
+                var rows = await _reportsMemberHandler.GetRptMemberTrnOS(toDate.Date, trnType, brCode);
+                _output.Title = statement.ReportName?.Trim();
+                return MemberOutstandingExport.Write(_output.Format, trnType, bank.Bank_Name ?? "", SocietyAddress(bank), brCode,
+                    toDate.Date, rows, statement.FirstSignature, statement.SecondSignature, statement.ThirdSignature);
+            }
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
             var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
