@@ -54,6 +54,9 @@ namespace Infin8.Coapp.Repository
         public Task<Reports_Master?> GetAccountReport(int reportId, string branch) =>
             EnabledReportDefinitions(3, branch).SingleOrDefaultAsync(r => r.Report_Id == reportId);
 
+        public Task<Reports_Master?> GetMemberReport(int reportId, string branch) =>
+            EnabledReportDefinitions(1, branch).SingleOrDefaultAsync(r => r.Report_Id == reportId);
+
         #region Report name and id
         public async Task<int> GetReportId(string reportName)
         {

@@ -8,7 +8,8 @@ namespace Infin8.Coapp.Utility
     {
         public const string ContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-        // Worksheet styles: 0 normal, 1 bold, 2 text, 3 two-decimal amount, 4 bold two-decimal amount, 5 date.
+        // Worksheet styles: 0 normal, 1 bold, 2 text, 3 two-decimal amount, 4 bold two-decimal amount, 5 date,
+        // 6 bold centred (report headings). Custom formats follow from 7.
         public static byte[] Create(string sheetName, string worksheetXml, IReadOnlyList<(string Code, bool Bold)>? formats = null)
         {
             formats ??= [];
@@ -23,18 +24,20 @@ namespace Infin8.Coapp.Utility
                     "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
                     "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
                     "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
-                    $"<cellXfs count=\"{6 + formats.Count}\">" +
+                    $"<cellXfs count=\"{7 + formats.Count}\">" +
                     "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
                     "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/>" +
                     "<xf numFmtId=\"49\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
                     "<xf numFmtId=\"2\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
                     "<xf numFmtId=\"2\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyNumberFormat=\"1\"/>" +
                     "<xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
+                    "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>" +
                     customStyles + "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
             return CreateStyled(sheetName, worksheetXml, styles);
         }
 
-        public static byte[] CreateStyled(string sheetName, string worksheetXml, string stylesXml)
+        // printTitles is an A1 row range such as "$1:$6", repeated at the top of every printed page.
+        public static byte[] CreateStyled(string sheetName, string worksheetXml, string stylesXml, string? printTitles = null)
         {
             using var ms = new MemoryStream();
             using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
@@ -56,7 +59,10 @@ namespace Infin8.Coapp.Utility
                 Add(zip, "xl/workbook.xml",
                     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
                     "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
-                    $"<sheets><sheet name=\"{SecurityElement.Escape(sheetName)}\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
+                    $"<sheets><sheet name=\"{SecurityElement.Escape(sheetName)}\" sheetId=\"1\" r:id=\"rId1\"/></sheets>" +
+                    (printTitles == null ? "" : "<definedNames><definedName name=\"_xlnm.Print_Titles\" localSheetId=\"0\">" +
+                        SecurityElement.Escape($"'{sheetName.Replace("'", "''")}'!{printTitles}") + "</definedName></definedNames>") +
+                    "</workbook>");
                 Add(zip, "xl/_rels/workbook.xml.rels",
                     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
                     "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +

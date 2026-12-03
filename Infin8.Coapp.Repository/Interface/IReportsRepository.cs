@@ -13,6 +13,7 @@ namespace Infin8.Coapp.Repository
         Task<List<DropdownItem>> GetReportNameList(int grpId,string brCode);
 
         Task<Reports_Master?> GetAccountReport(int reportId, string branch);
+        Task<Reports_Master?> GetMemberReport(int reportId, string branch);
 
         #region Report name and id
         Task<Reports_Master> GetReportNameWithSignature(int reportId);

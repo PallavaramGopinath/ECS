@@ -1,5 +1,6 @@
 ﻿using Infin8.Coapp.Reporting;
 using Infin8.Coapp.BusinessLogic;
+using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -51,6 +52,17 @@ namespace Infin8.Coapp.UI.Controllers
             }
             DateTime.TryParse(fromDateStr, out DateTime fromDate);
             DateTime.TryParse(toDateStr, out DateTime toDate);
+            // Print PDF / Download Excel draw the date-wise statement directly; the RDLC print below is unchanged.
+            if (_output.Format is "pdf" or "xlsx" && trnType is 1 or 2 or 3)
+            {
+                var statement = await _reportsHandler.GetMemberReport(reportId, brCode);
+                if (statement == null) return Array.Empty<byte>();
+                var bank = await _generalHandler.GetSocietyData(brCode);
+                var rows = await _reportsMemberHandler.GetRptMemberTrnNew(fromDate.Date, toDate.Date, trnType, brCode);
+                _output.Title = statement.ReportName?.Trim();
+                return MemberTransactionStatementExport.Write(_output.Format, trnType, bank.Bank_Name ?? "", SocietyAddress(bank), brCode,
+                    fromDate.Date, toDate.Date, rows, statement.FirstSignature, statement.SecondSignature, statement.ThirdSignature);
+            }
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
             var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
@@ -87,6 +99,17 @@ namespace Infin8.Coapp.UI.Controllers
                 
             }
             DateTime.TryParse(toDateStr, out DateTime toDate);
+            // Print PDF / Download Excel draw the outstanding list directly; the RDLC print below is unchanged.
+            if (_output.Format is "pdf" or "xlsx" && trnType is 1 or 2 or 3)
+            {
+                var statement = await _reportsHandler.GetMemberReport(reportId, brCode);
+                if (statement == null) return Array.Empty<byte>();
+                var bank = await _generalHandler.GetSocietyData(brCode);
+                var rows = await _reportsMemberHandler.GetRptMemberTrnOS(toDate.Date, trnType, brCode);
+                _output.Title = statement.ReportName?.Trim();
+                return MemberOutstandingExport.Write(_output.Format, trnType, bank.Bank_Name ?? "", SocietyAddress(bank), brCode,
+                    toDate.Date, rows, statement.FirstSignature, statement.SecondSignature, statement.ThirdSignature);
+            }
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
             var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
@@ -266,6 +289,17 @@ namespace Infin8.Coapp.UI.Controllers
             var pdfReport = CreatePDFAsBytes(pdfAsBytes);
             return pdfReport;
         }
+        // "THIRUVATRIYUR, CHENNAI - 641000": address parts once each, then the pincode.
+        private static string? SocietyAddress(Gen_Bank_Name bank)
+        {
+            var parts = new[] { bank.Bank_Address, bank.Bank_Address2, bank.Bank_City }
+                .Select(p => p?.Trim()).Where(p => !string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase);
+            var address = string.Join(", ", parts);
+            var pincode = bank.Bank_Pincode?.Trim();
+            if (!string.IsNullOrEmpty(pincode)) address = address.Length > 0 ? $"{address} - {pincode}" : pincode;
+            return address.Length > 0 ? address : null;
+        }
+
         private IActionResult CreatePDF(byte[] pdfAsBytes)
         {
             try
