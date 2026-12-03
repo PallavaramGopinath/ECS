@@ -89,7 +89,11 @@ public class ReportsAccountController(ReportOutput output, IWebHostEnvironment e
             case 34:
                 if (request.LedgerList is not { Count: > 0 }) return BadRequest("Select at least one ledger.");
                 parameters.Add(new("paramReportHeader", report.ReportName));
-                data = new("Ds_GeneralLedger", await accounts.GetGeneralLedger(from, to, request.LedgerList, year, branch));
+                var ledgerRows = await accounts.GetGeneralLedger(from, to, request.LedgerList, year, branch);
+                if (output.Format is "pdf" or "xlsx")
+                    return BookExport(GeneralLedgerExport.Write(output.Format, society, from, to,
+                        ledgerRows, report.FirstSignature, report.SecondSignature, report.ThirdSignature));
+                data = new("Ds_GeneralLedger", ledgerRows);
                 break;
             case 35:
                 parameters.Add(new("paramReportHeader", $"{report.ReportName} from {from:dd-MM-yyyy} to {to:dd-MM-yyyy}"));

@@ -259,250 +259,31 @@ namespace Infin8.Coapp.Repository
 
         public async Task<List<rptFinGeneralLedger>> GetGeneralLedger(DateTime fromDate, DateTime toDate, List<decimal> glLedIdList, decimal yrId, string brCode)
         {
-            List<rptFinGeneralLedger> glListFinal = new List<rptFinGeneralLedger>();
-            List<rptFinGeneralLedger> glList = new List<rptFinGeneralLedger>();
-            //int monthNo = 0, ledId = 0;
-            //double previousRpt = 0, previousPmt = 0, openingBalance = 0, closingBalance = 0;
-            try
+            var start = fromDate.Date;
+            var end = toDate.Date;
+            var eligible = CSISContext.Fin_Ledger_Trn.Where(l => l.BrCode == brCode && l.Yr_Id == yrId &&
+                !l.LedgerTrn_Delete && glLedIdList.Contains(l.Led_Id)).Select(l => l.Led_Id);
+            var daily = await (from tr in CSISContext.Fin_Voucher_Trn
+                               join v in CSISContext.Fin_Voucher on tr.Voc_Id equals v.Voc_Id
+                               join l in CSISContext.Fin_Ledger on tr.Led_Id equals l.Led_Id
+                               join g in CSISContext.Fin_Ledger_Grp on l.Grp_Id equals g.Grp_Id
+                               where eligible.Contains(tr.Led_Id) && v.Voc_Date >= start && v.Voc_Date.Date <= end
+                                   && v.BrCode == brCode && tr.BrCode == brCode && l.BrCode == brCode && g.BrCode == brCode
+                                   && v.Yr_Id == yrId && tr.Yr_Id == yrId && !v.Voc_Delete && !tr.FinVocTr_Delete
+                                   && v.Voc_Status == "V" && tr.Voc_Status == "V"
+                               group tr by new { tr.Led_Id, l.Led_Name, g.Fnl_Id, Date = v.Voc_Date.Date } into day
+                               orderby day.Key.Led_Id, day.Key.Date
+                               select new rptFinGeneralLedger
+                               {
+                                   Led_Id = day.Key.Led_Id, Led_Name = day.Key.Led_Name, Fnl_Id = day.Key.Fnl_Id,
+                                   GL_Date = day.Key.Date, Receipts = day.Sum(t => t.Voc_Rpt), Payments = day.Sum(t => t.Voc_Pmt)
+                               }).ToListAsync();
+            foreach (var day in daily)
             {
-                //decimal cashLedId = CSISContext.Map_General.Where(x=> x.BrCode == brCode ).Select(x => x.Cash_Led_Id).FirstOrDefault();
-                List<decimal> ledList = CSISContext.Fin_Ledger_Trn.Where(x => glLedIdList.Contains(x.Led_Id) && x.Yr_Id == yrId && x.LedgerTrn_Delete == false && x.BrCode == brCode).Select(x => x.Led_Id).ToList();
-                foreach (var ledgerLedId in ledList)
-                {
-                    #region query
-                    //            glList = CSISContext.Database.SqlQueryRaw<rptFinGeneralLedger>(
-                    //            @"SELECT Trn.led_id, Grp.Fnl_Id,  Led.Led_Name, 
-                    //                CONVERT(varchar(4), YEAR(Voc.Voc_Date)) + CONVERT(varchar(2), FORMAT(MONTH(Voc.Voc_Date),'0#')) AS GL_Month,
-                    //          DATENAME(month,Voc.Voc_Date) + ' ' +  CONVERT(varchar(4), YEAR(Voc.Voc_Date)) AS GL_MonthName ,  
-                    //          Voc.Voc_Date AS GL_Date,
-                    //          CAST(0 AS float) As OpeningBalance,
-                    //          Sum(Trn.voc_rpt) AS Receipts, Sum(Trn.voc_pmt) AS Payments, 
-                    //          CAST(0 AS float) AS ClosingBalance,
-                    //          CAST(0 AS float) AS PreviousRpt,
-                    //          CAST(0 AS float) AS PreviousPmt,
-                    //          CAST(0 AS float) AS TotalReceipts,
-                    //          CAST(0 AS float) AS TotalPayments
-                    //            FROM  Fin_Voucher_Tr AS Trn INNER JOIN Fin_Voucher AS Voc ON Trn.Voc_Id = Voc.voc_Id
-                    //            INNER JOIN Fin_Ledger AS Led ON Trn.led_id = Led.Led_Id
-                    //            INNER JOIN Fin_Ledger_Grp AS Grp ON Led.Grp_Id = Grp.Grp_Id
-                    //            WHERE Voc.Voc_Date BETWEEN @fromDate AND @toDate 
-                    //            AND Voc.Voc_Delete = 0 AND Trn.FinVocTr_Delete = 0 AND Trn.Led_Id = @ledId
-                    //            GROUP BY Trn.led_id,Grp.Fnl_Id,Led.Led_Name, 
-                    //                        CONVERT(varchar(4), YEAR(Voc.Voc_Date)) + CONVERT(varchar(2), FORMAT(MONTH(Voc.Voc_Date),'0#')),
-                    //DATENAME(month,Voc.Voc_Date) + ' ' +  CONVERT(varchar(4), YEAR(Voc.Voc_Date)),
-                    //                        Voc.Voc_Date
-                    //            ORDER BY  Trn.led_id ,Voc.Voc_Date"
-                    //            , new NpgsqlParameter("@fromDate", fromDate.Date)
-                    //            , new NpgsqlParameter("@toDate", toDate.Date)
-                    //            , new NpgsqlParameter("@ledId", led)).ToList();
-                    #endregion
-
-                    #region linq
-                    //var glListTmp = await (from trn in CSISContext.Fin_Voucher_Trn
-                    //                       join voc in CSISContext.Fin_Voucher on trn.Voc_Id equals voc.Voc_Id
-                    //                       join led in CSISContext.Fin_Ledger on trn.Led_Id equals led.Led_Id
-                    //                       join grp in CSISContext.Fin_Ledger_Grp on led.Grp_Id equals grp.Grp_Id
-                    //                       where voc.Voc_Date >= fromDate.Date && voc.Voc_Date <= toDate.Date
-                    //                             && voc.Voc_Delete == false && trn.FinVocTr_Delete == false && trn.Led_Id == ledgerLedId
-                    //                       group new { trn, voc, led, grp } by new
-                    //                       {
-                    //                           trn.Led_Id,
-                    //                           grp.Fnl_Id,
-                    //                           led.Led_Name,
-                    //                           GL_Month = voc.Voc_Date.Year.ToString() + voc.Voc_Date.Month.ToString("00"),
-                    //                           GL_MonthName = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(voc.Voc_Date.Month) + " " + voc.Voc_Date.Year.ToString(),
-                    //                           GL_Date = voc.Voc_Date
-                    //                       } into g
-                    //                       orderby g.Key.Led_Id, g.Key.GL_Date
-                    //                       select new rptFinGeneralLedger
-                    //                       {
-                    //                           Led_Id = g.Key.Led_Id,
-                    //                           Fnl_Id = g.Key.Fnl_Id,
-                    //                           Led_Name = g.Key.Led_Name,
-                    //                           GL_Month = g.Key.GL_Month,
-                    //                           GL_MonthName = g.Key.GL_MonthName,
-                    //                           GL_Date = g.Key.GL_Date,
-                    //                           OpeningBalance = 0f,
-                    //                           Receipts = g.Sum(x => x.trn.Voc_Rpt),
-                    //                           Payments = g.Sum(x => x.trn.Voc_Pmt),
-                    //                           ClosingBalance = 0f,
-                    //                           PreviousRpt = 0f,
-                    //                           PreviousPmt = 0f,
-                    //                           TotalReceipts = 0f,
-                    //                           TotalPayments = 0f
-                    //                       }).ToListAsync();
-                    //glListFinal.AddRange(glList);
-
-                    #endregion
-
-                    // Step 1: Write a translatable query to fetch the raw data from the database.
-                    // We select into a temporary anonymous object.
-                    var rawData = await (from trn in CSISContext.Fin_Voucher_Trn
-                                         join voc in CSISContext.Fin_Voucher on trn.Voc_Id equals voc.Voc_Id
-                                         join led in CSISContext.Fin_Ledger on trn.Led_Id equals led.Led_Id
-                                         join grp in CSISContext.Fin_Ledger_Grp on led.Grp_Id equals grp.Grp_Id
-                                         where voc.Voc_Date >= fromDate.Date && voc.Voc_Date <= toDate.Date
-                                               && voc.Voc_Delete == false && trn.FinVocTr_Delete == false
-                                               && voc.BrCode == brCode && trn.BrCode == brCode
-                                               && led.BrCode == brCode && grp.BrCode == brCode
-                                               && voc.Yr_Id == yrId && trn.Yr_Id == yrId
-                                               && voc.Voc_Status == "V" && trn.Voc_Status == "V"
-                                               && trn.Led_Id == ledgerLedId
-                                         // Order here if it helps the database, or order after grouping.
-                                         // orderby trn.Led_Id, voc.Voc_Date
-                                         select new
-                                         {
-                                             // Select all the fields you will need for the next step
-                                             trn.Led_Id,
-                                             grp.Fnl_Id,
-                                             led.Led_Name,
-                                             voc.Voc_Date,
-                                             trn.Voc_Rpt,
-                                             trn.Voc_Pmt
-                                         }).ToListAsync(); // This executes the SQL query and brings data into memory.
-
-
-                    // Step 2: Now that the data is in memory, group and project it using LINQ to Objects.
-                    // All .NET methods (.ToString(), GetMonthName, etc.) are now perfectly fine to use.
-                    var glListTmp = rawData
-                        .GroupBy(data => new
-                        {
-                            // The grouping logic is now performed in your application
-                            data.Led_Id,
-                            data.Fnl_Id,
-                            data.Led_Name,
-                            GL_Month = data.Voc_Date.Year.ToString() + data.Voc_Date.Month.ToString("00"),
-                            GL_MonthName = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(data.Voc_Date.Month) + " " + data.Voc_Date.Year.ToString(),
-                            GL_Date = data.Voc_Date
-                        })
-                        .OrderBy(g => g.Key.Led_Id)
-                        .ThenBy(g => g.Key.GL_Date)
-                        .Select(g => new rptFinGeneralLedger
-                        {
-                            Led_Id = g.Key.Led_Id,
-                            Fnl_Id = g.Key.Fnl_Id,
-                            Led_Name = g.Key.Led_Name,
-                            GL_Month = g.Key.GL_Month,
-                            GL_MonthName = g.Key.GL_MonthName,
-                            GL_Date = g.Key.GL_Date,
-                            OpeningBalance = 0f, // These will be calculated later
-                            Receipts = g.Sum(x => x.Voc_Rpt),
-                            Payments = g.Sum(x => x.Voc_Pmt),
-                            ClosingBalance = 0f,
-                            PreviousRpt = 0f,
-                            PreviousPmt = 0f,
-                            TotalReceipts = 0f,
-                            TotalPayments = 0f
-                        }).ToList();
-
-                    if (glListTmp == null )
-                    {
-                        int monthNo = 0;
-                        double  openingBalance = 0, closingBalance = 0;
-                        monthNo = fromDate.Month;
-                        openingBalance = 0; closingBalance = 0;
-                        //openingBalance = dbAccounts.GetLedgerBalance(led, yrId, fromDate);
-                        closingBalance = openingBalance;
-                        rptFinGeneralLedger glNoTransaction = new rptFinGeneralLedger();
-                        glNoTransaction.OpeningBalance = openingBalance;
-                        glNoTransaction.ClosingBalance = closingBalance;
-                        glNoTransaction.PreviousPmt = 0;
-                        glNoTransaction.PreviousRpt = 0;
-                        glNoTransaction.GL_Month = fromDate.Month.ToString();
-                        glNoTransaction.GL_MonthName = CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(fromDate.Month);
-                        glNoTransaction.Led_Id = ledgerLedId;
-                        glNoTransaction.Led_Name = ""; // dbAccounts.GetLedgerName(led);
-                        glNoTransaction.GL_Date = fromDate.Date;
-                        glNoTransaction.Fnl_Id = 0;
-                        glListFinal.Add(glNoTransaction);
-                    }
-                    else
-                    {
-                        glListFinal.AddRange(glListTmp);
-                    }
-                        
-                    //if (glListTmp != null) glList = glListTmp;
-                    #region to be developed in handler
-                    //if (glList != null && glList.Count > 0)
-                    //{
-                    //    foreach (var gl in glList)
-                    //    {
-                    //        if (monthNo != gl.GL_Date.Month || ledId != gl.Led_Id)
-                    //        {
-                    //            previousRpt = dbAccounts.GetPreviousReceipt(gl.Led_Id, yrId, gl.GL_Date, context, out errorMessage);
-                    //            if (errorMessage.Length > 0)
-                    //            {
-                    //                return glList;
-                    //            }
-                    //            previousPmt = dbAccounts.GetPreviousPayment(gl.Led_Id, yrId, gl.GL_Date, context, out errorMessage);
-                    //            if (errorMessage.Length > 0)
-                    //            {
-                    //                return glList;
-                    //            }
-                    //            if (ledId == gl.Led_Id)
-                    //            {
-                    //                openingBalance = dbAccounts.GetLedgerBalance(gl.Led_Id, yrId, gl.GL_Date);
-
-                    //            }
-                    //            monthNo = gl.GL_Date.Month;
-                    //            if (ledId != gl.Led_Id)
-                    //            {
-                    //                openingBalance = 0; closingBalance = 0;
-                    //                openingBalance = dbAccounts.GetLedgerBalance(gl.Led_Id, yrId, gl.GL_Date);
-                    //                closingBalance = openingBalance;
-                    //                ledId = gl.Led_Id;
-                    //            }
-                    //        }
-
-                    //        switch (gl.Fnl_Id)
-                    //        {
-                    //            case 1: /// Assets
-                    //            case 4: /// Expenditure
-                    //                if (gl.Led_Id == cashLedId)
-                    //                    closingBalance += gl.Receipts - gl.Payments;
-                    //                else
-                    //                    closingBalance += gl.Payments - gl.Receipts;
-                    //                break;
-                    //            case 2: /// Liability
-                    //            case 3: /// Income
-                    //                closingBalance += gl.Receipts - gl.Payments;
-                    //                break;
-                    //        }
-                    //        gl.OpeningBalance = openingBalance;
-                    //        gl.ClosingBalance = closingBalance;
-                    //        gl.PreviousPmt = previousPmt;
-                    //        gl.PreviousRpt = previousRpt;
-                    //    }
-                    //}
-                    //else
-                    //{
-                    //    monthNo = fromDate.Month;
-                    //    openingBalance = 0; closingBalance = 0;
-                    //    openingBalance = dbAccounts.GetLedgerBalance(ledgerLedId, yrId, fromDate);
-                    //    closingBalance = openingBalance;
-                    //    rptFinGeneralLedger glNoTransaction = new rptFinGeneralLedger();
-                    //    glNoTransaction.OpeningBalance = openingBalance;
-                    //    glNoTransaction.ClosingBalance = closingBalance;
-                    //    glNoTransaction.PreviousPmt = 0;
-                    //    glNoTransaction.PreviousRpt = 0;
-                    //    glNoTransaction.GL_Month = fromDate.Month.ToString();
-                    //    glNoTransaction.GL_MonthName = CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(fromDate.Month);
-                    //    glNoTransaction.Led_Id = ledgerLedId;
-                    //    glNoTransaction.Led_Name = dbAccounts.GetLedgerName(ledgerLedId);
-                    //    glNoTransaction.GL_Date = fromDate.Date;
-                    //    glNoTransaction.Fnl_Id = 0;
-                    //    glListFinal.Add(glNoTransaction);
-                    //}
-                    //glListFinal.AddRange(glList);
-                    #endregion 
-                }
-                
+                day.GL_Month = day.GL_Date.ToString("yyyyMM", CultureInfo.InvariantCulture);
+                day.GL_MonthName = day.GL_Date.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
             }
-            catch (Exception)
-            {
-                throw;
-            }
-            return glListFinal;
+            return daily;
         }
 
         public async Task<List<rptFinReceiptAndCharges>> GetReceiptAndCharges(DateTime fromDate, DateTime toDate, decimal yrId, string brCode)
