@@ -30,7 +30,15 @@ For populated catalogue tables, the comparison evaluated direct fields, dates, f
 
 Most selections used October 2026. Historical periods supplied deposit openings and refunds, paid dividends, staff pay and the stop list. EMI inputs were ₹100,000 at 8.5% for 120 months and ₹120,000 at 0% for 24 months. The explorer used financial-year opening balances through 30 October 2026 and followed one ledger down to a voucher.
 
-**Pending acceptance checks.** The available Mac was a Mac Studio with an M4 Max. Staff sign-in, Safari print preview and physical printing on the requested Mac mini M4 remain pending, including alignment on preprinted FD stationery. The 21 options marked **Empty selection** need populated records to verify detail and totals. A Windows RDLC printout comparison and visual review of every page remain pending.
+### Populated follow-up for 21 options
+
+On 3 December 2026, all 21 options that returned empty selections in the first run produced populated PDFs and workbooks. The direct controller checks used branch 11005, a reporting period of 1–30 October 2026 or an as-of date of 30 October, and the same selection for both formats. Session-local tables in `ecs_test` held synthetic member, loan, ornament, deposit, lien and ledger records. The report catalogue came from the development database. The transaction was rolled back and the temporary tables were discarded.
+
+All 21 workbooks and all 22 PDF pages opened. For the 19 layout-based options, 97 projected rows matched the report datasets, including 36 subtotal or total rows. For the two member-wise jewel summaries, the member list and grand total matched balances calculated from the fixtures. Printed financial detail and totals matched the workbook rows. The results below give the amounts in rupees and the page counts from the populated run.
+
+Three corrections were retested. The final-accounts loan layout now uses period disbursements in its Payment column. The RD-loan schedule includes its loan type and reporting dates in the heading. The above-limit report determines eligibility and closure as of the selected date. A full repayment of 600,000 on 31 October left the 30 October report intact.
+
+**Pending acceptance checks.** The available Mac was a Mac Studio with an M4 Max. Staff sign-in, Safari print preview and physical printing on the requested Mac mini M4 remain pending, including alignment on preprinted FD stationery. A Windows RDLC printout comparison and visual review of every page remain pending.
 
 ## Results by report option
 
@@ -62,7 +70,7 @@ The prior columns describe the original action on this menu. “RDLC” identifi
 | 10 | Members List | `MemberList.rdlc` | RDLC | No | Yes | Yes | 68 | 733 source rows |
 | 11 | Member Register | `MemberRegister.rdlc` | RDLC | No | Yes | Yes | 2 | 24 source rows |
 | 12 | Members Dividend and Interest on TD Pending List | `MembersDividendIntOnTDPendingList.rpt` → branch pending balances | No action | No | Yes | Yes | 40 | 1,299 source rows |
-| 13 | FWS sharing with FWD Statement | `DepositFWDFWS.rpt` → `FWDFWS.rdlc` | No action | No | Yes | Yes | 1 | **Empty selection** |
+| 13 | FWS sharing with FWD Statement | `DepositFWDFWS.rpt` → `FWDFWS.rdlc` | No action | No | Yes | Yes | 1 | 2 members. FWD 330 + FWS 825 = 1,155. Inactive entry excluded. |
 | 121 | Members Vouters List | `MemberVoutersList.rdlc` | RDLC | No | Yes | Yes | 95 | 734 source rows |
 | 140 | Members' Address in A4 Sheet | `MemberAddress.rdlc` | RDLC | No | Yes | Yes | 733 | 733 source rows |
 | 142 | Admission of New Membeers | `MemberTransaction.rdlc` → `MemberNewAdmission.rdlc` | RDLC | No | Yes | Yes | 1 | 7 source rows, 1 subtotal/total row checked |
@@ -72,13 +80,13 @@ The prior columns describe the original action on this menu. “RDLC” identifi
 
 | ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
 | ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
-| 39 | Recurring Deposit Register | `RecurringDepositRegister_New.rdlc` → `RecurringDepositRegister.rdlc` | RDLC file missing | No | Yes | Yes | 1 | **Empty selection** |
+| 39 | Recurring Deposit Register | `RecurringDepositRegister_New.rdlc` → `RecurringDepositRegister.rdlc` | RDLC file missing | No | Yes | Yes | 2 | 2 deposits, 3 source rows including an opening balance. Register totals 7,500 and 12,500. One deposit per PDF page. |
 | 40 | Fixed Deposit Register | `FixedDepositRegister.rdlc` | RDLC | No | Yes | Yes | 1 | 2 source rows, 1 subtotal/total row checked |
 | 41 | Fixed Deposit Outstanding - Mem-wise | `FixedDepositOutstandingMem_wise.rdlc` | RDLC | No | Yes | Yes | 1 | 4 source rows, 5 subtotal/total rows checked |
 | 42 | Fixed Deposit Outstanding - FD-wise | `FixedDepositOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | 4 source rows, 2 subtotal/total rows checked |
-| 49 | Term Deposit Payable | `TermDepositPayable.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
-| 51 | Recurring Deposit Outstanding - Mem-wise | `RecurringDepositOutstandingMem_wise.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
-| 52 | Recurring Deposit Outstanding - RD-wise | `RecurringDepositOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 49 | Term Deposit Payable | `TermDepositPayable.rdlc` | RDLC | No | Yes | Yes | 1 | 1 FD. Interest calculated 500, paid 125, payable 375. Detail, scheme total and grand total agree. |
+| 51 | Recurring Deposit Outstanding - Mem-wise | `RecurringDepositOutstandingMem_wise.rdlc` | RDLC | No | Yes | Yes | 1 | 2 deposits in member order. Member subtotals 12,500 and 7,500. Total principal 20,000 and interest balance 165. |
+| 52 | Recurring Deposit Outstanding - RD-wise | `RecurringDepositOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | 2 deposits in RD-number order. RD001 precedes RD003. Scheme and grand totals show principal 20,000 and interest balance 165. |
 | 116 | FD Bond | `FDBond.rdlc` | RDLC | No | Yes | Yes | 2 | 2 source rows |
 | 120 | New FD Received During The Period | `TDNewBetweenDates.rdlc` | RDLC | No | Yes | Yes | 1 | 9 source rows, 2 subtotal/total rows checked |
 | 122 | Fixed Deposit Maturity Amount Payable | `TermDepositPayable.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |
@@ -94,16 +102,16 @@ The prior columns describe the original action on this menu. “RDLC” identifi
 | 71 | Members Share Capital F/A | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 17 | 741 source rows, 2 subtotal/total rows checked |
 | 72 | Members  Due To F/A | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |
 | 73 | Members Due By F/A | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | 21 source rows, 3 subtotal/total rows checked |
-| 75 | Jewel Loan Outstanding for F/A | `FALoanOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
-| 76 | FD Loan Outstanding for F/A | `FALoanOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
-| 77 | RD Loan Outstanding for F/A | `FALoanOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 75 | Jewel Loan Outstanding for F/A | `FALoanOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | 4 loans. Opening 790,000 + disbursed 400,000 − collected 190,000 = closing 1,000,000. |
+| 76 | FD Loan Outstanding for F/A | `FALoanOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | 1 FD-backed loan. Opening 25,000 + disbursed 0 − collected 4,500 = closing 20,500. |
+| 77 | RD Loan Outstanding for F/A | `FALoanOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | 1 RD-backed loan. RD heading and dates checked. Disbursed 12,500 − collected 1,250 = closing 11,250. |
 | 78 | Staff Loan Outstanding for F/A | `FALoanOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | 2 source rows, 5 subtotal/total rows checked |
 | 79 | Fixed Deposit Outstanding for F/A | `FATermDepositOutstanding.rdlc` | RDLC | No | Yes | Yes | 2 | 10 source rows, 2 subtotal/total rows checked |
 | 81 | Dividend F/A | `FADividend.rdlc` | RDLC | No | Yes | Yes | 31 | 910 source rows, 1 subtotal/total row checked |
 | 83 | Ledger Final Account Statement F/A | `FALedger.rdlc` | RDLC | No | Yes | Yes | 11 | 148 source rows, 22 subtotal/total rows checked |
-| 86 | Recurring Deposit Outstanding F/A | `FATermDepositOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
-| 113 | Staff Sundry Debtor Outstanding | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
-| 114 | Staff Sundry Creditor Outstanding | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 86 | Recurring Deposit Outstanding F/A | `FATermDepositOutstanding.rdlc` | RDLC | No | Yes | Yes | 1 | 2 RDs. Opening principal 10,000 + receipts 10,000 = closing 20,000. Interest 60 + 356 − 25 = 391. |
+| 113 | Staff Sundry Debtor Outstanding | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | 1 staff debtor, 2 source rows. Opening 1,400 + payments 300 − receipts 215 = closing 1,485. |
+| 114 | Staff Sundry Creditor Outstanding | `FAMemberTransaction.rdlc` | RDLC | No | Yes | Yes | 1 | 1 staff creditor, 2 source rows. Opening 3,100 + receipts 520 − payments 405 = closing 3,215. |
 | 115 | Loan Outstanding for F/A HL | `FALoanOutstandingHL.rdlc` | RDLC | No | Yes | Yes | 36 | 546 source rows, 3 subtotal/total rows checked |
 | 150 | Interest Paid and Payable on Fixed Deposit | `FAIntPaidPayableOnFD.rdlc` | RDLC | No | Yes | Yes | 1 | 10 source rows, 1 subtotal/total row checked |
 
@@ -111,14 +119,14 @@ The prior columns describe the original action on this menu. “RDLC” identifi
 
 | ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
 | ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
-| 99 | Jewel Loan Verification List | `JewelLoan_Verification.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 99 | Jewel Loan Verification List | `JewelLoan_Verification.rdlc` | RDLC | No | Yes | Yes | 1 | 3 outstanding loans. 9 ornaments, gross 709 g, net 700 g and principal 1,000,000. Redeemed loan excluded. |
 | 100 | Jewel Loan Stock Register | `JewelLoan_StockRegister.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row (stock summary only) |
-| 101 | Jewel Loan Outstanding | `JewelLoan_Outstanding.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
-| 102 | Jewel Loan Overdue | `JewelLoan_Overdue.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
-| 103 | Jewel Loan Above Maximum Limit | `JewelLoan_AboveLimit.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
-| 105 | Jewel Loan Issue Register | `JewelLoan_IssueRegister.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
-| 106 | Jewel Loan Redemption | `JewelLoan_Redemption.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
-| 137 | Jewel Loan Claim | `JewelLoan_Claim.rdlc` | RDLC | No | Yes | Yes | 1 | **Empty selection** |
+| 101 | Jewel Loan Outstanding | `JewelLoan_Outstanding.rdlc` | RDLC | No | Yes | Yes | 1 | 3 outstanding loans. Disbursed 1,050,000, principal outstanding 1,000,000 and net weight 700 g. |
+| 102 | Jewel Loan Overdue | `JewelLoan_Overdue.rdlc` | RDLC | No | Yes | Yes | 1 | 1 overdue loan. Principal 600,000 in the first ageing bucket. Current and fully repaid loans excluded. |
+| 103 | Jewel Loan Above Maximum Limit | `JewelLoan_AboveLimit.rdlc` | RDLC | No | Yes | Yes | 1 | 2 loans for 1 member above the 800,000 limit. Total principal 900,000 as of 30 October, before the 31 October closure. |
+| 105 | Jewel Loan Issue Register | `JewelLoan_IssueRegister.rdlc` | RDLC | No | Yes | Yes | 1 | 2 October issues. Sanctioned 400,000, gross weight 606 g, net 600 g. September issues excluded. |
+| 106 | Jewel Loan Redemption | `JewelLoan_Redemption.rdlc` | RDLC | No | Yes | Yes | 1 | 2 collections. 1 full redemption of 140,000 and 1 partial repayment of 50,000. Principal collected 190,000. |
+| 137 | Jewel Loan Claim | `JewelLoan_Claim.rdlc` | RDLC | No | Yes | Yes | 1 | 2 disbursements with ornament descriptions. Detail, grand total and amount in words agree at 400,000. |
 
 ### Dividend
 
@@ -148,9 +156,9 @@ The prior columns describe the original action on this menu. “RDLC” identifi
 | 18 | Loan Outstanding Scheme-wise- Loan No-wise | `LoanOutstanding.rdlc` | No action | No | Yes | Yes | 20 | 533 source rows, 3 subtotal/total rows checked |
 | 19 | Loan Outstanding Member-wise | `LoanOutstandingMem_Wise.rdlc` | RDLC | No | Yes | Yes | 64 | 533 source rows, 437 subtotal/total rows checked |
 | 20 | Loan Overdue List Scheme-wise- Loan No-wise | `LoanOutstanding.rdlc` | No action | No | Yes | Yes | 4 | 63 source rows, 3 subtotal/total rows checked |
-| 68 | JL Member wise Outstanding | `JLMembewiseOutstanding.rpt` → member-wise jewel balances | Crystal file sent to RDLC action | No | Yes | Yes | 1 | **Empty selection** |
-| 69 | Jewel Loan verification statement with ornaments | `JLVerificationStatement_ornaments.rpt` → `JewelLoan_Verification.rdlc` | Crystal file sent to RDLC action | No | Yes | Yes | 1 | **Empty selection** |
-| 70 | Member wise JL OS More than 8 Lakhs | `JLMemberWiseOutstanding.rpt` → member-wise balances above ₹800,000 | No action | No | Yes | Yes | 1 | **Empty selection** |
+| 68 | JL Member wise Outstanding | `JLMembewiseOutstanding.rpt` → member-wise jewel balances | Crystal file sent to RDLC action | No | Yes | Yes | 1 | 2 members with 3 outstanding loans. Member balances 900,000 and 100,000 sum to 1,000,000. |
+| 69 | Jewel Loan verification statement with ornaments | `JLVerificationStatement_ornaments.rpt` → `JewelLoan_Verification.rdlc` | Crystal file sent to RDLC action | No | Yes | Yes | 1 | 3 outstanding loans with ornament descriptions. 9 pieces, net 700 g, assessed value 4,900,000 and principal 1,000,000. |
+| 70 | Member wise JL OS More than 8 Lakhs | `JLMemberWiseOutstanding.rpt` → member-wise balances above ₹800,000 | No action | No | Yes | Yes | 1 | 1 qualifying member with 2 loans totalling 900,000. The member with 100,000 was excluded. |
 | 107 | Demand Collection And Balance | `LoanDCB.rdlc` | No action | No | Yes | Yes | 35 | 531 source rows, 3 subtotal/total rows checked |
 | 108 | Loan Reimbursement Application (TSIS) | `LoanReimbursementApplication.rdlc` | No action | No | Yes | Yes | 1 | 1 source row, 1 subtotal/total row checked |
 | 132 | Loan Outstanding Factory-Wise and Active Members | `LoanOutstanding.rdlc` → active-member balances by factory | No action | No | Yes | Yes | 9 | 431 source rows |

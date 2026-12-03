@@ -745,7 +745,7 @@ namespace Infin8.Coapp.Repository
                                             join lt in CSISContext.Loan_Trn on lm.Loan_Id equals lt.Loan_Id
                                             where lm.Loan_Delete == false && lt.TrnTr_Delete == false && lm.Loan_Type == 2
                                             && lm.BrCode == brCode && lm.Voc_Status =="V"
-                                            && lt.BrCode == brCode && lt.Voc_Status == "V"
+                                            && lt.BrCode == brCode && lt.Voc_Status == "V" && lt.Trn_Date <= asOnDate.Date
                                             group lt by lm.Mem_Id into g
                                             where g.Sum(x => x.Disb_Amt) - g.Sum(x => x.PrlColl_Amt) > limitAmt
                                             select g.Key).ToListAsync();
@@ -755,7 +755,8 @@ namespace Infin8.Coapp.Repository
                                 join jd in CSISContext.JL_Details on lm.Loan_Id equals jd.Loan_Id
                                 join mm in CSISContext.mem_master on lm.Mem_Id equals mm.mem_id
                                 where lm.Loan_Delete == false && lt.TrnTr_Delete == false && jd.JL_Delete == false
-                                && lm.IsAccountClosed == false && lt.Trn_Date <= asOnDate.Date && overdueMembers.Contains(lm.Mem_Id)
+                                && (!lm.IsAccountClosed || lm.AccountClosedDate > asOnDate.Date)
+                                && lt.Trn_Date <= asOnDate.Date && overdueMembers.Contains(lm.Mem_Id)
                                 && lm.BrCode == brCode && lm.Voc_Status == "V"
                                 && lt.BrCode == brCode && lt.Voc_Status =="V"
                                 && jd.BrCode == brCode && jd.Voc_Status == "V"

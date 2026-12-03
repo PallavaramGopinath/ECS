@@ -28,8 +28,8 @@
           <DataField>AccruedInt</DataField>
           <rd:TypeName>System.Double</rd:TypeName>
         </Field>
-        <Field Name="Disb_Amt">
-          <DataField>Disb_Amt</DataField>
+        <Field Name="PrlPayment">
+          <DataField>PrlPayment</DataField>
           <rd:TypeName>System.Double</rd:TypeName>
         </Field>
         <Field Name="Int_Bal">
@@ -1280,7 +1280,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Fields!Disb_Amt.Value</Value>
+                                  <Value>=Fields!PrlPayment.Value</Value>
                                   <Style />
                                 </TextRun>
                               </TextRuns>
@@ -1787,7 +1787,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Sum(Fields!Disb_Amt.Value)</Value>
+                                  <Value>=Sum(Fields!PrlPayment.Value)</Value>
                                   <Style />
                                 </TextRun>
                               </TextRuns>
@@ -2298,7 +2298,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Sum(Fields!Disb_Amt.Value)</Value>
+                                  <Value>=Sum(Fields!PrlPayment.Value)</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                   </Style>
@@ -2835,7 +2835,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Sum(Fields!Disb_Amt.Value)</Value>
+                                  <Value>=Sum(Fields!PrlPayment.Value)</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                   </Style>

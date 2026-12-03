@@ -102,10 +102,14 @@ namespace Infin8.Coapp.UI.Controllers
                 report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
                 var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
 
-                if(rptObject.LoanType == 2)
-                    reportHeader = "Jewel Loan Outstanding Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                else if(rptObject.LoanType == 3)
-                    reportHeader = "Fixed Deposit Loan Outstanding Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
+                var scheduleName = rptObject.LoanType switch
+                {
+                    2 => "Jewel Loan Outstanding Schedule",
+                    3 => "Fixed Deposit Loan Outstanding Schedule",
+                    4 => "Recurring Deposit Loan Outstanding Schedule",
+                    _ => report.ReportName?.Trim() ?? "Loan Outstanding Schedule"
+                };
+                reportHeader = $"{scheduleName} from {rptObject.FromDate:dd-MM-yyyy} to {rptObject.ToDate:dd-MM-yyyy}";
                 var jlListData = await _reportsFinalAccountHandler.GetLoanOutstandingForFA_HL(rptObject.FromDate, rptObject.ToDate, rptObject.LoanType, rptObject.BrCode!);
 
                 if (jlListData != null && jlListData.Any())
