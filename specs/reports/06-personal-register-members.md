@@ -30,8 +30,12 @@ can be handed out on its own. The member's later pages carry a one-line strip
    receipts = principal received + interest and penal received, and payments = principal paid + interest and dividend
    paid, each with `=` or `≠`.
 4. **Account ledgers.** One table per section, with a band per account showing its opening balance (plus interest
-   payable or due and penal due when non-zero). Then there is one line per date. Rows on the same date are merged:
-   amounts are summed, distinct vouchers are joined with `, `, and all-zero lines are dropped. Columns: Date |
+   payable or due and penal due when non-zero). Then there is one line per date and voucher, in posting order. Rows
+   with the same date and voucher are summed. Rows without a voucher (loan demand interest, interest credited, penal
+   charged) join that day's salary recovery line, or else its first voucher line. So a demand prints with the
+   recovery of the same day, while a payment on another voucher that day gets a line of its own: for 03483 on
+   01-10-2026, *Interest paid 3,783* (VR/416-AR/357) and *Salary recovery 400* (VR/421-AR/362). All-zero lines are
+   dropped. Columns: Date |
    Particulars | Voucher | Principal received, paid, balance | Interest charged or credited, received or paid | Penal
    charged, received.
 5. **Signatures** from reports_master, kept with the last block above them.
@@ -80,7 +84,8 @@ capital and movements already loaded by `ReportsMemberRepository` (`GetRegisterM
 - Fixed deposits (`TDSchemeType "F"`, module `FD`) are added. TSIS printed only RDs. The RDLC path picks them up too
   (`ModuleOrder`, `receiptRaises`, `TD_Id` in `ReportsMemberHandler`).
 - Accounts with a balance but no movement in the period are shown.
-- Same-date rows are merged, and demand interest is a line of its own instead of a near-empty row.
+- Rows of one date and voucher are merged, and loan demand interest joins that day's recovery instead of printing as
+  a near-empty row.
 - Deposit penal is kept out of the summary's interest columns and named in a note.
 - RD and FD interest paid without a prior credit is shown as credited on the payment.
 
