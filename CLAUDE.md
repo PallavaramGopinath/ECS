@@ -481,6 +481,14 @@ The four pages added for the TSIS port — `/reports-certificate` (group 15), `/
 `/reports-personal-register` (group 11) and `/utility-emi-schedule` (report 126) — get their rows from
 `specs/reports/02-report-menu-rows.sql` (per branch, idempotent); run it on each database.
 
+**Personal Register to Members** (report 84, `/reports-personal-register`) has its own export:
+`PersonalRegisterExport` prints a per-member A4 statement (summary of accounts, month-wise receipts and payments,
+account ledgers), and the Excel is a flat ledger. The rules are in the pure `PersonalRegisterBuilder`; spec
+`specs/reports/06-personal-register-members.md`. The RDLC print is unchanged. `ReportsHandler.GetMemberReport` reads
+**only group 1**. Look up a report in another group with `GetGroupReport(groupId, reportId, branch)`, or it comes back
+null. Branch 1429 has no group-11 rows, so it resolves report 84 through the 11005 catalogue fallback in
+`EnabledReportDefinitions`.
+
 Reports are **discovered from the `Reports_Master` database table**, not the filesystem — adding a
 report requires a DB row, not just a file. The `.rdlc` `<DataSet Name="...">` must match the dataset
 name string passed in C#.

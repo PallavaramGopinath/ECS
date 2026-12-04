@@ -28,6 +28,8 @@ namespace Infin8.Coapp.BusinessLogic
         /// <summary>Personal register lines for members numbered fromMemNo..toMemNo between two dates (report 84).</summary>
         Task<List<rptPersonalRegister>> GetPersonalRegisterAsync(string fromMemNo, string toMemNo, DateTime fromDate, DateTime toDate, string brCode);
         Task<byte[]> GetPersonalRegisterToPrintAsBytes(string datasetName, string fromMemNo, string toMemNo, DateTime fromDate, DateTime toDate, string brCode, FileStream reportStream);
+        /// <summary>The same register as a statement per member, for Print PDF and Download Excel (report 84).</summary>
+        Task<PersonalRegisterStatement> GetPersonalRegisterStatementAsync(string fromMemNo, string toMemNo, DateTime fromDate, DateTime toDate, string brCode);
         Task<byte[]> GetMemberAddressToPrintAsBytes(string datasetName, List<int> memberTypeList, int memberStatus, string brCode, FileStream reportStream, Dictionary<string, string> parameters);
         Task<byte[]> GetMemberCancellationToPrintAsBytes(string datasetName, DateTime fromDate, DateTime toDate, string brCode, FileStream reportStream, Dictionary<string, string> parameters);
         Task<byte[]> GetNewMembersToPrintAsBytes(string datasetName, DateTime fromDate, DateTime toDate, string brCode, FileStream reportStream, Dictionary<string, string> parameters);

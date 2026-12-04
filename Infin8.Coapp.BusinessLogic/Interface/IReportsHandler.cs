@@ -15,6 +15,7 @@ namespace Infin8.Coapp.BusinessLogic
 
         Task<Reports_Master?> GetAccountReport(int reportId, string branch);
         Task<Reports_Master?> GetMemberReport(int reportId, string branch);
+        Task<Reports_Master?> GetGroupReport(int groupId, int reportId, string branch);
 
         #region Report name and id
         Task<int> GetReportId(string reportName);
