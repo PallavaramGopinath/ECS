@@ -23,18 +23,22 @@
         <div class="row">
             <div class="col-md-4">
                 <div class="form-floating mb-3">
-                    <InputSelect id="account" class="form-select shadow-none" @bind-Value="model.PbleType">
+                    <InputSelect id="account" class="form-select shadow-none"
+                                 @bind-Value="model.PbleType"
+                                 @bind-Value:after="LoadNextPeriodAsync">
                         <option value="">Select Account</option>
                         <option value="1">Dividend</option>
+                        <option value="2">Thrift Deposit</option>
+                        <option value="3">Family Welfare Deposit</option>
                     </InputSelect>
-                    <label for="account">Dividend</label>
+                    <label for="account">Select Account</label>
                 </div>
             </div>
             <div class="col-md-4">
                 <div class="form-floating mb-3">
                     <InputSelect id="action" class="form-select shadow-none"
                                  @bind-Value="model.Action" 
-                                 @bind-Value:after =" DdlActionChange">
+                                 @bind-Value:after="DdlActionChange">
                         <option value="">Select Action</option>
                         <option value="1">Calculate</option>
                         <option value="2">Transfer to Member Account</option>
@@ -128,11 +132,17 @@
 
     DtoDividendCalculation model = new();
 
+    // Financial-year dates, used when an account has no processed period yet.
+    DateTime yrBeginningDate;
+    DateTime yrEndDate;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
             var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            yrBeginningDate = userInfoDto.YrBeginningDate;
+            yrEndDate = userInfoDto.YrEndDate;
             model.CurrentDate = userInfoDto.CurrentDate;
             model.FromDate = userInfoDto.YrBeginningDate;
             model.ToDate = userInfoDto.YrEndDate;
@@ -148,46 +158,39 @@
             {
                 ledgerList = result.ToList();
             }
-            var result2 = await _httpClient.GetFromJsonAsync<Mem_Payable_Master>($"api/Dividend/GetLastPayableData/{model.PbleType}/{"C"}/{model.BrCode}");
-            if (result2 == null && result2!.ROI_Pble == 0)
-            {
-                model.FromDate = ((DateTime)result2.FromDate!).AddYears(1);
-                model.ToDate  = ((DateTime)result2.ToDate!).AddYears(1);
-                model.Roi = result2.ROI_Pble;
-            }
-            else
-            {
-                var result3 = await _httpClient.GetFromJsonAsync<Mem_Payable_Master>($"api/Dividend/GetLastPayableData/{model.PbleType}/{"T"}/{model.BrCode}");
-                if (result3 == null && result3!.ROI_Pble == 0)
-                {
-                    model.FromDate = ((DateTime)result3.FromDate!).AddYears(1);
-                    model.ToDate = ((DateTime)result3.ToDate!).AddYears(1);
-                    model.Roi = result3.ROI_Pble;
-                }
-            }
+            await LoadNextPeriodAsync();
             StateHasChanged();
         }
     }
 
+    // The @bind-Value:after callback re-renders the page when this completes.
     private async Task DdlActionChange()
     {
-        var result2 = await _httpClient.GetFromJsonAsync<Mem_Payable_Master>($"api/Dividend/GetLastPayableData/{model.PbleType}/{"C"}/{model.BrCode}");
-        if (result2 == null && result2!.ROI_Pble == 0)
+        await LoadNextPeriodAsync();
+    }
+
+    // Next period = the latest processed period (pending calculation "C", else transferred "T")
+    // moved on by one year. With no history for the account, fall back to the financial year.
+    private async Task LoadNextPeriodAsync()
+    {
+        var last = await GetLastPayableAsync("C") ?? await GetLastPayableAsync("T");
+        if (last != null)
         {
-            model.FromDate = ((DateTime)result2.FromDate!).AddYears(1);
-            model.ToDate = ((DateTime)result2.ToDate!).AddYears(1);
-            model.Roi = result2.ROI_Pble;
+            model.FromDate = last.FromDate.AddYears(1);
+            model.ToDate = last.ToDate.AddYears(1);
+            model.Roi = last.ROI_Pble;
         }
         else
         {
-            var result3 = await _httpClient.GetFromJsonAsync<Mem_Payable_Master>($"api/Dividend/GetLastPayableData/{model.PbleType}/{"T"}/{model.BrCode}");
-            if (result3 == null && result3!.ROI_Pble == 0)
-            {
-                model.FromDate = ((DateTime)result3.FromDate!).AddYears(1);
-                model.ToDate = ((DateTime)result3.ToDate!).AddYears(1);
-                model.Roi = result3.ROI_Pble;
-            }
+            model.FromDate = yrBeginningDate;
+            model.ToDate = yrEndDate;
         }
+    }
+
+    private async Task<Mem_Payable_Master?> GetLastPayableAsync(string status)
+    {
+        var result = await _httpClient.GetFromJsonAsync<Mem_Payable_Master>($"api/Dividend/GetLastPayableData/{model.PbleType}/{status}/{model.BrCode}");
+        return result != null && result.PbleMaster_Id > 0 ? result : null;
     }
 
     private void Delete()
