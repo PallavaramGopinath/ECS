@@ -65,27 +65,26 @@ namespace Infin8.Coapp.Repository
             Mem_Payable_Master master = new();
             try
             {
-                //    var latestDate = CSISContext.Mem_Payable_Master
-                //.Where(m => !m.Master_Delete && m.Master_Status == status && m.PbleType == pbleType)
-                //.Max(m => m.FromDate);
-                var latestDate = CSISContext.Mem_Payable_Master
-                .Where(m => !m.Master_Delete && m.Master_Status == status && m.PbleType == pbleType)
-                .Select(m => (DateTime?)m.FromDate)  // Cast to nullable DateTime?
-                .Max() ?? default(DateTime);
-
-                var query = await CSISContext.Mem_Payable_Master
-                    .Where(m => !m.Master_Delete
-                             && m.Master_Status == status
-                             && m.PbleType == pbleType
-                             && m.FromDate == latestDate)
-                    .Select(m => new Mem_Payable_Master
-                    {
-                        FromDate = m.FromDate,
-                        ToDate = m.ToDate,
-                        ROI_Pble = m.ROI_Pble,
-                        ROI_Trnble = m.ROI_Trnble,
-                    }).FirstOrDefaultAsync();
-                if (query != null && query.ROI_Pble > 0)
+                // Latest period of this account and status in this branch.
+                var query = await (from m in CSISContext.Mem_Payable_Master
+                                   where !m.Master_Delete
+                                      && m.Master_Status == status
+                                      && m.PbleType == pbleType
+                                      && m.BrCode == brCode
+                                   orderby m.FromDate descending
+                                   select new Mem_Payable_Master
+                                   {
+                                       PbleMaster_Id = m.PbleMaster_Id,
+                                       PbleType = m.PbleType,
+                                       Led_Id = m.Led_Id,
+                                       FromDate = m.FromDate,
+                                       ToDate = m.ToDate,
+                                       ROI_Pble = m.ROI_Pble,
+                                       ROI_Trnble = m.ROI_Trnble,
+                                       Master_Status = m.Master_Status,
+                                       BrCode = m.BrCode
+                                   }).FirstOrDefaultAsync();
+                if (query != null && query.PbleMaster_Id > 0)
                     master = query;
             }
             catch (Exception ex)
