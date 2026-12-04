@@ -1,0 +1,152 @@
+@page "/accounts/views/loss-and-profit"
+@page "/loss-and-profit-statement"
+@rendermode InteractiveWebAssembly
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin,Maker,Checker")]
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.Utility
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider Auth
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<PageTitle>Loss and Profit Statement</PageTitle>
+<div class="sheet-page">
+    <header class="sheet-bar">
+        <h1>Loss and Profit Statement</h1>
+        <div class="actions">
+            <button class="btn btn-outline-primary btn-sm" disabled="@(busy || sheet == null)" @onclick='() => Download("pdf")'>Download PDF</button>
+            <button class="btn btn-outline-primary btn-sm" disabled="@(busy || sheet == null)" @onclick='() => Download("xlsx")'>Download Excel</button>
+        </div>
+    </header>
+    <fieldset disabled="@busy" class="filters">
+        <label>Branch
+            <input class="form-control" readonly value="@request.BrCode" />
+        </label>
+        <label>Financial year
+            <select class="form-select" @bind="request.YrId" @bind:after="Invalidate">
+                @foreach (var year in years)
+                {
+                    <option value="@year.Id">@year.Start.Year–@year.End.Year</option>
+                }
+            </select>
+        </label>
+        <div class="choices">
+            <label><input type="checkbox" @bind="request.GroupsOnly" @bind:after="Invalidate" /> Groups only</label>
+            <label><input type="checkbox" @bind="request.ShowZeroBalanceLedgers" @bind:after="Invalidate" /> Show zero-balance ledgers</label>
+        </div>
+        <button class="btn btn-primary" disabled="@(SelectedYear == null)" @onclick="ViewSheet">View</button>
+    </fieldset>
+    @if (busy) { <p role="status">Loading statement…</p> }
+    @if (error != null) { <div class="alert alert-warning" role="alert">@error</div> }
+    @if (sheet is { } report)
+    {
+        @if (report.PreviousYear == null) { <p class="alert alert-info">@ProfitLossStatement.MissingYear</p> }
+        @if (!report.HasLedgers) { <p class="alert alert-info">@ProfitLossStatement.Empty</p> }
+        <div class="statement-heading">
+            <strong>@report.Society</strong>
+            <h2>@report.Title</h2>
+            <small>@ComparativeBalanceSheet.Units</small><br /><small>Branch @report.Branch</small>
+        </div>
+        <div class="sheet-scroll">
+            <table class="statement">
+                <thead><tr>
+                    @foreach (var title in new[] { ProfitLossStatement.ExpenditureHeading, ProfitLossStatement.IncomeHeading })
+                    {
+                        <th>Code</th><th>@title</th><th class="money">@report.CurrentHeading</th><th class="money">@report.PreviousHeading</th>
+                    }
+                </tr></thead>
+                <tbody>
+                    @for (int index = 0; index < Math.Max(report.Income.Count, report.Expenditure.Count); index++)
+                    {
+                        <tr>@Side(report.Expenditure.ElementAtOrDefault(index)) @Side(report.Income.ElementAtOrDefault(index))</tr>
+                    }
+                </tbody>
+                <tfoot><tr>@Side(report.TotalExpenditure) @Side(report.TotalIncome)</tr></tfoot>
+            </table>
+        </div>
+        <table class="checks">
+            <thead><tr><th></th><th>@report.CurrentHeading</th><th>@report.PreviousHeading</th></tr></thead>
+            <tbody>
+                @foreach (var line in report.Summary)
+                {
+                    <tr><th>@line.Name</th><td>@ProfitLossStatement.Amount(line.Current)</td><td>@ProfitLossStatement.Amount(line.Previous)</td></tr>
+                }
+                <tr><th>Status</th><td>@report.CurrentStatus</td><td>@report.PreviousStatus</td></tr>
+            </tbody>
+        </table>
+        <div class="signatures"><span>Secretary / Special Officer</span><span>President / Chairperson</span></div>
+        <small>Audited by: Department of Cooperative Audit, Tamil Nadu</small>
+        <button class="btn btn-link btn-sm p-0 mt-3" disabled="@busy" @onclick='() => Download("")'>Print legacy layout (RDLC)</button>
+    }
+</div>
+
+@code {
+    private readonly rptReportAccountObject request = new() { ReportId = 38 };
+    private List<BalanceSheetYear> years = [];
+    private BalanceSheetYear? SelectedYear => years.Find(y => y.Id == request.YrId);
+    private ProfitLossStatement? sheet;
+    private bool busy = true;
+    private string? error;
+
+    private RenderFragment Side(BalanceSheetLine? line) => @<text>
+        <td class="@(line?.IsHeading == true ? "group" : "")">@line?.Code</td>
+        <td class="@(line?.IsHeading == true ? "group" : "detail")">@line?.Name</td>
+        <td class="money @(line?.IsHeading == true ? "group" : "")">@(line == null ? "" : ProfitLossStatement.Amount(line.Current))</td>
+        <td class="money @(line?.IsHeading == true ? "group" : "")">@(line == null ? "" : ProfitLossStatement.Amount(line.Previous))</td>
+    </text>;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var session = await Utilities.GetUserInfoDtoFromASP(Auth);
+            request.BrCode = session.BrCode;
+            years = await Http.GetFromJsonAsync<List<BalanceSheetYear>>("api/ReportsAccount/loss-and-profit/years") ?? [];
+            request.YrId = session.YrId;
+            if (SelectedYear == null) request.YrId = years.FirstOrDefault()?.Id ?? 0;
+            if (SelectedYear == null) error = "No financial years are available for this branch.";
+            else await ViewSheet();
+        }
+        catch (HttpRequestException) { error = "Unable to load the branch statement."; }
+        finally { busy = false; StateHasChanged(); }
+    }
+
+    private void Invalidate() { sheet = null; error = null; }
+    private async Task ViewSheet()
+    {
+        Invalidate();
+        if (SelectedYear is not { } year) return;
+        request.FromDate = year.Start;
+        request.ToDate = year.End;
+        busy = true;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/ReportsAccount/loss-and-profit/statement", request);
+            response.EnsureSuccessStatusCode();
+            sheet = await response.Content.ReadFromJsonAsync<ProfitLossStatement>();
+        }
+        catch (HttpRequestException) { error = "Unable to load the statement for this selection."; }
+        finally { busy = false; }
+    }
+
+    private async Task Download(string format)
+    {
+        if (busy || sheet == null) return;
+        busy = true;
+        error = null;
+        try
+        {
+            var url = format == "" ? "api/ReportsAccount/print-lossAndProfit" : $"api/ReportsAccount/loss-and-profit/statement?export={format}";
+            using var response = await Http.PostAsJsonAsync(url, request);
+            response.EnsureSuccessStatusCode();
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            if (bytes.Length == 0) { error = "The report renderer returned an empty file."; return; }
+            if (format == "") await JS.InvokeVoidAsync("openPdfInNewTab", Convert.ToBase64String(bytes));
+            else await JS.InvokeVoidAsync("saveAsFile", response.Content.Headers.ContentDisposition?.FileNameStar ?? $"Loss and Profit Statement.{format}",
+                bytes, format == "pdf" ? "application/pdf" : SingleSheetWorkbook.ContentType);
+        }
+        catch (HttpRequestException) { error = "Unable to download this statement."; }
+        finally { busy = false; }
+    }
+}

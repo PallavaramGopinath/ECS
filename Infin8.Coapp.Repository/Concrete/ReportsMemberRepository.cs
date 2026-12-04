@@ -900,113 +900,60 @@ namespace Infin8.Coapp.Repository
             return memList;
         }
 
-        public async Task<List<rptMemberRegister>> GetMemberRegister(decimal memId)
+        public async Task<List<rptMemberRegister>> GetMemberRegisterMembersAsync(string fromMemNo, string toMemNo, string brCode)
         {
-            List<rptMemberRegister> memTrnList = new List<rptMemberRegister>();
-            try
-            {
-                //var memtrn = CSISContext.Mem_Trn.Where(mt => mt.Mem_Id == memId && mt.Trn_Type == 3 && mt.MemTrn_Delete == false)
-                //                              .OrderBy(mt => mt.Mem_Id)
-                //                              .ThenBy(mt => mt.Trn_Date)
-                //                              .ThenBy(mt => mt.Trn_SlNo)
-                //                              .Select(mt => new rptMemberRegister
-                //                              {
-                //                                  Mem_Id = mt.Mem_Id,
-                //                                  Trn_Date = mt.Trn_Date,
-                //                                  Rpt_Amt = (double)mt.Rpt_Amt,
-                //                                  Pmt_Amt = (double)mt.Pmt_Amt,
-                //                                  IntCalc_Amt = (double)mt.IntCalc_Amt,
-                //                                  IntCalc_Date = mt.IntCalc_Date,
-                //                                  IntPaid_Amt = (double)mt.IntPaid_Amt
-                //                              }).ToList();
-                var memTrnTmp = CSISContext.Mem_Trn.Where(mt => mt.Mem_Id == memId && mt.Trn_Type == 3 && mt.MemTrn_Delete == false).ToList();
-                if (memTrnTmp != null && memTrnTmp.Any())
-                {
-                    var memTrnListTmp = await (from mt in CSISContext.Mem_Trn
-                                               join mm in CSISContext.mem_master on mt.Mem_Id equals mm.mem_id
-                                               join ra in CSISContext.Refer_Area on mm.prearea_id equals ra.Area_Id into ra_join
-                                               from ra in ra_join.DefaultIfEmpty()
-                                               where mm.mem_id == memId && mt.Trn_Type == 3 && mt.MemTrn_Delete == false
-                                               orderby mt.Mem_Id, mt.Trn_Date, mt.Trn_SlNo
-                                               select new rptMemberRegister
-                                               {
-                                                   Mem_Id = mt.Mem_Id,
-                                                   MemberNo = mm.memberno,
-                                                   PerNo = mm.perno,
-                                                   MemberName = mm.membername,
-                                                   FatherName = mm.fathername,
-                                                   Dob = mm.dob,
-                                                   Age = mm.age,
-                                                   PreAdd1 = mm.preadd1,
-                                                   PreAdd2 = mm.preadd2,
-                                                   PreAdd3 = mm.preadd3,
-                                                   Area_Name = ra.Area_Name,
-                                                   Trn_Date = mt.Trn_Date,
-                                                   Rpt_Amt = (double)mt.Rpt_Amt,
-                                                   Pmt_Amt = (double)mt.Pmt_Amt,
-                                                   Bal_Amt = 0, //  Not present in query. Needs to be calculated if required
-                                                   IntCalc_Amt = (double)mt.IntCalc_Amt,
-                                                   IntCalc_Date = mt.IntCalc_Date,
-                                                   IntPaid_Amt = (double)mt.IntPaid_Amt,
-                                                   Int_Bal = 0, // Not present in query. Needs to be calculated if required
-                                                   MobileNo = mm.mobileno,
-                                                   PANNo = mm.panno,
-                                                   AadharNo = mm.aadharno,
-                                                   SmartCardNo = mm.smartcardno,
-                                                   MemberPhoto = mm.memberphoto
-                                               }).ToListAsync();
+            return await (from mm in CSISContext.mem_master
+                          join ra in CSISContext.Refer_Area.Where(a => a.BrCode == brCode) on mm.prearea_id equals ra.Area_Id into ra_join
+                          from ra in ra_join.DefaultIfEmpty()
+                          where mm.brcode == brCode && !mm.memberdelete
+                                && mm.memberno!.CompareTo(fromMemNo) >= 0 && mm.memberno!.CompareTo(toMemNo) <= 0
+                          orderby mm.memberno
+                          select new rptMemberRegister
+                          {
+                              Mem_Id = mm.mem_id,
+                              MemberNo = mm.memberno,
+                              PerNo = mm.perno,
+                              Token_PersonNo = mm.token_personno,
+                              MemberName = mm.membername,
+                              FatherName = mm.fathername,
+                              Dob = mm.dob,
+                              Age = mm.age,
+                              AdmissionDate = mm.admissiondate,
+                              MemberType = mm.membertype,
+                              MemberStatus = mm.memberstatus,
+                              MemberStatusName = mm.isaccountclosed ? "Cancelled" : mm.ismemexpired ? "Expired" : null,
+                              PreAdd1 = mm.preadd1,
+                              PreAdd2 = mm.preadd2,
+                              PreAdd3 = mm.preadd3,
+                              PrePin = mm.prepin,
+                              Area_Name = ra.Area_Name,
+                              MobileNo = mm.mobileno,
+                              PANNo = mm.panno,
+                              AadharNo = mm.aadharno,
+                              SmartCardNo = mm.smartcardno,
+                              NomineeName = mm.nomineename,
+                              NomineeRelationship = mm.nomineerelationship,
+                              MemberPhoto = mm.memberphoto
+                          }).AsNoTracking().ToListAsync();
+        }
 
-                    double BalAmt = 0, IntBal = 0;
-                    foreach (var mem in memTrnListTmp)
-                    {
-                        BalAmt += mem.Rpt_Amt - mem.Pmt_Amt;
-                        IntBal += mem.IntCalc_Amt - mem.IntPaid_Amt;
-                        mem.Bal_Amt = BalAmt;
-                        mem.Int_Bal = IntBal;
-                    }
-                    if (memTrnListTmp != null) memTrnList = memTrnListTmp;
-                }
-                else
-                {
-                    var memTrnListTmp = await (from mm in CSISContext.mem_master
-                                               join ra in CSISContext.Refer_Area on mm.prearea_id equals ra.Area_Id into ra_join
-                                               from ra in ra_join.DefaultIfEmpty()
-                                               where mm.mem_id == memId 
-                                               select new rptMemberRegister
-                                               {
-                                                   Mem_Id = mm.mem_id,
-                                                   MemberNo = mm.memberno,
-                                                   PerNo = mm.perno,
-                                                   MemberName = mm.membername,
-                                                   FatherName = mm.fathername,
-                                                   Dob = mm.dob,
-                                                   Age = mm.age,
-                                                   PreAdd1 = mm.preadd1,
-                                                   PreAdd2 = mm.preadd2,
-                                                   PreAdd3 = mm.preadd3,
-                                                   Area_Name = ra.Area_Name,
-                                                   Trn_Date = null,
-                                                   Rpt_Amt = 0,
-                                                   Pmt_Amt = 0,
-                                                   Bal_Amt = 0, //  Not present in query. Needs to be calculated if required
-                                                   IntCalc_Amt = 0,
-                                                   IntCalc_Date =null,
-                                                   IntPaid_Amt = 0,
-                                                   Int_Bal = 0, // Not present in query. Needs to be calculated if required
-                                                   MobileNo = mm.mobileno,
-                                                   PANNo = mm.panno,
-                                                   AadharNo = mm.aadharno,
-                                                   SmartCardNo = mm.smartcardno,
-                                                   MemberPhoto = mm.memberphoto
-                                               }).ToListAsync();
-                    if (memTrnListTmp != null) memTrnList = memTrnListTmp;
-                }
-            }
-            catch (Exception)
-            {
-                throw;
-            }
-            return memTrnList;
+        public async Task<List<MemberRegisterTrn>> GetMemberRegisterTransactionsAsync(IEnumerable<decimal> memIds, string brCode)
+        {
+            var ids = memIds.Distinct().ToList();
+            return await (from mt in CSISContext.Mem_Trn
+                          where ids.Contains(mt.Mem_Id) && mt.BrCode == brCode && mt.Trn_Type == 3
+                                && !mt.MemTrn_Delete && mt.Voc_Status == "V"
+                          orderby mt.Mem_Id, mt.Trn_Date, mt.Trn_SlNo, mt.Mem_Trn_Id
+                          select new MemberRegisterTrn
+                          {
+                              Mem_Id = mt.Mem_Id,
+                              Trn_Date = mt.Trn_Date,
+                              Rpt_Amt = mt.Rpt_Amt,
+                              Pmt_Amt = mt.Pmt_Amt,
+                              IntCalc_Amt = mt.IntCalc_Amt,
+                              IntCalc_Date = mt.IntCalc_Date,
+                              IntPaid_Amt = mt.IntPaid_Amt
+                          }).AsNoTracking().ToListAsync();
         }
 
         public async Task<List<rptMemberVoutersList>> GetMemberVoutersList(DateTime asOnDate, List<int> memberTypeList, List<int> memberStatusList, int minimumSCBalance, string brCode)

@@ -1,0 +1,23 @@
+.sheet-page { padding: 1.25rem; color: #202b33; background: white; }
+.sheet-bar, .actions, .filters, .signatures { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.sheet-bar, .signatures { justify-content: space-between; }
+h1 { font-size: 1.65rem; margin: 0; }
+.filters { align-items: end; padding: 1.1rem 0; margin-bottom: .5rem; }
+.filters > label { min-width: 12rem; font-size: .86rem; }
+.choices { display: grid; gap: .2rem; font-size: .86rem; }
+.statement-heading { margin: 1rem 0; text-align: center; }
+.statement-heading h2 { font-size: 1rem; margin: .35rem 0; }
+.sheet-scroll { overflow-x: auto; }
+.statement, .checks { border-collapse: collapse; font-size: .83rem; font-variant-numeric: tabular-nums; }
+.statement { width: 100%; }
+.statement td, .statement th { border: 1px solid #d6dde0; padding: .3rem .45rem; }
+.statement th, .statement tfoot { background: #f0f4f5; }
+.statement .detail { padding-left: 1rem; }
+.statement .money, .checks td { text-align: right; white-space: nowrap; }
+.group, .statement tfoot { font-weight: 650; }
+.checks { margin: .7rem 0; }
+.checks th, .checks td { padding: .2rem .55rem; }
+.signatures { margin: 2rem 0 .6rem; font-weight: 600; }
+.filters > button { margin-left: auto; }
+.statement th { vertical-align: middle; }
+.checks th:first-child { text-align: left; }

@@ -68,7 +68,7 @@ The prior columns describe the original action on this menu. “RDLC” identifi
 | 7 | Member Suspense Debtors Outstanding - Led-wise | `MemberTransactionOS.rdlc` → `MemberOutstandingExport` | RDLC | No | Yes | Yes | 1 | 1 source row, 1 member. Grand total 24,131 matches SQL. |
 | 9 | Members Cancellation | `MemberCancellation.rdlc` | RDLC | No | Yes | Yes | 46 | 984 source rows, 100 subtotal/total rows checked |
 | 10 | Members List | `MemberList.rdlc` | RDLC | No | Yes | Yes | 68 | 733 source rows |
-| 11 | Member Register | `MemberRegister.rdlc` | RDLC | No | Yes | Yes | 2 | 24 source rows |
+| 11 | Member Register | `MemberRegisterExport` (own layout; `MemberRegister.rdlc` for Print (RDLC)) | RDLC | No | Yes | Yes | 2 / 69 | Branch 1429: member 03923, 38 source rows, totals match `mem_trn`; members 03900–03950, 41 members, 760 rows. Member No range, one member per page |
 | 12 | Members Dividend and Interest on TD Pending List | `MembersDividendIntOnTDPendingList.rpt` → branch pending balances | No action | No | Yes | Yes | 40 | 1,299 source rows |
 | 13 | FWS sharing with FWD Statement | `DepositFWDFWS.rpt` → `FWDFWS.rdlc` | No action | No | Yes | Yes | 1 | 2 members. FWD 330 + FWS 825 = 1,155. Inactive entry excluded. |
 | 121 | Members Vouters List | `MemberVoutersList.rdlc` | RDLC | No | Yes | Yes | 95 | 734 source rows |

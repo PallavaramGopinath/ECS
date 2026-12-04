@@ -14,7 +14,8 @@ namespace Infin8.Coapp.BusinessLogic
         Task<List<rptMemberTrn>> GetRptMemberTrnOS(DateTime toDate, int trnType, string brCode);
         Task<List<rptMemberCancellation>> GetMemberCancellation(DateTime fromDate, DateTime toDate, string brCode);
         Task<List<rptMemberList>> GetMemberList(DateTime asOnDate, List<int> memberTypeList, int memberStatus, string brCode);
-        Task<List<rptMemberRegister>> GetMemberRegister(decimal memId);
+        /// <summary>Member register rows (report 11) for members numbered fromMemNo..toMemNo, with running balances.</summary>
+        Task<List<rptMemberRegister>> GetMemberRegisterAsync(string fromMemNo, string toMemNo, string brCode);
         Task<List<rptMemberVoutersList>> GetMemberVoutersList(DateTime asOnDate, List<int> memberTypeList, List<int> memberStatusList, int minimumSCBalance, string brCode);
         Task<List<rptMemberVoutersList>> GetMemberAddress(List<int> memberTypeList, int memberStatus, string brCode);
         Task<List<rptMemberNewAdmission>> GetRptNewMembers(DateTime fromDate, DateTime toDate, string brCode);
@@ -23,7 +24,6 @@ namespace Infin8.Coapp.BusinessLogic
         Task<byte[]> GetMemberTrnOSToPrintAsBytes(string datasetName,  DateTime toDate, int trnType, string brCode, FileStream reportStream, Dictionary<string, string> parameters);
         Task<byte[]> GetMemberListToPrintAsBytes(string datasetName, DateTime asOnDate, List<int> memberTypeList, int memberStatus, string brCode, FileStream reportStream, Dictionary<string, string> parameters);
         Task<byte[]> GetMemberVoutersListToPrintAsBytes(string datasetName, DateTime asOnDate, List<int> memberTypeList, int memberStatus, int minimumSCBalance, string brCode, FileStream reportStream, Dictionary<string, string> parameters);
-        Task<byte[]> GetMemberRegisterToPrintAsBytes(string datasetName, decimal memId, FileStream reportStream, Dictionary<string, string> parameters);
 
         /// <summary>Personal register lines for members numbered fromMemNo..toMemNo between two dates (report 84).</summary>
         Task<List<rptPersonalRegister>> GetPersonalRegisterAsync(string fromMemNo, string toMemNo, DateTime fromDate, DateTime toDate, string brCode);

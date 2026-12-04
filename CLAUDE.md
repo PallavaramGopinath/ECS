@@ -497,7 +497,14 @@ page hides **Print (RDLC)** for it, and the action returns 400 without `export`.
 
 Reports are **discovered from the `Reports_Master` database table**, not the filesystem — adding a
 report requires a DB row, not just a file. The `.rdlc` `<DataSet Name="...">` must match the dataset
-name string passed in C#.
+name string passed in C#. `report_id` is the table's primary key, so the catalogue exists once per database:
+an ECS branch with no rows of its own in a report group uses branch `11005`'s rows for that group
+(`ReportsRepository.EnabledReportDefinitions`, every group). `GetReportNameList` returns an empty list, not 404.
+
+Member Register (report 11) takes a Member No range (`api/ReportsMember/GetMemberRegister?fromMemNo=&toMemNo=`,
+at most 500 members) and prints one member per page. Print PDF / Download Excel draw it in
+`ReportServices/Exports/MemberRegisterExport.cs` (photo, Aadhaar masked to the last four digits, ₹10 a share via
+`ShareFaceValue`); Print (RDLC) still uses `MemberRegister.rdlc`.
 
 `ReportViewer/` at the repo root is an untracked local copy of the ReportViewerCore *source*, for
 reference only — it has its own solution and nothing in the build depends on it. The dependency is the

@@ -28,7 +28,52 @@ public class ReportsAccountController(ReportOutput output, IWebHostEnvironment e
     public Task<IActionResult> Print_ReceiptAndCharges(rptReportAccountObject request) => Render(request, 35);
 
     [HttpPost("print-balanceSheet")]
-    public Task<IActionResult> Print_BalanceSheet(rptReportAccountObject request) => Render(request, 37);
+    public Task<IActionResult> Print_BalanceSheet(rptReportAccountObject request) =>
+        output.Format is "pdf" or "xlsx" ? ComparativeSheet(request, download: true) : Render(request, 37);
+
+    [HttpGet("balance-sheet/years")]
+    [HttpGet("loss-and-profit/years")]
+    public async Task<IActionResult> BalanceSheetYears()
+    {
+        var branch = User.FindFirst("BrCode")?.Value;
+        if (string.IsNullOrEmpty(branch)) return Forbid();
+        return Ok(await accounts.GetBalanceSheetYears(branch));
+    }
+
+    [HttpPost("balance-sheet/view")]
+    public Task<IActionResult> ViewBalanceSheet(rptReportAccountObject request) =>
+        ComparativeSheet(request, download: false);
+
+    private async Task<IActionResult> ComparativeSheet(rptReportAccountObject request, bool download)
+    {
+        var branch = User.FindFirst("BrCode")?.Value;
+        if (string.IsNullOrEmpty(branch) || request.BrCode != branch) return Forbid();
+        if (request.ReportId != 37) return BadRequest("Select Balance Sheet.");
+        if (await reports.GetAccountReport(37, branch) == null) return NotFound();
+        var sheet = await accounts.GetComparativeBalanceSheet(branch, request);
+        if (sheet == null) return BadRequest("Select an as-on date within the branch financial year.");
+        sheet.Society = await general.GetSocietyName(branch);
+        if (!download) return Ok(sheet);
+        output.Title = $"Balance_Sheet_{branch}_{sheet.AsOn:yyyy-MM-dd}";
+        var bytes = BalanceSheetExport.Write(output.Format!, sheet, User.Identity?.Name ?? "");
+        return File(bytes, output.Format == "pdf" ? "application/pdf" : Infin8.Coapp.Utility.SingleSheetWorkbook.ContentType);
+    }
+
+    [HttpPost("loss-and-profit/statement")]
+    public async Task<IActionResult> ProfitLoss(rptReportAccountObject request)
+    {
+        var branch = User.FindFirst("BrCode")?.Value;
+        if (string.IsNullOrEmpty(branch) || request.BrCode != branch) return Forbid();
+        if (request.ReportId != 38) return BadRequest("Select Loss and Profit Statement.");
+        if (await reports.GetAccountReport(38, branch) == null) return NotFound();
+        var statement = await accounts.GetProfitLossStatement(branch, request);
+        if (statement == null) return BadRequest("Select a financial year for this branch.");
+        statement.Society = await general.GetSocietyName(branch);
+        if (output.Format is not ("pdf" or "xlsx")) return Ok(statement);
+        output.Title = $"Profit_Loss_{branch}_{statement.Year.Start:yyyy}-{statement.Year.End:yy}";
+        var bytes = ProfitLossExport.Write(output.Format, statement, User.Identity?.Name ?? "");
+        return File(bytes, output.Format == "pdf" ? "application/pdf" : Infin8.Coapp.Utility.SingleSheetWorkbook.ContentType);
+    }
 
     [HttpPost("print-lossAndProfit")]
     public Task<IActionResult> Print_LossAndProfit(rptReportAccountObject request) => Render(request, 38);
@@ -105,7 +150,8 @@ public class ReportsAccountController(ReportOutput output, IWebHostEnvironment e
             case 37:
                 parameters.Add(new("paramFromDate", from.ToString("yyyy-MM-dd")));
                 parameters.Add(new("paramToDate", to.ToString("yyyy-MM-dd")));
-                data = new("Ds_BalanceSheet", await accounts.GetBalanceSheet(from, to, year, branch));
+                var balanceRows = await accounts.GetBalanceSheet(from, to, year, branch);
+                data = new("Ds_BalanceSheet", balanceRows);
                 break;
             case 38:
                 parameters.Add(new("paramReportHeader", $"{report.ReportName} from {from:dd-MM-yyyy} to {to:dd-MM-yyyy}"));

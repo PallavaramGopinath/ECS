@@ -25,7 +25,10 @@ namespace Infin8.Coapp.Repository
         Task<List<PersonalRegisterMember>> GetRegisterDependantsAsync(IEnumerable<decimal> suretyIds, string brCode);
         Task<List<rptMemberCancellation>> GetMemberCancellation(DateTime fromDate, DateTime toDate, string brCode);
         Task<List<rptMemberList>> GetMemberList(DateTime asOnDate, List<int> memberTypeList, int memberStatus, string brCode);
-        Task<List<rptMemberRegister>> GetMemberRegister(decimal memId);
+        /// <summary>Particulars of the members numbered fromMemNo..toMemNo, in member number order (report 11).</summary>
+        Task<List<rptMemberRegister>> GetMemberRegisterMembersAsync(string fromMemNo, string toMemNo, string brCode);
+        /// <summary>Valid share-capital movements (Trn_Type 3) of the members, oldest first.</summary>
+        Task<List<MemberRegisterTrn>> GetMemberRegisterTransactionsAsync(IEnumerable<decimal> memIds, string brCode);
         Task<List<rptMemberVoutersList>> GetMemberVoutersList(DateTime asOnDate, List<int> memberTypeList, List<int> memberStatusList, int minimumSCBalance, string brCode);
         Task<List<rptMemberVoutersList>> GetMemberAddress(List<int> memberTypeList, int memberStatus, string brCode);
         Task<List<rptMemberNewAdmission>> GetRptNewMembers(DateTime fromDate, DateTime toDate, string brCode);

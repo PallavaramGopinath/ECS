@@ -1,0 +1,167 @@
+@page "/accounts/views/balance-sheet"
+@page "/balance-sheet"
+@rendermode InteractiveWebAssembly
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "Admin,Maker,Checker")]
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.Utility
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider Auth
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<PageTitle>Balance Sheet</PageTitle>
+<div class="sheet-page">
+    <header class="sheet-bar">
+        <h1>Balance Sheet</h1>
+        <div class="actions">
+            <button class="btn btn-outline-primary btn-sm" disabled="@(busy || sheet == null)" @onclick='() => Download("pdf")'>Download PDF</button>
+            <button class="btn btn-outline-primary btn-sm" disabled="@(busy || sheet == null)" @onclick='() => Download("xlsx")'>Download Excel</button>
+        </div>
+    </header>
+    <fieldset disabled="@busy" class="filters">
+        <label>Financial year
+            <select class="form-select" @bind="request.YrId" @bind:after="ChangeYear">
+                @foreach (var year in years)
+                {
+                    <option value="@year.Id">@year.Start.Year–@year.End.Year</option>
+                }
+            </select>
+        </label>
+        <label>As-on date
+            <input class="form-control" type="date" min="@SelectedYear?.Start.ToString("yyyy-MM-dd")" max="@SelectedYear?.End.ToString("yyyy-MM-dd")"
+                @bind="request.ToDate" @bind:after="Invalidate" />
+        </label>
+        <div class="choices">
+            <label><input type="checkbox" @bind="request.ShowPreviousYear" @bind:after="Invalidate" /> Show previous year</label>
+            <label><input type="checkbox" @bind="request.GroupsOnly" @bind:after="Invalidate" /> Groups only</label>
+        </div>
+        <button class="btn btn-primary" disabled="@(SelectedYear == null)" @onclick="ViewSheet">View</button>
+    </fieldset>
+    @if (busy) { <p role="status">Loading balance sheet…</p> }
+    @if (error != null) { <div class="alert alert-warning" role="alert">@error</div> }
+    @if (sheet is { } report)
+    {
+        @if (report.ShowPreviousYear && !report.HasPreviousYear)
+        {
+            <p class="alert alert-info">@ComparativeBalanceSheet.MissingYear</p>
+        }
+        @if (!report.HasBalances) { <p class="alert alert-info">@ComparativeBalanceSheet.Empty</p> }
+        @if (report.IsUnbalanced)
+        {
+            <div class="alert alert-danger py-2" role="status"><strong>NOT BALANCED</strong> — Liabilities − Assets = @ComparativeBalanceSheet.Amount(report.Difference, true)
+                @if (report.HasPreviousYear) { <span class="ms-1">(previous year @ComparativeBalanceSheet.Amount(report.PreviousDifference, true))</span> }
+                · @ComparativeBalanceSheet.ImbalanceNote
+            </div>
+        }
+        <div class="statement-heading">
+            <strong>@report.Society</strong>
+            <h2>@report.Title</h2>
+            <small>@ComparativeBalanceSheet.Units</small><br /><small>Branch @report.Branch</small>
+        </div>
+        <div class="sheet-scroll">
+            <table class="statement">
+                <thead><tr>
+                    @foreach (var title in new[] { ComparativeBalanceSheet.LiabilityHeading, ComparativeBalanceSheet.AssetHeading })
+                    {
+                        <th>Code</th><th>@title</th><th class="money">As on @report.AsOn.ToString("dd-MM-yyyy") (₹)</th>
+                        @if (report.ShowPreviousYear) { <th class="money">As on @report.PreviousDate.ToString("dd-MM-yyyy") (₹)</th> }
+                    }
+                </tr></thead>
+                <tbody>
+                    @for (int index = 0; index < Math.Max(report.Assets.Count, report.Liabilities.Count); index++)
+                    {
+                        <tr>@Side(report.Liabilities.ElementAtOrDefault(index)) @Side(report.Assets.ElementAtOrDefault(index))</tr>
+                    }
+                </tbody>
+                <tfoot><tr>@Side(report.TotalLiabilities) @Side(report.TotalAssets)</tr></tfoot>
+            </table>
+        </div>
+        <table class="checks"><thead><tr><th></th><th>@report.AsOn.ToString("dd-MM-yyyy")</th>@if (report.ShowPreviousYear) { <th>@report.PreviousDate.ToString("dd-MM-yyyy")</th> }</tr></thead>
+            <tbody><tr><th>@ComparativeBalanceSheet.CheckLabel</th><td>@ComparativeBalanceSheet.Amount(report.Difference, true)</td>@if (report.ShowPreviousYear) { <td>@ComparativeBalanceSheet.Amount(report.PreviousDifference, true)</td> }</tr>
+            <tr><th>Status</th><td>@ComparativeBalanceSheet.Status(report.Difference)</td>@if (report.ShowPreviousYear) { <td>@ComparativeBalanceSheet.Status(report.PreviousDifference)</td> }</tr></tbody>
+        </table>
+        <div class="signatures"><span>Secretary / Special Officer</span><span>President / Chairperson</span></div>
+        <small>Audited by: Department of Cooperative Audit, Tamil Nadu</small>
+        <div class="mt-3"><button class="btn btn-link btn-sm p-0" disabled="@busy" @onclick='() => Download("")'>Print legacy layout (RDLC)</button></div>
+    }
+</div>
+
+@code {
+    private readonly rptReportAccountObject request = new() { ReportId = 37 };
+    private List<BalanceSheetYear> years = [];
+    private BalanceSheetYear? SelectedYear => years.Find(y => y.Id == request.YrId);
+    private ComparativeBalanceSheet? sheet;
+    private DateTime businessDate;
+    private bool busy = true;
+    private string? error;
+
+    private RenderFragment Side(BalanceSheetLine? line) => @<text>
+        <td class="@(line?.IsHeading == true ? "group" : "")">@line?.Code</td>
+        <td class="@(line?.IsHeading == true ? "group" : "detail")">@line?.Name</td>
+        <td class="money @(line?.IsHeading == true ? "group" : "")">@(line == null ? "" : ComparativeBalanceSheet.Amount(line.Current))</td>
+        @if (request.ShowPreviousYear) { <td class="money @(line?.IsHeading == true ? "group" : "")">@(line == null ? "" : ComparativeBalanceSheet.Amount(line.Previous))</td> }
+    </text>;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var session = await Utilities.GetUserInfoDtoFromASP(Auth);
+            request.BrCode = session.BrCode;
+            businessDate = session.CurrentDate.Date;
+            years = await Http.GetFromJsonAsync<List<BalanceSheetYear>>("api/ReportsAccount/balance-sheet/years") ?? [];
+            request.YrId = session.YrId;
+            if (SelectedYear == null) request.YrId = years.FirstOrDefault()?.Id ?? 0;
+            if (SelectedYear == null) error = "No financial years are available for this branch.";
+            else { ChangeYear(); await ViewSheet(); }
+        }
+        catch (HttpRequestException) { error = "Unable to load the branch balance sheet."; }
+        finally { busy = false; StateHasChanged(); }
+    }
+
+    private void Invalidate() { sheet = null; error = null; }
+    private void ChangeYear()
+    {
+        Invalidate();
+        if (SelectedYear is not { } year) return;
+        request.FromDate = year.Start;
+        request.ToDate = businessDate < year.Start ? year.Start : businessDate > year.End ? year.End : businessDate;
+    }
+
+    private async Task ViewSheet()
+    {
+        Invalidate();
+        if (SelectedYear is not { } y || request.ToDate < y.Start || request.ToDate > y.End)
+        { error = "Select an as-on date within the financial year."; return; }
+        busy = true;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/ReportsAccount/balance-sheet/view", request);
+            response.EnsureSuccessStatusCode();
+            sheet = await response.Content.ReadFromJsonAsync<ComparativeBalanceSheet>();
+        }
+        catch (HttpRequestException) { error = "Unable to load the balance sheet for this selection."; }
+        finally { busy = false; }
+    }
+
+    private async Task Download(string format)
+    {
+        if (busy || sheet == null) return;
+        busy = true;
+        error = null;
+        try
+        {
+            var url = "api/ReportsAccount/print-balanceSheet" + (format == "" ? "" : $"?export={format}");
+            using var response = await Http.PostAsJsonAsync(url, request);
+            response.EnsureSuccessStatusCode();
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            if (bytes.Length == 0) { error = "The report renderer returned an empty file."; return; }
+            if (format == "") await JS.InvokeVoidAsync("openPdfInNewTab", Convert.ToBase64String(bytes));
+            else await JS.InvokeVoidAsync("saveAsFile", response.Content.Headers.ContentDisposition?.FileNameStar ?? $"Balance Sheet.{format}",
+                bytes, format == "pdf" ? "application/pdf" : SingleSheetWorkbook.ContentType);
+        }
+        catch (HttpRequestException) { error = "Unable to download this balance sheet."; }
+        finally { busy = false; }
+    }
+}

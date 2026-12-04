@@ -44,7 +44,8 @@ public sealed class ReportOutput(Microsoft.AspNetCore.Hosting.IWebHostEnvironmen
         return Format == "xlsx" ? ReportFiles.Workbook(sheet) : ReportFiles.Pdf(sheet);
     }
 
-    private byte[]? ReadPhoto(object? source)
+    /// <summary>A member photo's bytes from its stored /uploads/member-photos/ path (or the bytes themselves); null otherwise.</summary>
+    public byte[]? ReadPhoto(object? source)
     {
         if (source is byte[] bytes) return bytes;
         if (source is not string path || string.IsNullOrWhiteSpace(path)) return null;

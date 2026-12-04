@@ -29,6 +29,7 @@ public abstract class ReportExportPage : ComponentBase
             await load();
             if (!requested) ExportError = "No report was generated. Check the selected report and filters.";
         }
+        catch (ReportMessageException e) { ExportError = e.Message; }
         catch (Exception) { ExportError = "The report could not be generated for this selection."; }
         finally
         {
@@ -43,7 +44,24 @@ public abstract class ReportExportPage : ComponentBase
         requested = true;
         if (format.Length > 0) url += (url.Contains('?') ? "&" : "?") + "export=" + format;
         using var response = body == null ? await ReportHttp.GetAsync(url) : await ReportHttp.PostAsJsonAsync(url, body);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            // A controller's BadRequest("...") / UnprocessableEntity("...") text is written for the user: show it.
+            // It arrives as text/plain, or as a JSON string when the client asked for JSON. JSON problem details
+            // (model binding errors) and other failures keep the generic message.
+            if ((int)response.StatusCode is 400 or 422)
+            {
+                var text = (await response.Content.ReadAsStringAsync()).Trim();
+                if (text.StartsWith('"'))
+                {
+                    try { text = System.Text.Json.JsonSerializer.Deserialize<string>(text)?.Trim() ?? ""; }
+                    catch (System.Text.Json.JsonException) { text = ""; }
+                }
+                else if (response.Content.Headers.ContentType?.MediaType != "text/plain") text = "";
+                if (text.Length is > 0 and <= 300) throw new ReportMessageException(text);
+            }
+            response.EnsureSuccessStatusCode();
+        }
         var bytes = response.Content.Headers.ContentType?.MediaType == "application/json"
             ? await response.Content.ReadFromJsonAsync<byte[]>() : await response.Content.ReadAsByteArrayAsync();
         if (bytes == null || bytes.Length == 0)
@@ -60,4 +78,7 @@ public abstract class ReportExportPage : ComponentBase
         }
         else await ReportJs.InvokeVoidAsync("openPdfInNewTab", Convert.ToBase64String(bytes));
     }
+
+    /// <summary>A reason the server gave for not producing the report, shown to the user as is.</summary>
+    private sealed class ReportMessageException(string message) : Exception(message);
 }

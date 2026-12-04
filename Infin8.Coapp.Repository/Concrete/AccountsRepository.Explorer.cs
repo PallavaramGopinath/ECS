@@ -37,7 +37,7 @@ public partial class AccountsRepository
     public async Task<List<AccountLedgerBalance>> ExplorerLedgers(string branch, decimal year, DateTime start, DateTime through)
         => (await StatementLedgers(branch, year, start, through)).Cast<AccountLedgerBalance>().ToList();
 
-    public async Task<List<StatementLedgerBalance>> StatementLedgers(string branch, decimal year, DateTime start, DateTime through)
+    public async Task<List<StatementLedgerBalance>> StatementLedgers(string branch, decimal year, DateTime start, DateTime through, bool profitAndLossOnly = false)
     {
         var cash = CSISContext.Map_General.Where(m => m.BrCode == branch).Select(m => m.Cash_Led_Id);
         var openings = from t in CSISContext.Fin_Ledger_Trn
@@ -57,11 +57,11 @@ public partial class AccountsRepository
                       join m in movements on l.Led_Id equals m.Id into totals
                       from m in totals.DefaultIfEmpty()
                       where l.BrCode == branch && g.BrCode == branch && !l.Led_Delete && !g.Grp_Delete
-                         && (ob.Id != null || m.Id != null)
+                         && (profitAndLossOnly ? g.Fnl_Id == 3 || g.Fnl_Id == 4 : ob.Id != null || m.Id != null)
                       orderby g.Grp_SlNo, g.Grp_Name, l.Led_Name, l.Led_Id
                       select new StatementLedgerBalance
                       {
-                          FinalId = g.Fnl_Id, FinalName = final.Fnl_Name, GroupOrder = g.Grp_SlNo, LedgerOrder = l.Led_SlNo,
+                          FinalId = g.Fnl_Id, FinalName = final.Fnl_Name, GroupOrder = g.Grp_SlNo, LedgerOrder = l.Led_SlNo, LedgerCode = l.Led_No,
                           GroupId = g.Grp_Id, GroupName = g.Grp_Name ?? "", LedgerId = l.Led_Id,
                           LedgerName = l.Led_Name ?? "", Opening = (decimal?)ob.Amount ?? 0,
                           Receipts = (decimal?)m.Receipts ?? 0, Payments = (decimal?)m.Payments ?? 0,
