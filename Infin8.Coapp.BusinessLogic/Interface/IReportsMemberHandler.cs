@@ -13,6 +13,8 @@ namespace Infin8.Coapp.BusinessLogic
         Task<List<rptMemberTrn>> GetRptMemberTrnNew(DateTime fromDate, DateTime toDate, int trnType, string brCode);
         Task<List<rptMemberTrn>> GetRptMemberTrnOS(DateTime toDate, int trnType, string brCode);
         Task<List<rptMemberCancellation>> GetMemberCancellation(DateTime fromDate, DateTime toDate, string brCode);
+        /// <summary>Every valid line of the cancellation vouchers in the period, with Settlement and cheque details (report 9 PDF / Excel).</summary>
+        Task<List<rptMemberCancellation>> GetMemberCancellationVouchersAsync(DateTime fromDate, DateTime toDate, string brCode);
         Task<List<rptMemberList>> GetMemberList(DateTime asOnDate, List<int> memberTypeList, int memberStatus, string brCode);
         /// <summary>Member register rows (report 11) for members numbered fromMemNo..toMemNo, with running balances.</summary>
         Task<List<rptMemberRegister>> GetMemberRegisterAsync(string fromMemNo, string toMemNo, string brCode);

@@ -825,14 +825,80 @@ namespace Infin8.Coapp.Repository
             return memTrnList;
         }
 
+        /// <summary>
+        /// Every valid line of the cancellation vouchers dated fromDate..toDate, cash and bank lines included, for Print PDF
+        /// and Download Excel (report 9). A cancellation voucher is one carrying a valid "DP" line, as in
+        /// <see cref="GetMemberCancellation"/>. Settlement marks the lines through which the member is paid: the cash
+        /// ledger, a bank ledger, or a receipt into the member suspense creditor (status "GB"). Cheque details come from
+        /// the voucher's first bank row, looked up on their own so that several bank rows never repeat a voucher's lines.
+        /// </summary>
+        public async Task<List<rptMemberCancellation>> GetMemberCancellationVouchersAsync(DateTime fromDate, DateTime toDate, string brCode)
+        {
+            DateTime periodStart = fromDate.Date, periodEnd = toDate.Date.AddDays(1);
+            decimal cashLedId = await (from mg in CSISContext.Map_General where mg.BrCode == brCode select mg.Cash_Led_Id).FirstOrDefaultAsync();
+            var bankLedIds = (await (from mb in CSISContext.Map_Banks where mb.BrCode == brCode select mb.Led_Id).ToListAsync()).ToHashSet();
+
+            var vouchers = from v in CSISContext.Fin_Voucher
+                           where !v.Voc_Delete && v.BrCode == brCode && v.Voc_Status == "V"
+                                 && v.Voc_Date >= periodStart && v.Voc_Date < periodEnd
+                                 && CSISContext.Fin_Voucher_Trn.Any(t => t.Voc_Id == v.Voc_Id && t.Status == "DP" && !t.FinVocTr_Delete
+                                                                         && t.BrCode == brCode && t.Voc_Status == "V")
+                           select v;
+
+            var lines = await (from fv in vouchers
+                               join mm in CSISContext.mem_master on fv.Mem_Id equals mm.mem_id
+                               join fvt in CSISContext.Fin_Voucher_Trn on fv.Voc_Id equals fvt.Voc_Id
+                               join fl in CSISContext.Fin_Ledger.Where(l => l.BrCode == brCode) on fvt.Led_Id equals fl.Led_Id into flj
+                               from fl in flj.DefaultIfEmpty()
+                               where mm.brcode == brCode && fvt.BrCode == brCode && fvt.Voc_Status == "V" && !fvt.FinVocTr_Delete
+                               orderby fv.Voc_Date, fv.Voc_Id, fvt.Voc_Trn_Id
+                               select new rptMemberCancellation
+                               {
+                                   Mem_Id = mm.mem_id,
+                                   MemberNo = mm.memberno,
+                                   PerNo = mm.perno,
+                                   MemberName = mm.membername,
+                                   Token_PersonNo = mm.token_personno,
+                                   Voc_Id = fv.Voc_Id,
+                                   Voc_No = fv.Voc_No,
+                                   Voc_Date = fv.Voc_Date,
+                                   Led_Id = fvt.Led_Id,
+                                   Led_Name = fl.Led_Name,
+                                   Status = fvt.Status,
+                                   Voc_Rpt = fvt.Voc_Rpt,
+                                   Voc_Pmt = fvt.Voc_Pmt
+                               }).AsNoTracking().ToListAsync();
+            if (lines.Count == 0) return lines;
+
+            var voucherIds = lines.Select(l => l.Voc_Id).Distinct().ToList();
+            var cheques = (await (from b in CSISContext.Fin_Voucher_Bank
+                                  where voucherIds.Contains(b.Voc_Id) && b.BrCode == brCode && b.Voc_Status == "V" && !b.Fvb_Delete
+                                  orderby b.Voc_Id, b.Fvb_Id
+                                  select new { b.Voc_Id, b.Fvb_Cheque_No, b.Fvb_Cheque_Date }).AsNoTracking().ToListAsync())
+                          .GroupBy(b => b.Voc_Id).ToDictionary(g => g.Key, g => g.First());
+
+            foreach (var line in lines)
+            {
+                line.Settlement = cashLedId != 0 && line.Led_Id == cashLedId ? "Cash"
+                    : bankLedIds.Contains(line.Led_Id) ? "Bank"
+                    : line.Status == "GB" && line.Voc_Rpt > 0 ? "Suspense"
+                    : null;
+                if (line.Settlement == "Bank" && cheques.TryGetValue(line.Voc_Id, out var cheque))
+                {
+                    line.Fvb_Cheque_No = cheque.Fvb_Cheque_No;
+                    line.Fvb_Cheque_Date = cheque.Fvb_Cheque_Date;
+                }
+            }
+            return lines;
+        }
+
         public async Task<List<rptMemberList>> GetMemberList(DateTime asOnDate, List<int> memberTypeList, int memberStatus, string brCode)
         {
             List<rptMemberList> memList = new List<rptMemberList>();
             try
             {
+                // No Bank_Master join: nothing used it, and a bank name listed twice there listed its members twice.
                 var memListTmp = await (from mm in CSISContext.mem_master
-                                        join bm in CSISContext.Bank_Master on mm.bankname equals bm.Bank_Name into bankJoin
-                                        from bm in bankJoin.DefaultIfEmpty()
                                         join ra in CSISContext.Refer_Area.Where(r => r.BrCode == brCode) on mm.prearea_id equals ra.Area_Id into areaJoin
                                         from ra in areaJoin.DefaultIfEmpty()
                                         where mm.memberdelete == false &&
@@ -865,7 +931,7 @@ namespace Infin8.Coapp.Repository
                                             PANNo = mm.panno,
                                             AadharNo = mm.aadharno,
                                             Address = mm.preadd1 + " " + mm.preadd2 + " " + mm.preadd3 //Combined Address
-                                        }).ToListAsync();
+                                        }).AsNoTracking().ToListAsync();
                 foreach (var mem in memListTmp)
                 {
                     if (mem.Gender == 1)
@@ -956,12 +1022,24 @@ namespace Infin8.Coapp.Repository
                           }).AsNoTracking().ToListAsync();
         }
 
+        /// <summary>
+        /// Members (voters list, report 121) whose valid share capital as on asOnDate is at least minimumSCBalance, with
+        /// that balance. The balances come from one grouped mem_trn query joined in: the old correlated subquery scanned
+        /// mem_trn once per member (mem_trn has no index on mem_id) and took seconds where this takes milliseconds.
+        /// </summary>
         public async Task<List<rptMemberVoutersList>> GetMemberVoutersList(DateTime asOnDate, List<int> memberTypeList, List<int> memberStatusList, int minimumSCBalance, string brCode)
         {
             List<rptMemberVoutersList> memList = new List<rptMemberVoutersList>();
+            DateTime periodEnd = asOnDate.Date.AddDays(1);
+            var shareCapital = from mt in CSISContext.Mem_Trn
+                               where mt.BrCode == brCode && !mt.MemTrn_Delete && mt.Voc_Status == "V"
+                                     && mt.Trn_Type == 3 && mt.Trn_Date < periodEnd
+                               group mt by mt.Mem_Id into g
+                               select new { Mem_Id = g.Key, Balance = g.Sum(x => x.Rpt_Amt) - g.Sum(x => x.Pmt_Amt) };
             try
             {
                 var memListTmp = await (from mm in CSISContext.mem_master
+                                        join sc in shareCapital on mm.mem_id equals sc.Mem_Id
                                         join rdCaste in CSISContext.Refer_Data.Where(r => r.BrCode == brCode) on mm.caste_id equals rdCaste.ReferId into casteJoin
                                         from rdCaste in casteJoin.DefaultIfEmpty()
                                         join rdCommunity in CSISContext.Refer_Data.Where(r => r.BrCode == brCode) on mm.comm_id equals rdCommunity.ReferId into communityJoin
@@ -971,10 +1049,7 @@ namespace Infin8.Coapp.Repository
                                         where mm.memberdelete == false &&
                                               memberTypeList.Contains(mm.membertype) &&
                                               memberStatusList.Contains(mm.memberstatus) &&
-                                              CSISContext.Mem_Trn.Where(mt => mt.BrCode == brCode && mt.MemTrn_Delete == false && mt.Trn_Type == 3 && mt.Trn_Date <= asOnDate && mt.Mem_Id == mm.mem_id)
-                                                             .GroupBy(mt => mt.Mem_Id)
-                                                             .Where(g => g.Sum(mt => mt.Rpt_Amt) - g.Sum(mt => mt.Pmt_Amt) >= minimumSCBalance)
-                                                             .Any()
+                                              sc.Balance >= minimumSCBalance
                                             && mm.brcode == brCode
                                         orderby mm.membertype, mm.memberno
                                         select new rptMemberVoutersList
@@ -1008,8 +1083,9 @@ namespace Infin8.Coapp.Repository
                                             AadharNo = mm.aadharno,
                                             Caste = rdCaste.ReferName,
                                             Community = rdCommunity.ReferName,
-                                            memberStatus = mm.memberstatus //Added MemberStatus
-                                        }).ToListAsync();
+                                            memberStatus = mm.memberstatus, //Added MemberStatus
+                                            ShareCapital = sc.Balance
+                                        }).AsNoTracking().ToListAsync();
                 if (memListTmp != null) memList = memListTmp;
             }
             catch (Exception)

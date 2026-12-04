@@ -506,6 +506,15 @@ at most 500 members) and prints one member per page. Print PDF / Download Excel 
 `ReportServices/Exports/MemberRegisterExport.cs` (photo, Aadhaar masked to the last four digits, ₹10 a share via
 `ShareFaceValue`); Print (RDLC) still uses `MemberRegister.rdlc`.
 
+Members Cancellation (9), Members List (10) and Members Voters List (121) print PDF / Excel through
+`MemberCancellationExport`, `MemberListExport` and `MemberVotersListExport`, all built on the shared `MemberRegister`
+page model (`Layout.Landscape` gives A4 landscape; `Note: null` drops "Amounts in Rupees"). Their RDLC prints are
+unchanged. Cancellation reads every line of the vouchers with a `DP` line (`GetMemberCancellationVouchersAsync`). The
+cash ledger, `Map_Banks` ledgers and `GB` (member suspense creditor) receipts are the *settling* lines; the others are
+particulars, and net = payments − recoveries. Most ECS cancellations credit the net to SUNDRY CR GENERAL, and the RDLC
+lists that as a receipt, so it prints net 0. The voters list joins one grouped `mem_trn` balance query. Don't go back to
+a per-member correlated subquery: `mem_trn` has no index on `mem_id`, and that took 4.4 s on 1,991 members.
+
 `ReportViewer/` at the repo root is an untracked local copy of the ReportViewerCore *source*, for
 reference only — it has its own solution and nothing in the build depends on it. The dependency is the
 NuGet package.

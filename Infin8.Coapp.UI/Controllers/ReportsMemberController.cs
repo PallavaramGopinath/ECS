@@ -132,6 +132,17 @@ namespace Infin8.Coapp.UI.Controllers
         [Route("GetMemberList")]
         public async Task<byte[]> GetMemberList([FromQuery] DateTime asOnDate,[FromQuery] List<int> memberTypeList, [FromQuery] int memberStatus, [FromQuery] int reportId, [FromQuery] string brCode)
         {
+            // Print PDF / Download Excel draw the list directly; the RDLC print below is unchanged.
+            if (_output.Format is "pdf" or "xlsx")
+            {
+                var statement = await _reportsHandler.GetMemberReport(reportId, brCode);
+                if (statement == null) return Array.Empty<byte>();
+                var bank = await _generalHandler.GetSocietyData(brCode);
+                var rows = await _reportsMemberHandler.GetMemberList(asOnDate.Date, memberTypeList, memberStatus, brCode);
+                _output.Title = statement.ReportName?.Trim();
+                return MemberListExport.Write(_output.Format, bank.Bank_Name ?? "", SocietyAddress(bank), brCode, asOnDate.Date, memberStatus,
+                    rows, statement.FirstSignature, statement.SecondSignature, statement.ThirdSignature);
+            }
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
             var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
@@ -153,6 +164,17 @@ namespace Infin8.Coapp.UI.Controllers
         [Route("GetVoutersList")]
         public async Task<byte[]> GetMemberVoutersList([FromQuery] DateTime asOnDate, [FromQuery] List<int> memberTypeList, [FromQuery] int memberStatus,[FromQuery] int minimumSCBalance, [FromQuery] int reportId, [FromQuery] string brCode)
         {
+            // Print PDF / Download Excel draw the voters list directly (A4 landscape); the RDLC print below is unchanged.
+            if (_output.Format is "pdf" or "xlsx")
+            {
+                var statement = await _reportsHandler.GetMemberReport(reportId, brCode);
+                if (statement == null) return Array.Empty<byte>();
+                var bank = await _generalHandler.GetSocietyData(brCode);
+                var rows = await _reportsMemberHandler.GetMemberVoutersList(asOnDate.Date, memberTypeList, [memberStatus], minimumSCBalance, brCode);
+                _output.Title = statement.ReportName?.Trim();
+                return MemberVotersListExport.Write(_output.Format, bank.Bank_Name ?? "", SocietyAddress(bank), brCode, asOnDate.Date,
+                    memberStatus, minimumSCBalance, rows, statement.FirstSignature, statement.SecondSignature, statement.ThirdSignature);
+            }
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
             var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var societyName = await _generalHandler.GetSocietyName(brCode);
@@ -295,6 +317,17 @@ namespace Infin8.Coapp.UI.Controllers
         {
             DateTime.TryParse(fromDateStr, out DateTime fromDate);
             DateTime.TryParse(toDateStr, out DateTime toDate);
+            // Print PDF / Download Excel draw each cancellation with its net and how it was settled; the RDLC print below is unchanged.
+            if (_output.Format is "pdf" or "xlsx")
+            {
+                var statement = await _reportsHandler.GetMemberReport(reportId, brCode);
+                if (statement == null) return Array.Empty<byte>();
+                var bank = await _generalHandler.GetSocietyData(brCode);
+                var rows = await _reportsMemberHandler.GetMemberCancellationVouchersAsync(fromDate.Date, toDate.Date, brCode);
+                _output.Title = statement.ReportName?.Trim();
+                return MemberCancellationExport.Write(_output.Format, bank.Bank_Name ?? "", SocietyAddress(bank), brCode, fromDate.Date,
+                    toDate.Date, rows, statement.FirstSignature, statement.SecondSignature, statement.ThirdSignature);
+            }
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
             var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             var parameters = new Dictionary<string, string>

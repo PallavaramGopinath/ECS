@@ -31,5 +31,7 @@
         public string? AadharNo { get; set; }
         public string? Caste { get; set; }
         public string? Community { get; set; }
+        /// <summary>Share capital balance as on the list date (voters list only).</summary>
+        public double ShareCapital { get; set; }
     }
 }
