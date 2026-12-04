@@ -19,11 +19,9 @@ namespace Infin8.Coapp.UI.Controllers
         [Route("GetLastPayableData/{pbleType:int}/{status}/{brCode}")]
         public async Task<ActionResult<Mem_Payable_Master>> GetLastPayableData(int pbleType, string status, string brCode)
         {
-            Mem_Payable_Master master = new();
-            var result = await  _memPayableMasterHandler.GetDividendLastCalculatedData(pbleType, status, brCode);
-            if (result != null && master.ROI_Pble > 0)
-                master = result;
-            return Ok(master);
+            // An empty master (PbleMaster_Id 0) means no period has been processed yet.
+            var result = await _memPayableMasterHandler.GetDividendLastCalculatedData(pbleType, status, brCode);
+            return Ok(result ?? new Mem_Payable_Master());
         }
 
         [HttpGet]
