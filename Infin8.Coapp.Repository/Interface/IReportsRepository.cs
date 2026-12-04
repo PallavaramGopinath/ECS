@@ -14,6 +14,8 @@ namespace Infin8.Coapp.Repository
 
         Task<Reports_Master?> GetAccountReport(int reportId, string branch);
         Task<Reports_Master?> GetMemberReport(int reportId, string branch);
+        /// <summary>An enabled report of the branch in any report group, or null.</summary>
+        Task<Reports_Master?> GetGroupReport(int groupId, int reportId, string branch);
 
         #region Report name and id
         Task<Reports_Master> GetReportNameWithSignature(int reportId);

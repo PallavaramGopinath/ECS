@@ -1,13 +1,14 @@
 @page "/reports-personal-register"
-@* Personal register (reports_master group 11, report 84): every account of each member in a number range,
-   month by month, with running balances. *@
+@inherits ReportExportPage
+@* Personal register (reports_master group 11, report 84): every account of each member in a number range with
+   running balances. Print PDF and Download Excel draw a statement per member (PersonalRegisterExport); Print (RDLC)
+   keeps the TSIS month-wise layout, which renders only on Windows. *@
 @using Infin8.Coapp.Dto
 @using Infin8.Coapp.Utility
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
 @rendermode InteractiveWebAssembly
 @inject HttpClient _httpClient
-@inject IJSRuntime JSRuntime
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @attribute [Authorize(Roles = "Admin,Maker,Checker")]
 
@@ -51,15 +52,7 @@
 </div>
 <div class="small text-muted mt-2">Member numbers compare as text, so give both ends with the same number of digits (e.g. 001000 to 001999).</div>
 
-<div class="mt-3">
-    <button type="button" class="btn btn-primary" disabled="@(!CanPrint)" @onclick="Print">
-        @if (isPrinting)
-        {
-            <span class="spinner-border spinner-border-sm me-1"></span>
-        }
-        <i class="bi bi-printer"></i> Print
-    </button>
-</div>
+<ReportExportButtons Disabled="@(!CanPrint)" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, Print)" />
 
 @code {
     private const int PersonalRegisterGroup = 11;
@@ -75,9 +68,8 @@
     private string brCode = "";
     private string? message;
     private bool isError;
-    private bool isPrinting;
 
-    private bool CanPrint => !isPrinting && reportId == PersonalRegisterMember
+    private bool CanPrint => reportId == PersonalRegisterMember
                              && !string.IsNullOrWhiteSpace(fromMemNo) && !string.IsNullOrWhiteSpace(toMemNo) && fromDate <= toDate;
 
     protected override async Task OnInitializedAsync()
@@ -96,33 +88,9 @@
         }
     }
 
-    private async Task Print()
-    {
-        message = null;
-        isPrinting = true;
-        try
-        {
-            var url = $"api/ReportsMember/GetPersonalRegister?fromMemNo={Uri.EscapeDataString(fromMemNo.Trim())}&toMemNo={Uri.EscapeDataString(toMemNo.Trim())}"
-                    + $"&fromDate={fromDate:yyyy-MM-dd}&toDate={toDate:yyyy-MM-dd}&reportId={reportId}&brCode={brCode}";
-            var response = await _httpClient.GetAsync(url);
-            if (!response.IsSuccessStatusCode)
-            {
-                Show($"Could not print the register ({(int)response.StatusCode}). {(await response.Content.ReadAsStringAsync()).Trim('"')}", true);
-                return;
-            }
-            var bytes = await response.Content.ReadAsByteArrayAsync();
-            if (bytes.Length == 0) { Show("No register lines for these members and dates, or the report server returned an empty PDF.", false); return; }
-            await JSRuntime.InvokeVoidAsync("openPdfInNewTab", Convert.ToBase64String(bytes));
-        }
-        catch (Exception ex)
-        {
-            Show($"Could not print the register: {ex.Message}", true);
-        }
-        finally
-        {
-            isPrinting = false;
-        }
-    }
+    private Task Print() =>
+        PrintReport($"api/ReportsMember/GetPersonalRegister?fromMemNo={Uri.EscapeDataString(fromMemNo.Trim())}&toMemNo={Uri.EscapeDataString(toMemNo.Trim())}"
+                    + $"&fromDate={fromDate:yyyy-MM-dd}&toDate={toDate:yyyy-MM-dd}&reportId={reportId}&brCode={brCode}");
 
     private void Show(string text, bool error)
     {

@@ -18,7 +18,7 @@ namespace Infin8.Coapp.Dto
     /// </summary>
     public class PersonalRegisterMovement
     {
-        /// <summary>SC share capital, DUEBY, DUETO, LOAN, DEP (thrift-type deposits), RD.</summary>
+        /// <summary>SC share capital, DUEBY, DUETO, LOAN, DEP (thrift-type deposits), RD, FD.</summary>
         public string Module { get; set; } = "";
         public decimal Mem_Id { get; set; }
         /// <summary>Led_Id, Loan_Id, Deposit_Id or TD_Id, depending on the module.</summary>
