@@ -214,13 +214,18 @@ namespace Infin8.Coapp.UI.Controllers
             return pdfReport;
         }
 
-        /// <summary>Personal register (report 84) for members numbered fromMemNo..toMemNo between two dates (yyyy-MM-dd).</summary>
+        /// <summary>
+        /// Personal register for members numbered fromMemNo..toMemNo between two dates (yyyy-MM-dd): to members (report 84)
+        /// or for the society (report 85, PDF and Excel only, with the loan position as on toDate).
+        /// </summary>
         [HttpGet]
         [Route("GetPersonalRegister")]
         public async Task<IActionResult> GetPersonalRegister([FromQuery] string fromMemNo, [FromQuery] string toMemNo, [FromQuery] DateTime fromDate,
             [FromQuery] DateTime toDate, [FromQuery] int reportId, [FromQuery] string brCode)
         {
             if (string.IsNullOrWhiteSpace(fromMemNo) || string.IsNullOrWhiteSpace(toMemNo)) return BadRequest("Enter the member number range.");
+            const int personalRegisterForSociety = 85;
+            var forSociety = reportId == personalRegisterForSociety;
             // Print PDF / Download Excel draw a statement per member; the RDLC print below is unchanged.
             if (_output.Format is "pdf" or "xlsx")
             {
@@ -228,13 +233,18 @@ namespace Infin8.Coapp.UI.Controllers
                 var register = await _reportsHandler.GetGroupReport(personalRegisterGroup, reportId, brCode);
                 if (register == null) return BadRequest("The personal register is not set up for this branch.");
                 var bank = await _generalHandler.GetSocietyData(brCode);
-                var statement = await _reportsMemberHandler.GetPersonalRegisterStatementAsync(fromMemNo.Trim(), toMemNo.Trim(), fromDate.Date, toDate.Date, brCode);
-                var title = register.ReportName?.Trim() is { Length: > 0 } name ? name : "Personal Register to Members";
+                var statement = forSociety
+                    ? await _reportsMemberHandler.GetPersonalRegisterSocietyStatementAsync(fromMemNo.Trim(), toMemNo.Trim(), fromDate.Date, toDate.Date, brCode)
+                    : await _reportsMemberHandler.GetPersonalRegisterStatementAsync(fromMemNo.Trim(), toMemNo.Trim(), fromDate.Date, toDate.Date, brCode);
+                var title = register.ReportName?.Trim() is { Length: > 0 } name ? name
+                    : forSociety ? "Personal Register for Society" : "Personal Register to Members";
                 _output.Title = title;
                 var bytes = PersonalRegisterExport.Write(_output.Format, title, bank.Bank_Name ?? "", SocietyAddress(bank), brCode, fromDate.Date, toDate.Date,
-                    fromMemNo.Trim(), toMemNo.Trim(), statement, register.FirstSignature, register.SecondSignature, register.ThirdSignature);
+                    fromMemNo.Trim(), toMemNo.Trim(), statement, register.FirstSignature, register.SecondSignature, register.ThirdSignature, forSociety);
                 return File(bytes, _output.Format == "pdf" ? "application/pdf" : Infin8.Coapp.Utility.SingleSheetWorkbook.ContentType);
             }
+            // PersonalRegisterSociety.rdlc never existed, in TSIS or here.
+            if (forSociety) return BadRequest("The personal register for the society prints only as PDF or Excel.");
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
             var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             byte[] pdfAsBytes;

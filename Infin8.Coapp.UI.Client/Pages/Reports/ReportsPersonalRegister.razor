@@ -1,8 +1,10 @@
 @page "/reports-personal-register"
 @inherits ReportExportPage
-@* Personal register (reports_master group 11, report 84): every account of each member in a number range with
-   running balances. Print PDF and Download Excel draw a statement per member (PersonalRegisterExport); Print (RDLC)
-   keeps the TSIS month-wise layout, which renders only on Windows. *@
+@* Personal register (reports_master group 11): every account of each member in a number range with running balances.
+   Print PDF and Download Excel draw a statement per member (PersonalRegisterExport): to members (report 84, A4
+   portrait) or for the society (report 85, A4 landscape, adds the loan position of the member, the surety and the
+   members it stands surety for). Print (RDLC) is offered for report 84 only; it keeps the TSIS month-wise layout,
+   which renders only on Windows. Report 85 never had an RDLC layout. *@
 @using Infin8.Coapp.Dto
 @using Infin8.Coapp.Utility
 @using Microsoft.AspNetCore.Authorization
@@ -52,12 +54,13 @@
 </div>
 <div class="small text-muted mt-2">Member numbers compare as text, so give both ends with the same number of digits (e.g. 001000 to 001999).</div>
 
-<ReportExportButtons Disabled="@(!CanPrint)" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, Print)" />
+<ReportExportButtons Disabled="@(!CanPrint)" Busy="@ExportBusy" Error="@ExportError" ShowRdlc="@(reportId == PersonalRegisterMember)"
+                     OnExport="format => RunReport(format, Print)" />
 
 @code {
     private const int PersonalRegisterGroup = 11;
-    // 85 (personal register for the society) has no report file yet; only 84 is wired.
     private const int PersonalRegisterMember = 84;
+    private const int PersonalRegisterSociety = 85;
 
     private List<DropdownItem> reportList = new();
     private int reportId;
@@ -69,7 +72,7 @@
     private string? message;
     private bool isError;
 
-    private bool CanPrint => reportId == PersonalRegisterMember
+    private bool CanPrint => reportId is PersonalRegisterMember or PersonalRegisterSociety
                              && !string.IsNullOrWhiteSpace(fromMemNo) && !string.IsNullOrWhiteSpace(toMemNo) && fromDate <= toDate;
 
     protected override async Task OnInitializedAsync()
