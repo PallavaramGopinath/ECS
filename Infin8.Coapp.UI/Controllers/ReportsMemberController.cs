@@ -239,6 +239,20 @@ namespace Infin8.Coapp.UI.Controllers
             [FromQuery] DateTime toDate, [FromQuery] int reportId, [FromQuery] string brCode)
         {
             if (string.IsNullOrWhiteSpace(fromMemNo) || string.IsNullOrWhiteSpace(toMemNo)) return BadRequest("Enter the member number range.");
+            // Print PDF / Download Excel draw a statement per member; the RDLC print below is unchanged.
+            if (_output.Format is "pdf" or "xlsx")
+            {
+                const int personalRegisterGroup = 11;
+                var register = await _reportsHandler.GetGroupReport(personalRegisterGroup, reportId, brCode);
+                if (register == null) return BadRequest("The personal register is not set up for this branch.");
+                var bank = await _generalHandler.GetSocietyData(brCode);
+                var statement = await _reportsMemberHandler.GetPersonalRegisterStatementAsync(fromMemNo.Trim(), toMemNo.Trim(), fromDate.Date, toDate.Date, brCode);
+                var title = register.ReportName?.Trim() is { Length: > 0 } name ? name : "Personal Register to Members";
+                _output.Title = title;
+                var bytes = PersonalRegisterExport.Write(_output.Format, title, bank.Bank_Name ?? "", SocietyAddress(bank), brCode, fromDate.Date, toDate.Date,
+                    fromMemNo.Trim(), toMemNo.Trim(), statement, register.FirstSignature, register.SecondSignature, register.ThirdSignature);
+                return File(bytes, _output.Format == "pdf" ? "application/pdf" : Infin8.Coapp.Utility.SingleSheetWorkbook.ContentType);
+            }
             var report = await _reportsHandler.GetReportNameWithSignature(reportId);
             var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
             byte[] pdfAsBytes;

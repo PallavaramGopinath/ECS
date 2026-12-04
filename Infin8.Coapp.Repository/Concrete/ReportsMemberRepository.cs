@@ -702,17 +702,18 @@ namespace Infin8.Coapp.Repository
                                       PICalc = dt.Penal_Interest_Calculated_Amount, PIPaid = dt.Penal_Interest_Received_Amount
                                   }).AsNoTracking().ToListAsync();
 
+            // recurring (R) and fixed (F) deposits; TSIS printed only RDs
             var rds = await (from tt in CSISContext.TermDeposit_Trn
                              join tm in CSISContext.TermDeposit_Master on tt.TD_Id equals tm.TD_Id
                              join ts in CSISContext.TermDeposit_Schemes on tm.TDScheme_Id equals ts.TDScheme_Id
                              join fv in vouchers on tt.Voc_Id equals fv.Voc_Id into fvJoin
                              from fv in fvJoin.DefaultIfEmpty()
-                             where ids.Contains(tm.Mem_Id) && ts.TDSchemeType == "R" && !tm.TD_Delete && !tt.TD_Delete && tt.Voc_Status == "V"
+                             where ids.Contains(tm.Mem_Id) && (ts.TDSchemeType == "R" || ts.TDSchemeType == "F") && !tm.TD_Delete && !tt.TD_Delete && tt.Voc_Status == "V"
                                    && tt.Trn_Date < periodEnd
                                    && tt.BrCode == brCode && tm.BrCode == brCode && ts.BrCode == brCode
                              select new PersonalRegisterMovement
                              {
-                                 Module = "RD", Mem_Id = tm.Mem_Id, AccountKey = tm.TD_Id, Acc_No = tm.TD_No, Acc_Name = ts.TDScheme_Name,
+                                 Module = ts.TDSchemeType == "F" ? "FD" : "RD", Mem_Id = tm.Mem_Id, AccountKey = tm.TD_Id, Acc_No = tm.TD_No, Acc_Name = ts.TDScheme_Name,
                                  Trn_Date = tt.Trn_Date, Trn_SlNo = tt.Trn_SlNo,
                                  Voc_No = fv.Voc_No, Voc_Rpt_No = fv.Voc_Rpt_No, Voc_Type = fv == null ? 0 : fv.Voc_Type,
                                  Rpt = tt.DepositReceiptAmount, Pmt = tt.DepositPaidAmount,

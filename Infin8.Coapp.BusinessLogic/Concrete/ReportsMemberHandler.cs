@@ -261,9 +261,22 @@ namespace Infin8.Coapp.BusinessLogic
             return result.OrderBy(r => r.MemberNo).ThenBy(r => r.Trn_Date).ToList();
         }
 
+        public async Task<PersonalRegisterStatement> GetPersonalRegisterStatementAsync(string fromMemNo, string toMemNo, DateTime fromDate, DateTime toDate, string brCode)
+        {
+            var members = await _unitOfWork.ReportsMember.GetRegisterMembersAsync(fromMemNo, toMemNo, brCode);
+            if (members.Count == 0) return new PersonalRegisterStatement();
+
+            var map = await _unitOfWork.MapGeneral.GetMapGeneralAsync(brCode);
+            var suretyIds = members.Where(m => m.SuretyMem_Id > 0).Select(m => m.SuretyMem_Id).Distinct().ToList();
+            var sureties = (await _unitOfWork.ReportsMember.GetRegisterMembersByIdAsync(suretyIds, brCode)).ToDictionary(m => m.Mem_Id);
+            var suretyCapital = await _unitOfWork.ReportsMember.GetShareCapitalBalancesAsync(suretyIds, map?.ShareCapital_Led_Id ?? 0, toDate, brCode);
+            var movements = await _unitOfWork.ReportsMember.GetRegisterMovementsAsync(members.Select(m => m.Mem_Id), toDate, brCode);
+            return PersonalRegisterBuilder.Build(members, sureties, suretyCapital, movements, fromDate, toDate);
+        }
+
         private static int ModuleOrder(string module) => module switch
         {
-            "SC" => 1, "LOAN" => 2, "DEP" => 3, "RD" => 4, "DUEBY" => 5, "DUETO" => 6, _ => 9
+            "SC" => 1, "LOAN" => 2, "DEP" => 3, "RD" => 4, "FD" => 5, "DUEBY" => 6, "DUETO" => 7, _ => 9
         };
 
         /// <summary>Register lines for one account: a principal line per movement, plus accrual lines (dividend / interest).</summary>
@@ -271,7 +284,7 @@ namespace Infin8.Coapp.BusinessLogic
             List<PersonalRegisterMovement> before, List<PersonalRegisterMovement> during, decimal dividendLedId)
         {
             // principal balance: money in raises share capital, deposits and dues-by; loans and dues-to run the other way
-            bool receiptRaises = module is "SC" or "DEP" or "RD" or "DUEBY";
+            bool receiptRaises = module is "SC" or "DEP" or "RD" or "FD" or "DUEBY";
             double Sign(PersonalRegisterMovement m) => receiptRaises ? m.Rpt - m.Pmt : m.Pmt - m.Rpt;
             double prl = before.Sum(Sign);
             double accrual = before.Sum(m => m.IntCalc - m.IntPaid);
@@ -300,11 +313,11 @@ namespace Infin8.Coapp.BusinessLogic
                     continue;
                 }
 
-                if (principalMoved || ((module is "DEP" or "RD") && m.PIPaid > 0))
+                if (principalMoved || ((module is "DEP" or "RD" or "FD") && m.PIPaid > 0))
                 {
                     var line = Line(header, m, status, m.Acc_Name, module, key);
                     (line.Prl_OB, line.Prl_Rpt, line.Prl_Pmt, line.Prl_CB) = (prlOb, m.Rpt, m.Pmt, prl);
-                    if (module is "DEP" or "RD") line.Int_Rpt = m.PIPaid;      // penal received with the instalment
+                    if (module is "DEP" or "RD" or "FD") line.Int_Rpt = m.PIPaid;      // penal received with the instalment
                     line.FR = status == "F" ? m.Rpt + line.Int_Rpt : 0;
                     yield return line;
                 }
@@ -326,7 +339,7 @@ namespace Infin8.Coapp.BusinessLogic
             Mem_SC = h.Mem_SC, Surety_memberNo = h.Surety_memberNo, Surety_Per_No = h.Surety_Per_No, Surety_memberName = h.Surety_memberName,
             Surety_SC = h.Surety_SC,
             Loan_Id = module == "LOAN" ? key : 0,
-            TD_Id = module == "RD" ? key : 0,
+            TD_Id = module is "RD" or "FD" ? key : 0,
             DM_Id = module == "DEP" ? (int)key : 0,
             Led_Id = module is "SC" or "DUEBY" or "DUETO" ? key : 0,
             Trn_Date = m.Trn_Date,
