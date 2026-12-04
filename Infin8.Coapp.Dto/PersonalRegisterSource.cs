@@ -39,4 +39,28 @@ namespace Infin8.Coapp.Dto
         public double PICalc { get; set; }
         public double PIPaid { get; set; }
     }
+
+    /// <summary>
+    /// One loan's loan_trn sums as on a date, for the loan position of the personal register for the society
+    /// (report 85). PersonalRegisterBuilder turns these into outstanding and overdue figures.
+    /// </summary>
+    public class PersonalRegisterLoanTotals
+    {
+        public decimal Mem_Id { get; set; }
+        public decimal Loan_Id { get; set; }
+        public string? Loan_No { get; set; }
+        public string? SchemeName { get; set; }
+        public DateTime SanctionDate { get; set; }
+        public int Period { get; set; }
+        public double Instalment { get; set; }
+        public double Disbursed { get; set; }
+        public double PrincipalCollected { get; set; }
+        public double PrincipalScheduled { get; set; }
+        public double InterestCharged { get; set; }
+        public double InterestCollected { get; set; }
+        public double PenalCharged { get; set; }
+        public double PenalCollected { get; set; }
+        /// <summary>Rows with a principal instalment scheduled (Prl_Sched &gt; 0).</summary>
+        public int Demanded { get; set; }
+    }
 }
