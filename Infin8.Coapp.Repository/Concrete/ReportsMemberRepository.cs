@@ -736,6 +736,41 @@ namespace Infin8.Coapp.Repository
             return rows.ToDictionary(r => r.MemId, r => r.Balance);
         }
 
+        public async Task<List<PersonalRegisterLoanTotals>> GetRegisterLoanTotalsAsync(IEnumerable<decimal> memIds, DateTime asOnDate, string brCode)
+        {
+            var ids = memIds.Distinct().ToList();
+            DateTime periodEnd = asOnDate.Date.AddDays(1);
+            return await (from t in CSISContext.Loan_Trn
+                          join lm in CSISContext.Loan_Master on t.Loan_Id equals lm.Loan_Id
+                          join ls in CSISContext.Loan_Schemes on lm.Scheme_Id equals ls.Scheme_Id
+                          where ids.Contains(lm.Mem_Id) && !lm.Loan_Delete && !t.TrnTr_Delete && t.Voc_Status == "V" && t.Trn_Date < periodEnd
+                                && t.BrCode == brCode && lm.BrCode == brCode && ls.BrCode == brCode
+                          group t by new { lm.Mem_Id, lm.Loan_Id, lm.Loan_No, ls.Scheme_Name, lm.San_Date, lm.Prl_Prd, lm.Inst_Amt } into g
+                          select new PersonalRegisterLoanTotals
+                          {
+                              Mem_Id = g.Key.Mem_Id, Loan_Id = g.Key.Loan_Id, Loan_No = g.Key.Loan_No, SchemeName = g.Key.Scheme_Name,
+                              SanctionDate = g.Key.San_Date, Period = g.Key.Prl_Prd, Instalment = g.Key.Inst_Amt,
+                              Disbursed = g.Sum(x => x.Disb_Amt), PrincipalCollected = g.Sum(x => x.PrlColl_Amt),
+                              PrincipalScheduled = g.Sum(x => x.Prl_Sched),
+                              InterestCharged = g.Sum(x => x.IntCalc_Amt), InterestCollected = g.Sum(x => x.IntColl_Amt),
+                              PenalCharged = g.Sum(x => x.PICalc_Amt), PenalCollected = g.Sum(x => x.PIColl_Amt),
+                              Demanded = g.Count(x => x.Prl_Sched > 0)
+                          }).AsNoTracking().ToListAsync();
+        }
+
+        public async Task<List<PersonalRegisterMember>> GetRegisterDependantsAsync(IEnumerable<decimal> suretyIds, string brCode)
+        {
+            var ids = suretyIds.Distinct().ToList();
+            return await (from mm in CSISContext.mem_master
+                          where ids.Contains(mm.suretymem_id) && mm.brcode == brCode && !mm.memberdelete
+                          orderby mm.memberno
+                          select new PersonalRegisterMember
+                          {
+                              Mem_Id = mm.mem_id, MemberNo = mm.memberno, PerNo = mm.perno, MemberName = mm.membername,
+                              TokenNo = mm.tickettokengangno, SuretyMem_Id = mm.suretymem_id
+                          }).AsNoTracking().ToListAsync();
+        }
+
         public async Task<List<rptMemberCancellation>> GetMemberCancellation(DateTime fromDate, DateTime toDate, string brCode)
         {
             List<rptMemberCancellation> memTrnList = new List<rptMemberCancellation>();

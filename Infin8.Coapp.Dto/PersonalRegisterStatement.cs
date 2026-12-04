@@ -1,9 +1,10 @@
 namespace Infin8.Coapp.Dto
 {
     /// <summary>
-    /// Personal register to members (report 84) as Print PDF and Download Excel draw it: one statement per member
-    /// with a summary of accounts, month-wise receipts and payments, and the account ledgers. Built by
-    /// PersonalRegisterBuilder; the RDLC print keeps using <see cref="rptPersonalRegister"/>.
+    /// Personal register to members (report 84) and for the society (report 85) as Print PDF and Download Excel draw
+    /// them: one statement per member with a summary of accounts, month-wise receipts and payments, and the account
+    /// ledgers; report 85 adds the loan position of the member, the surety and the members this member stands surety
+    /// for. Built by PersonalRegisterBuilder; the RDLC print of report 84 keeps using <see cref="rptPersonalRegister"/>.
     /// </summary>
     public class PersonalRegisterStatement
     {
@@ -23,8 +24,53 @@ namespace Infin8.Coapp.Dto
         public string? SuretyName { get; set; }
         /// <summary>The surety's share capital as on the to-date; null when the member has no surety.</summary>
         public double? SuretyShareCapital { get; set; }
+        /// <summary>The surety's member id; 0 when the member has no surety (or only the blank placeholder row).</summary>
+        public decimal SuretyMem_Id { get; set; }
         public List<PersonalRegisterAccount> Accounts { get; set; } = new();
         public List<PersonalRegisterMonth> Months { get; set; } = new();
+
+        // Report 85 only (personal register for the society): open loans as on the to-date.
+        public List<PersonalRegisterLoanPosition> MemberLoans { get; set; } = new();
+        public List<PersonalRegisterLoanPosition> SuretyLoans { get; set; } = new();
+        /// <summary>Members who name this member as their surety.</summary>
+        public List<PersonalRegisterDependant> SuretyFor { get; set; } = new();
+        /// <summary>Open loans of the members in <see cref="SuretyFor"/>.</summary>
+        public List<PersonalRegisterLoanPosition> GuaranteedLoans { get; set; } = new();
+    }
+
+    /// <summary>A member who names the statement's member as surety.</summary>
+    public class PersonalRegisterDependant
+    {
+        public decimal Mem_Id { get; set; }
+        public string? MemberNo { get; set; }
+        public string? MemberName { get; set; }
+    }
+
+    /// <summary>One open loan as on the to-date, for the loan position of report 85.</summary>
+    public class PersonalRegisterLoanPosition
+    {
+        public decimal Mem_Id { get; set; }
+        /// <summary>The borrower.</summary>
+        public string? MemberNo { get; set; }
+        public string? MemberName { get; set; }
+        public decimal Loan_Id { get; set; }
+        public string? LoanNo { get; set; }
+        public string? SchemeName { get; set; }
+        public DateTime SanctionDate { get; set; }
+        /// <summary>Months.</summary>
+        public int Period { get; set; }
+        public double Instalment { get; set; }
+        public double Disbursed { get; set; }
+        /// <summary>Disbursed less principal collected.</summary>
+        public double Outstanding { get; set; }
+        /// <summary>Instalments demanded so far (rows with a principal instalment scheduled).</summary>
+        public int Demanded { get; set; }
+        /// <summary>Principal scheduled less principal collected, never below nil.</summary>
+        public double PrincipalOverdue { get; set; }
+        /// <summary>Interest charged less interest collected, never below nil.</summary>
+        public double InterestDue { get; set; }
+        /// <summary>Penal charged less penal collected, never below nil.</summary>
+        public double PenalDue { get; set; }
     }
 
     /// <summary>Deposits: balances the society holds for the member. Loans: balances the member owes.</summary>

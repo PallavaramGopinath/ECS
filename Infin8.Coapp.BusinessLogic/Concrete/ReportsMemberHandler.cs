@@ -242,6 +242,20 @@ namespace Infin8.Coapp.BusinessLogic
             return PersonalRegisterBuilder.Build(members, sureties, suretyCapital, movements, fromDate, toDate);
         }
 
+        public async Task<PersonalRegisterStatement> GetPersonalRegisterSocietyStatementAsync(string fromMemNo, string toMemNo, DateTime fromDate, DateTime toDate, string brCode)
+        {
+            var statement = await GetPersonalRegisterStatementAsync(fromMemNo, toMemNo, fromDate, toDate, brCode);
+            if (statement.Members.Count == 0) return statement;
+
+            var memberIds = statement.Members.Select(m => m.Mem_Id).ToList();
+            var dependants = await _unitOfWork.ReportsMember.GetRegisterDependantsAsync(memberIds, brCode);
+            var borrowers = memberIds.Concat(statement.Members.Where(m => m.SuretyMem_Id > 0).Select(m => m.SuretyMem_Id))
+                                     .Concat(dependants.Select(d => d.Mem_Id));
+            var loans = await _unitOfWork.ReportsMember.GetRegisterLoanTotalsAsync(borrowers, toDate, brCode);
+            PersonalRegisterBuilder.AddLoanPositions(statement, dependants, loans);
+            return statement;
+        }
+
         private static int ModuleOrder(string module) => module switch
         {
             "SC" => 1, "LOAN" => 2, "DEP" => 3, "RD" => 4, "FD" => 5, "DUEBY" => 6, "DUETO" => 7, _ => 9

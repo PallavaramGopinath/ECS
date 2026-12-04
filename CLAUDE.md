@@ -473,7 +473,7 @@ render until someone writes the controller and dataset; most ECS reports were ad
 originals, so expect to edit the `.rdlc` too (its `<DataSet Name>` must match the C# side). Seven files exist
 nowhere and are still missing: five Crystal `.rpt` files (`DepositFWDFWS`, `JLMemberWiseOutstanding`,
 `JLMembewiseOutstanding`, `JLVerificationStatement_ornaments`, `MembersDividendIntOnTDPendingList`),
-`PersonalRegisterSociety.rdlc` and `RecurringDepositRegister_New.rdlc`.
+`PersonalRegisterSociety.rdlc` (report 85 prints without it; see below) and `RecurringDepositRegister_New.rdlc`.
 
 Report pages pick a report by `Report_Id` in a hard-coded `switch`, not by name, and load their dropdown by
 `ReportGrp_Id`. Report pages are linked as `menu_sub` rows under the "Reports" menu, with `form_name` = the route.
@@ -488,6 +488,12 @@ account ledgers), and the Excel is a flat ledger. The rules are in the pure `Per
 **only group 1**. Look up a report in another group with `GetGroupReport(groupId, reportId, branch)`, or it comes back
 null. Branch 1429 has no group-11 rows, so it resolves report 84 through the 11005 catalogue fallback in
 `EnabledReportDefinitions`.
+
+**Personal Register for Society** (report 85, same page and action) is the office copy: the same statement on A4
+landscape, plus the loan position as on the to-date of the member, the surety and the members who name this member as
+surety (`PersonalRegisterBuilder.AddLoanPositions`), with penal in columns of its own. It has PDF and Excel only. The
+page hides **Print (RDLC)** for it, and the action returns 400 without `export`. Spec
+`specs/reports/07-personal-register-society.md`.
 
 Reports are **discovered from the `Reports_Master` database table**, not the filesystem — adding a
 report requires a DB row, not just a file. The `.rdlc` `<DataSet Name="...">` must match the dataset

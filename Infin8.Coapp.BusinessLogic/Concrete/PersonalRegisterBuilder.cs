@@ -4,8 +4,8 @@ using Infin8.Coapp.Dto;
 namespace Infin8.Coapp.BusinessLogic
 {
     /// <summary>
-    /// Builds the personal register to members (report 84) for Print PDF and Download Excel from the movements the
-    /// RDLC port already loads (<c>ReportsMemberRepository.GetRegisterMovementsAsync</c>). Pure, no DB access, so the
+    /// Builds the personal register to members (report 84) and for the society (report 85, plus
+    /// <see cref="AddLoanPositions"/>) for Print PDF and Download Excel from the movements the RDLC port already loads (<c>ReportsMemberRepository.GetRegisterMovementsAsync</c>). Pure, no DB access, so the
     /// figures can be checked by hand against SQL.
     /// <list type="bullet">
     /// <item>An account appears when it has an opening balance (principal, interest or penal) or moved in the period;
@@ -67,11 +67,64 @@ namespace Infin8.Coapp.BusinessLogic
                     SuretyPerNo = surety?.PerNo?.Trim(),
                     SuretyName = surety?.MemberName?.Trim(),
                     SuretyShareCapital = surety == null ? null : Round(shareCapital.GetValueOrDefault(surety.Mem_Id)),
+                    SuretyMem_Id = surety?.Mem_Id ?? 0,
                     Accounts = accounts,
                     Months = Months(rows.Where(m => m.Trn_Date >= periodFrom))
                 });
             }
             return statement;
+        }
+
+        /// <summary>
+        /// Report 85: adds the loan position as on the to-date to each member of a built statement: the member's own
+        /// open loans, the surety's, and those of the members who name this member as surety. A loan is open while its
+        /// principal outstanding, interest due or penal due is above nil. Overdue and due figures never go below nil,
+        /// as in TSIS, and principal overdue never exceeds the principal outstanding.
+        /// </summary>
+        public static void AddLoanPositions(PersonalRegisterStatement statement, IEnumerable<PersonalRegisterMember> dependants,
+            IEnumerable<PersonalRegisterLoanTotals> loans)
+        {
+            var open = loans.Select(Position).Where(p => p.Outstanding >= Nil || p.InterestDue >= Nil || p.PenalDue >= Nil)
+                            .ToLookup(p => p.Mem_Id);
+            var bySurety = dependants.Where(d => !string.IsNullOrWhiteSpace(d.MemberNo) || !string.IsNullOrWhiteSpace(d.MemberName))
+                                     .ToLookup(d => d.SuretyMem_Id);
+            List<PersonalRegisterLoanPosition> Of(decimal memId, string? memberNo, string? memberName) =>
+                open[memId].OrderBy(p => p.SanctionDate).ThenBy(p => p.LoanNo, StringComparer.Ordinal)
+                           .Select(p => { p.MemberNo = memberNo; p.MemberName = memberName; return p; }).ToList();
+
+            foreach (var member in statement.Members)
+            {
+                member.MemberLoans = Of(member.Mem_Id, member.MemberNo, member.MemberName);
+                member.SuretyLoans = member.SuretyMem_Id > 0 && member.SuretyMem_Id != member.Mem_Id
+                    ? Of(member.SuretyMem_Id, member.SuretyMemberNo, member.SuretyName) : new();
+                member.SuretyFor = bySurety[member.Mem_Id].Where(d => d.Mem_Id != member.Mem_Id)
+                    .OrderBy(d => d.MemberNo, StringComparer.Ordinal)
+                    .Select(d => new PersonalRegisterDependant { Mem_Id = d.Mem_Id, MemberNo = d.MemberNo?.Trim(), MemberName = d.MemberName?.Trim() })
+                    .ToList();
+                member.GuaranteedLoans = member.SuretyFor.SelectMany(d => Of(d.Mem_Id, d.MemberNo, d.MemberName)).ToList();
+            }
+        }
+
+        private static PersonalRegisterLoanPosition Position(PersonalRegisterLoanTotals t)
+        {
+            var outstanding = Round(t.Disbursed - t.PrincipalCollected);
+            return new PersonalRegisterLoanPosition
+            {
+                Mem_Id = t.Mem_Id,
+                Loan_Id = t.Loan_Id,
+                LoanNo = t.Loan_No?.Trim(),
+                SchemeName = t.SchemeName?.Trim(),
+                SanctionDate = t.SanctionDate,
+                Period = t.Period,
+                Instalment = Round(t.Instalment),
+                Disbursed = Round(t.Disbursed),
+                Outstanding = outstanding,
+                Demanded = t.Demanded,
+                // Some loans have more principal scheduled than was disbursed; what is overdue cannot exceed what is owed.
+                PrincipalOverdue = Math.Min(Math.Max(0, Round(t.PrincipalScheduled - t.PrincipalCollected)), Math.Max(0, outstanding)),
+                InterestDue = Math.Max(0, Round(t.InterestCharged - t.InterestCollected)),
+                PenalDue = Math.Max(0, Round(t.PenalCharged - t.PenalCollected))
+            };
         }
 
         /// <summary>
