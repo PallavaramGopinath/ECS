@@ -10,8 +10,10 @@ namespace Infin8.Coapp.BusinessLogic
     /// <list type="bullet">
     /// <item>An account appears when it has an opening balance (principal, interest or penal) or moved in the period;
     /// a member with no such account is left out.</item>
-    /// <item>Rows of one account on one date merge into one ledger line, so a loan's demand interest and the salary
-    /// recovery of the same day print together. All-zero lines are dropped.</item>
+    /// <item>Rows of one account with the same date and voucher merge into one ledger line. Rows without a voucher join
+    /// that day's salary recovery line (or first voucher line), so a loan's demand interest and the recovery of the
+    /// same day print together, while a payment on another voucher that day prints on its own line. All-zero lines are
+    /// dropped.</item>
     /// <item>Receipts raise share capital, deposits, RD, FD and suspense creditors; loans and suspense debtors run the
     /// other way.</item>
     /// <item>RD and FD interest paid beyond what has been credited counts as credited that day, because refunds pay it
@@ -72,6 +74,32 @@ namespace Infin8.Coapp.BusinessLogic
             return statement;
         }
 
+        /// <summary>
+        /// An account's ledger lines in the period: one per date and voucher, in posting order. Rows without a voucher
+        /// (loan demand interest, interest credited, penal charged) join that date's salary recovery line, or else its
+        /// first voucher line, so a demand and the recovery of the same day still print together.
+        /// </summary>
+        private static IEnumerable<(DateTime Date, List<PersonalRegisterMovement> Rows)> Entries(IEnumerable<PersonalRegisterMovement> rows)
+        {
+            foreach (var day in rows.GroupBy(m => m.Trn_Date.Date).OrderBy(d => d.Key))
+            {
+                var ordered = day.OrderBy(m => m.Trn_SlNo).ToList();
+                var loose = ordered.Where(m => string.IsNullOrWhiteSpace(m.Voc_No)).ToList();
+                // GroupBy keeps first-appearance order, so the lines follow posting order.
+                var byVoucher = ordered.Where(m => !string.IsNullOrWhiteSpace(m.Voc_No))
+                                       .GroupBy(m => m.Voc_No!.Trim(), StringComparer.Ordinal)
+                                       .Select(g => g.ToList()).ToList();
+                if (byVoucher.Count == 0)
+                {
+                    yield return (day.Key, loose);
+                    continue;
+                }
+                var host = byVoucher.FirstOrDefault(g => g.Any(m => m.Voc_Type == SalaryRecovery)) ?? byVoucher[0];
+                host.InsertRange(0, loose);
+                foreach (var entry in byVoucher) yield return (day.Key, entry);
+            }
+        }
+
         /// <summary>Interest paid on a day beyond the balance credited so far and that day's credit.</summary>
         private static double Unfunded(double balance, double credited, double paid) => Math.Max(0, Round(paid - (balance + credited)));
 
@@ -111,9 +139,8 @@ namespace Infin8.Coapp.BusinessLogic
             };
             var renewalVouchers = disbursing.Where(d => d.AccountKey != key).Select(d => d.Voucher!).ToHashSet(StringComparer.Ordinal);
 
-            foreach (var day in rows.Where(m => m.Trn_Date >= periodFrom).GroupBy(m => m.Trn_Date.Date).OrderBy(d => d.Key))
+            foreach (var (date, list) in Entries(rows.Where(m => m.Trn_Date >= periodFrom)))
             {
-                var list = day.OrderBy(m => m.Trn_SlNo).ToList();
                 double rpt = Round(list.Sum(m => m.Rpt)), pmt = Round(list.Sum(m => m.Pmt));
                 double ic = Round(list.Sum(m => m.IntCalc)), ip = Round(list.Sum(m => m.IntPaid));
                 double pc = Round(list.Sum(m => m.PICalc)), pp = Round(list.Sum(m => m.PIPaid));
@@ -133,7 +160,7 @@ namespace Infin8.Coapp.BusinessLogic
 
                 account.Lines.Add(new PersonalRegisterLine
                 {
-                    Date = day.Key,
+                    Date = date,
                     Particulars = Particulars(module, salary, cash, closedNow, renewal, rpt, pmt, ic, ip, pc, pp),
                     Voucher = vouchers.Count == 0 ? null : string.Join(", ", vouchers),
                     Received = rpt, Paid = pmt, Balance = prl,
