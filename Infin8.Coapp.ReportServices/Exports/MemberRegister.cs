@@ -41,6 +41,8 @@ internal static class MemberRegister
         public double? Increase { get; init; }
         public double? Decrease { get; init; }
         public double? Closing { get; init; }
+        // Further text cells of a list register, by column; null where a column has no text.
+        public string?[]? Texts { get; init; }
     }
 
     internal sealed record Heading(string Society, string? Address, string Title, string Period, string Branch, string?[] Signatures)
@@ -57,11 +59,16 @@ internal static class MemberRegister
     /// heading (a right-aligned heading is an amount column). Totals and abstract rows put their label across the
     /// columns before FirstAmount. NoteCell holds "Amounts in Rupees" in the workbook; SignatureCells place the
     /// three signatures there, ruled above unless the cells touch (SignatureRules false), where the rules would
-    /// run into one line.
+    /// run into one line. A Landscape register is A4 landscape, its widths adding up to <see cref="LandscapeTableWidth"/>.
+    /// Note is the remark at the right of the period line; a register with no amounts passes null.
     /// </summary>
     internal sealed record Layout(string Sheet, float[] Widths, double[] SheetWidths, string[] Labels, SKTextAlign[] Align,
         int FirstAmount, (int Column, int Span, string Label)[] AbstractHeader, (int Column, int Span) NoteCell,
-        (int Column, int Span)[] SignatureCells, bool SignatureRules = true);
+        (int Column, int Span)[] SignatureCells, bool SignatureRules = true, bool Landscape = false,
+        string? Note = "Amounts in Rupees");
+
+    // A4 landscape keeps the 28-point margins: 842 - 2 x 28.
+    internal const float LandscapeTableWidth = 786;
 
     internal static IEnumerable<(decimal Id, string Name, List<rptMemberTrn> Rows)> Ledgers(IEnumerable<rptMemberTrn> rows) =>
         rows.GroupBy(r => r.Led_Id)
@@ -77,7 +84,14 @@ internal static class MemberRegister
             .ThenBy(m => m.First.MemberNo?.Trim(), StringComparer.Ordinal)
             .ThenBy(m => m.Id);
 
-    private static (bool Numeric, ulong Value) MemberNumber(string? number) =>
+    // The same order for any row that carries a member number.
+    internal static IEnumerable<T> ByMemberNo<T>(IEnumerable<T> rows, Func<T, string?> memberNo, Func<T, decimal> id) =>
+        rows.OrderBy(r => MemberNumber(memberNo(r)).Numeric ? 0 : 1)
+            .ThenBy(r => MemberNumber(memberNo(r)).Value)
+            .ThenBy(r => memberNo(r)?.Trim(), StringComparer.Ordinal)
+            .ThenBy(id);
+
+    internal static (bool Numeric, ulong Value) MemberNumber(string? number) =>
         ulong.TryParse(number?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? (true, value) : (false, 0);
 
     internal static string Members(int count) => count == 1 ? "1 member" : count.ToString("N0", Indian) + " members";
@@ -145,13 +159,28 @@ internal static class MemberRegister
         public Fonts Fonts { get; } = new();
         public Ink Ink { get; } = new();
         public float[] X { get; }
+        // This register's page. Inside Pdf these hide the portrait constants of the same names; a landscape page
+        // keeps the same margins and the same gaps above and below the footer rule.
+        public float PageWidth { get; }
+        public float PageHeight { get; }
+        public float TableWidth { get; }
+        public float FooterRule { get; }
+        public float BodyBottom { get; }
+        /// <summary>The right edge of the table.</summary>
+        public float Right => Left + TableWidth;
         private readonly Heading heading;
         private readonly Layout layout;
         private readonly List<string> societyLines;
         private readonly float nameWidth;
+        private Func<Line, float?>? measure;
 
         public Pdf(Heading heading, Layout layout)
         {
+            (PageWidth, PageHeight, TableWidth) = layout.Landscape
+                ? (MemberRegister.PageHeight, MemberRegister.PageWidth, LandscapeTableWidth)
+                : (MemberRegister.PageWidth, MemberRegister.PageHeight, MemberRegister.TableWidth);
+            FooterRule = PageHeight - (MemberRegister.PageHeight - MemberRegister.FooterRule);
+            BodyBottom = FooterRule - (MemberRegister.FooterRule - MemberRegister.BodyBottom);
             if (Math.Abs(layout.Widths.Sum() - TableWidth) > .01f)
                 throw new ArgumentException($"Register columns must be {TableWidth} points wide.", nameof(layout));
             this.heading = heading;
@@ -169,7 +198,14 @@ internal static class MemberRegister
             Ink.Dispose();
         }
 
-        private float HeightOf(Line line) => line.Kind switch
+        /// <summary>Text wrapped to fit a column, in the body font; one empty line for no text.</summary>
+        public List<string> Wrap(string? text, int column)
+        {
+            var lines = ReportFiles.Wrap(text ?? "", layout.Widths[column] - 6, Fonts.Body);
+            return lines.Count == 0 ? [""] : lines;
+        }
+
+        private float HeightOf(Line line) => measure?.Invoke(line) ?? line.Kind switch
         {
             Kind.Member => RowHeight + (ReportFiles.Wrap(line.Name ?? "", nameWidth, Fonts.Body).Count - 1) * Leading,
             Kind.Movement or Kind.MemberTotal => RowHeight,
@@ -202,7 +238,8 @@ internal static class MemberRegister
             canvas?.DrawText(heading.Title.ToUpperInvariant(), PageWidth / 2, baseline, SKTextAlign.Center, Fonts.Title, Ink.Text);
             baseline += 13;
             canvas?.DrawText(heading.Period, PageWidth / 2, baseline, SKTextAlign.Center, Fonts.Small, Ink.Text);
-            canvas?.DrawText("Amounts in Rupees", Left + TableWidth, baseline, SKTextAlign.Right, Fonts.SmallItalic, Ink.Muted);
+            if (layout.Note != null)
+                canvas?.DrawText(layout.Note, Left + TableWidth, baseline, SKTextAlign.Right, Fonts.SmallItalic, Ink.Muted);
             var rule = baseline + 6;
             canvas?.DrawLine(Left, rule, Left + TableWidth, rule, Ink.Dark);
             var top = rule + 6;
@@ -252,10 +289,28 @@ internal static class MemberRegister
             }
         }
 
-        /// <summary>Draws every page. The register draws its own detail lines; everything else is drawn here.</summary>
-        public byte[] Write(List<Line> lines, DrawAmounts amounts, DrawDetail detail)
+        /// <summary>Left-aligned text that wraps onto further lines of its column.</summary>
+        public void WrappedCell(SKCanvas canvas, string? text, int column, float baseline)
         {
-            var pages = Paginate(lines, HeightOf, DrawHeading(null));
+            foreach (var part in Wrap(text, column))
+            {
+                Cell(canvas, part, column, baseline, SKTextAlign.Left, Fonts.Body);
+                baseline += Leading;
+            }
+        }
+
+        /// <summary>The height of a member line whose name and the given columns wrap.</summary>
+        public float WrappedHeight(Line line, params int[] columns) =>
+            RowHeight + (columns.Select(c => Wrap(c == NameColumn ? line.Name : line.Texts?[c], c).Count).Append(1).Max() - 1) * Leading;
+
+        /// <summary>
+        /// Draws every page. The register draws its own detail lines; everything else is drawn here. Height gives the
+        /// register's own height for a line, or null for the usual one.
+        /// </summary>
+        public byte[] Write(List<Line> lines, DrawAmounts amounts, DrawDetail detail, Func<Line, float?>? height = null)
+        {
+            measure = height;
+            var pages = Paginate(lines, HeightOf, DrawHeading(null), BodyBottom);
             using var stream = new MemoryStream();
             var metadata = SKDocumentPdfMetadata.Default;
             metadata.Title = heading.Title;
@@ -362,7 +417,7 @@ internal static class MemberRegister
         font.ScaleX = 1;
     }
 
-    private static List<List<Line>> Paginate(List<Line> lines, Func<Line, float> heightOf, float bodyTop)
+    private static List<List<Line>> Paginate(List<Line> lines, Func<Line, float> heightOf, float bodyTop, float bodyBottom)
     {
         List<List<Line>> pages = [[]];
         float y = bodyTop;
@@ -386,12 +441,12 @@ internal static class MemberRegister
             while (end < lines.Count && lines[end].Group == lines[start].Group) end++;
             var height = 0f;
             for (var i = start; i < end; i++) height += heightOf(lines[i]);
-            if (pages[^1].Count > 0 && y + height > BodyBottom) NewPage(lines[start]);
+            if (pages[^1].Count > 0 && y + height > bodyBottom) NewPage(lines[start]);
             for (var i = start; i < end; i++)
             {
                 var line = lines[i];
                 // Only a block taller than a page reaches this split.
-                if (pages[^1].Count > 0 && y + heightOf(line) > BodyBottom) NewPage(line);
+                if (pages[^1].Count > 0 && y + heightOf(line) > bodyBottom) NewPage(line);
                 pages[^1].Add(line);
                 y += heightOf(line);
                 if (line.Kind == Kind.Ledger) openLedger = line.Label;
@@ -435,7 +490,7 @@ internal static class MemberRegister
             Put(Row(14), 0, heading.Address, X.Address, last + 1);
             Put(Row(18), 0, heading.Title.ToUpperInvariant(), X.Title, last + 1);
             Put(Row(14), 0, heading.Period, X.Period, last + 1);
-            Put(Row(14), layout.NoteCell.Column, "Amounts in Rupees", X.Note, layout.NoteCell.Span);
+            Put(Row(14), layout.NoteCell.Column, layout.Note, X.Note, layout.NoteCell.Span);
             var columns = Row(30);
             for (var i = 0; i < layout.Labels.Length; i++)
                 Put(columns, i, layout.Labels[i].Replace('\n', ' '), layout.Align[i] == SKTextAlign.Right ? X.HeadAmount : X.HeadText);
@@ -563,7 +618,7 @@ internal static class MemberRegister
                 new XElement(ns + "printOptions", new XAttribute("horizontalCentered", 1)),
                 new XElement(ns + "pageMargins", new XAttribute("left", .4), new XAttribute("right", .4), new XAttribute("top", .5),
                     new XAttribute("bottom", .6), new XAttribute("header", .2), new XAttribute("footer", .3)),
-                new XElement(ns + "pageSetup", new XAttribute("paperSize", 9), new XAttribute("orientation", "portrait"),
+                new XElement(ns + "pageSetup", new XAttribute("paperSize", 9), new XAttribute("orientation", layout.Landscape ? "landscape" : "portrait"),
                     new XAttribute("fitToWidth", 1), new XAttribute("fitToHeight", 0)),
                 new XElement(ns + "headerFooter", new XElement(ns + "oddFooter",
                     $"&L&8Generated &D &T&C&8{heading.Title.Replace("&", "&&")}&R&8Page &P of &N")));

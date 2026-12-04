@@ -95,6 +95,11 @@ namespace Infin8.Coapp.BusinessLogic
             return await _unitOfWork.ReportsMember.GetMemberCancellation(fromDate, toDate, brCode);
         }
 
+        public async Task<List<rptMemberCancellation>> GetMemberCancellationVouchersAsync(DateTime fromDate, DateTime toDate, string brCode)
+        {
+            return await _unitOfWork.ReportsMember.GetMemberCancellationVouchersAsync(fromDate, toDate, brCode);
+        }
+
         public async Task<List<rptMemberList>> GetMemberList(DateTime asOnDate, List<int> memberTypeList, int memberStatus, string brCode)
         {
             return await _unitOfWork.ReportsMember.GetMemberList(asOnDate, memberTypeList, memberStatus, brCode);
