@@ -17,6 +17,7 @@
         <CommandText>/* Local Query */</CommandText>
       </Query>
       <Fields>
+        <Field Name="ReceiptMode"><DataField>ReceiptMode</DataField><rd:TypeName>System.String</rd:TypeName></Field>
         <Field Name="AadharNo">
           <DataField>AadharNo</DataField>
           <rd:TypeName>System.String</rd:TypeName>
@@ -431,7 +432,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>Date of Receipt</Value>
+                                  <Value>Latest receipt date</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                   </Style>
@@ -778,7 +779,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Format(Fields!Trn_Date.Value,"dd-MM-yyyy")</Value>
+                                  <Value>=IIF(IsNothing(Fields!Trn_Date.Value), "", Format(Fields!Trn_Date.Value,"dd-MM-yyyy"))</Value>
                                   <Style />
                                 </TextRun>
                               </TextRuns>
@@ -808,7 +809,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>Cash/Adjustment</Value>
+                                  <Value>=Fields!ReceiptMode.Value</Value>
                                   <Style />
                                 </TextRun>
                               </TextRuns>

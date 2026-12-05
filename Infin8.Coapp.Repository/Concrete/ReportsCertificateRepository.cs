@@ -29,11 +29,11 @@ namespace Infin8.Coapp.Repository
 
         public async Task<rptCertificateLoan?> GetCertificateLoanAsync(decimal loanId, DateTime fromDate, DateTime toDate, string brCode)
         {
-            DateTime periodFrom = fromDate.Date, periodTo = toDate.Date;
+            DateTime periodFrom = fromDate.Date, periodEnd = toDate.Date.AddDays(1);
             return await (from lm in CSISContext.Loan_Master
                           join ls in CSISContext.Loan_Schemes on lm.Scheme_Id equals ls.Scheme_Id
                           join mm in CSISContext.mem_master on lm.Mem_Id equals mm.mem_id
-                          where lm.Loan_Id == loanId && !lm.Loan_Delete
+                          where lm.Loan_Id == loanId && !lm.Loan_Delete && lm.Voc_Status == "V"
                                 && lm.BrCode == brCode && ls.BrCode == brCode && mm.brcode == brCode
                           select new rptCertificateLoan
                           {
@@ -45,23 +45,23 @@ namespace Infin8.Coapp.Repository
                               MemberName = mm.membername,
                               PrlColl_Amt = CSISContext.Loan_Trn
                                   .Where(t => t.Loan_Id == lm.Loan_Id && !t.TrnTr_Delete && t.Voc_Status == "V" && t.BrCode == brCode
-                                              && t.Trn_Date >= periodFrom && t.Trn_Date <= periodTo)
+                                              && t.Trn_Date >= periodFrom && t.Trn_Date < periodEnd)
                                   .Sum(t => (double?)t.PrlColl_Amt) ?? 0,
                               IntColl_Amt = CSISContext.Loan_Trn
                                   .Where(t => t.Loan_Id == lm.Loan_Id && !t.TrnTr_Delete && t.Voc_Status == "V" && t.BrCode == brCode
-                                              && t.Trn_Date >= periodFrom && t.Trn_Date <= periodTo)
+                                              && t.Trn_Date >= periodFrom && t.Trn_Date < periodEnd)
                                   .Sum(t => (double?)t.IntColl_Amt) ?? 0
                           }).AsNoTracking().FirstOrDefaultAsync();
         }
 
         public async Task<List<rptCertificateFDLoan>> GetCertificateFDLoanAsync(decimal memId, DateTime fromDate, DateTime toDate, string brCode)
         {
-            DateTime periodFrom = fromDate.Date, periodTo = toDate.Date;
+            DateTime periodFrom = fromDate.Date, periodEnd = toDate.Date.AddDays(1);
             var rows = await (from lm in CSISContext.Loan_Master
                               join mm in CSISContext.mem_master on lm.Mem_Id equals mm.mem_id
                               join t in CSISContext.Loan_Trn on lm.Loan_Id equals t.Loan_Id
-                              where lm.Mem_Id == memId && lm.Loan_Type == 3 && !lm.Loan_Delete
-                                    && !t.TrnTr_Delete && t.Voc_Status == "V" && t.Trn_Date <= periodTo
+                              where lm.Mem_Id == memId && lm.Loan_Type == 3 && !lm.Loan_Delete && lm.Voc_Status == "V"
+                                    && !t.TrnTr_Delete && t.Voc_Status == "V" && t.Trn_Date < periodEnd
                                     && lm.BrCode == brCode && mm.brcode == brCode && t.BrCode == brCode
                               group t by new { lm.Loan_Id, lm.Loan_No, lm.San_Date, mm.mem_id, mm.memberno, mm.perno, mm.membername } into g
                               select new rptCertificateFDLoan
@@ -84,13 +84,13 @@ namespace Infin8.Coapp.Repository
 
         public async Task<List<rptCertificateFDPayment>> GetCertificateFDPaymentAsync(decimal memId, DateTime fromDate, DateTime toDate, string brCode)
         {
-            DateTime periodFrom = fromDate.Date, periodTo = toDate.Date;
+            DateTime periodFrom = fromDate.Date, periodEnd = toDate.Date.AddDays(1);
             var rows = await (from tm in CSISContext.TermDeposit_Master
                               join ts in CSISContext.TermDeposit_Schemes on tm.TDScheme_Id equals ts.TDScheme_Id
                               join mm in CSISContext.mem_master on tm.Mem_Id equals mm.mem_id
                               join tt in CSISContext.TermDeposit_Trn on tm.TD_Id equals tt.TD_Id
-                              where tm.Mem_Id == memId && ts.TDSchemeType == "F" && !tt.TD_Delete && tt.Voc_Status == "V"
-                                    && tt.Trn_Date >= periodFrom && tt.Trn_Date <= periodTo
+                              where tm.Mem_Id == memId && ts.TDSchemeType == "F" && !tm.TD_Delete && tm.Voc_Status == "V" && !tt.TD_Delete && tt.Voc_Status == "V"
+                                    && tt.Trn_Date >= periodFrom && tt.Trn_Date < periodEnd
                                     && tm.BrCode == brCode && ts.BrCode == brCode && mm.brcode == brCode && tt.BrCode == brCode
                               group tt by new { tm.Mem_Id, mm.memberno, mm.membername, mm.perno, tm.TD_Id, tm.TD_No, tm.DepositAmount, tm.TDH_Name } into g
                               select new rptCertificateFDPayment

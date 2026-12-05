@@ -17,7 +17,7 @@ Use matching builds containing commit `d320f0a` and the same development data on
 
 ## Signed-in browser checks
 
-- [ ] Sign in as a development staff user with report access. Open all 13 captions through menu 11005007. Open **Fixed Deposit Reports**, **Recurring Deposit Reports** and **Income Tax Reports** separately. Each should offer the same 14 group-4 options. Run the full deposit list once, then export the same option and filters from the other two entries and compare results.
+- [ ] Sign in as a development staff user with report access. Open all 13 captions through menu 11005007. Open **Fixed Deposit Reports** and **Recurring Deposit Reports** separately and compare the group-4 options. Under **Income Tax Reports**, export the three member certificates and four society reports in both formats. Match each certificate to the selected member and period, and compare the society totals to posted branch balances.
 - [ ] For every row in the run sheet, choose the inputs, use **Print PDF**, then **Download Excel** without changing the selection. Open both. Check the selected member, date, branch or society, order, number of records, and applicable subtotals and grand total. For a browser-print view, use the print dialog to save a PDF for comparison.
 - [ ] In Excel, sum an amount column and sort a date column in a copy. Check a leading-zero member number against the source and confirm its cell type is text. For a fixed form, match the labelled amounts, dates and identifiers to its selected record.
 - [ ] Change a filter and repeat both actions without reloading the page. Use 51 then 52 for the two RD sort orders, or narrow a general ledger selection in 34. The refreshed PDF and workbook should both reflect the second selection. Exercise a valid empty selection and an incomplete required selection. Expect the page’s empty-state message or disabled control, with no previous report returned.
@@ -80,7 +80,7 @@ Use one row per selection. The Browser cell covers the PDF and Excel pair. The W
 | 142 · Admission of New Membeers | 1 Apr–30 Oct 2026 | 7 source rows, 1 subtotal/total row | ☐ | ☐ |
 | 144 · Member KYC | One member with a KYC record | 1 source row | ☐ | ☐ |
 
-### Term deposit (entries 3, 5 and 7)
+### Term deposit (entries 3 and 5)
 
 | ID and option | Inputs | Expected result | Browser | Windows RDLC |
 | --- | --- | --- | --- | --- |

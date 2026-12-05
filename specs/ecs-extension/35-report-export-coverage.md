@@ -12,7 +12,7 @@ The inventory uses enabled report options for branch 11005 in `ecs_test`. Staff 
 | 4 | Final Accounts & Audit Reports | `report-audit` | 15 |
 | 5 | Recurring Deposit Reports | `report-termdeposit` | 14, group 4 |
 | 6 | Jewel Loan Reports | `report-jewelloan` | 8 |
-| 7 | Income Tax Reports | `report-termdeposit` | 14, group 4 |
+| 7 | Income Tax Reports | `reports-certificate` and `reports-income-tax` | 3 member certificates (group 15), 4 society reports (group 14), verified for branch 1429 |
 | 8 | Dividend Reports | `report-gb` | 5 |
 | 9 | Employee Reports | `report-staff` | 4 |
 | 10 | Loan Reports | `reports-loan` | 13 across groups 2, 7 and 16 |
@@ -20,7 +20,11 @@ The inventory uses enabled report options for branch 11005 in `ecs_test`. Staff 
 | 12 | ECS Demand Reports | `reports-demand` | 6 |
 | 13 | Account Transaction Explorer | `account-transaction-explorer` | 6 drill-down levels |
 
-Entries 3, 5 and 7 have distinct captions, the same route, and no distinguishing menu parameter. Each opens the same group 4 dropdown. On the loan page, the configured fixed-deposit-loan category contains three jewel-loan captions backed by Crystal file names. The table retains those captions. The recurring deposit, farm sector, non-farm sector, rural housing and SRTO loan categories expose no report option in this catalogue.
+Entries 3 and 5 have distinct captions, the same route, and no distinguishing menu parameter. Each opens the same group 4 dropdown. On the loan page, the configured fixed-deposit-loan category contains three jewel-loan captions backed by Crystal file names. The table retains those captions. The recurring deposit, farm sector, non-farm sector, rural housing and SRTO loan categories expose no report option in this catalogue.
+
+### Income Tax Reports
+
+The two child forms under Income Tax Reports open their own report lists. Branch 1429 test exports were compared with independent queries of posted transactions and membership dates. For 1 April to 13 November 2026, the loan statement contained 986 loans, the share capital statement contained 1,118 member-ledger balances, and the as-on list contained 1,883 members. The member loan certificate showed the selected loan’s principal and interest repayments. For 1 April 2019 to 31 March 2020, the society FD statement contained 222 deposits. The FD loan and FD payment certificates reconciled to one secured loan and nine deposits respectively. Each selection produced a PDF and a printable workbook.
 
 ## Development checks
 
@@ -76,7 +80,7 @@ The prior columns describe the original action on this menu. “RDLC” identifi
 | 142 | Admission of New Membeers | `MemberTransaction.rdlc` → `MemberNewAdmission.rdlc` | RDLC | No | Yes | Yes | 1 | 7 source rows, 1 subtotal/total row checked |
 | 144 | Member KYC | `MemberKYC.rdlc` | RDLC | No | Yes | Yes | 1 | 1 source row |
 
-### Term deposit (entries 3, 5 and 7)
+### Term deposit (entries 3 and 5)
 
 | ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
 | ---: | --- | --- | --- | --- | --- | --- | ---: | --- |

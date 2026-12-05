@@ -1,17 +1,16 @@
+@inherits ReportExportPage
 @page "/reports-certificate"
 @* Certificate reports (reports_master group 15): 117 loan, 118 FD loan, 119 FD interest payment. *@
 @using Infin8.Coapp.Dto
 @using Infin8.Coapp.Utility
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
-@using System.Net
 @rendermode InteractiveWebAssembly
 @inject HttpClient _httpClient
-@inject IJSRuntime JSRuntime
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @attribute [Authorize(Roles = "Admin,Maker,Checker")]
 
-<h3 class="mb-2">Certificates</h3>
+<h3 class="mb-2">IT Certificate for Member</h3>
 <hr class="mt-0" />
 
 @if (!string.IsNullOrEmpty(message))
@@ -33,7 +32,7 @@
     <div class="col-md-3">
         <label class="form-label">Member No</label>
         <div class="input-group">
-            <input class="form-control" @bind="memberNo" @bind:event="oninput" @onkeydown="OnMemberKey" />
+            <input class="form-control" @bind="memberNo" @bind:event="oninput" @bind:after="ClearMember" @onkeydown="OnMemberKey" />
             <button type="button" class="btn btn-outline-secondary" @onclick="LoadMember">Find</button>
         </div>
         @if (!string.IsNullOrEmpty(memberName))
@@ -71,15 +70,7 @@
     </div>
 </div>
 
-<div class="mt-3">
-    <button type="button" class="btn btn-primary" disabled="@(!CanPrint)" @onclick="Print">
-        @if (isPrinting)
-        {
-            <span class="spinner-border spinner-border-sm me-1"></span>
-        }
-        <i class="bi bi-printer"></i> Print
-    </button>
-</div>
+<ReportExportButtons Disabled="@(!CanPrint)" Busy="ExportBusy" Error="ExportError" OnExport="format => RunReport(format, Print)" />
 
 @code {
     private const int LoanCertificate = 117;
@@ -93,18 +84,18 @@
     private string loanIdText = "";
     private string? message;
     private bool isError;
-    private bool isPrinting;
 
-    private bool CanPrint => !isPrinting && request.ReportId > 0 && request.MemId > 0
+    private bool CanPrint => request.ReportId > 0 && request.MemId > 0
                              && (request.ReportId != LoanCertificate || !string.IsNullOrEmpty(loanIdText))
                              && request.FromDate <= request.ToDate;
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!firstRender) return;
         var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
         request.BrCode = userInfoDto.BrCode;
         request.FromDate = userInfoDto.YrBeginningDate;
-        request.ToDate = userInfoDto.YrEndDate;
+        request.ToDate = userInfoDto.CurrentDate;
         request.AsOnDate = userInfoDto.CurrentDate;
         try
         {
@@ -114,6 +105,7 @@
         {
             Show("Could not load the certificate list.", true);
         }
+        StateHasChanged();
     }
 
     private async Task OnReportChanged(ChangeEventArgs e)
@@ -128,14 +120,27 @@
         if (e.Key == "Enter") await LoadMember();
     }
 
+    private int lookupVersion;
+
+    private void ClearMember()
+    {
+        lookupVersion++;
+        request.MemId = 0;
+        memberName = null;
+        loans.Clear();
+        loanIdText = "";
+        message = null;
+    }
+
     private async Task LoadMember()
     {
-        message = null;
-        request.MemId = 0; memberName = null; loans.Clear(); loanIdText = "";
+        ClearMember();
+        var version = lookupVersion;
         if (string.IsNullOrWhiteSpace(memberNo)) return;
         try
         {
             var m = await _httpClient.GetFromJsonAsync<MemberDetailsVM>($"api/Member/GetMemberDetails/{Uri.EscapeDataString(memberNo.Trim())}/{request.BrCode}");
+            if (version != lookupVersion) return;
             if (m == null || m.Mem_Id <= 0) { Show("Member not found.", true); return; }
             request.MemId = m.Mem_Id;
             memberName = m.MemberName;
@@ -143,48 +148,32 @@
         }
         catch (HttpRequestException)
         {
-            Show("Member not found.", true);
+            if (version == lookupVersion) Show("Member not found.", true);
         }
     }
 
     private async Task LoadLoans()
     {
-        loans = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/ReportsCertificate/MemberLoans/{request.MemId}") ?? new();
+        var version = lookupVersion;
+        loans.Clear();
         loanIdText = "";
-        if (loans.Count == 0) Show("This member has no loans.", false);
-    }
-
-    private async Task Print()
-    {
-        message = null;
-        isPrinting = true;
         try
         {
-            request.LoanId = decimal.TryParse(loanIdText, out var loanId) ? loanId : 0;
-            var response = await _httpClient.PostAsJsonAsync("api/ReportsCertificate/print", request);
-            if (response.IsSuccessStatusCode)
-            {
-                var bytes = await response.Content.ReadAsByteArrayAsync();
-                if (bytes.Length == 0) { Show("The report server returned an empty PDF.", true); return; }
-                await JSRuntime.InvokeVoidAsync("openPdfInNewTab", Convert.ToBase64String(bytes));
-            }
-            else if (response.StatusCode == HttpStatusCode.BadRequest)
-            {
-                Show((await response.Content.ReadAsStringAsync()).Trim('"'), false);
-            }
-            else
-            {
-                Show($"Could not print the certificate ({(int)response.StatusCode}).", true);
-            }
+            var result = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/ReportsCertificate/MemberLoans/{request.MemId}");
+            if (version != lookupVersion || request.ReportId != LoanCertificate) return;
+            loans = result ?? new();
+            if (loans.Count == 0) Show("This member has no loans.", false);
         }
-        catch (Exception ex)
+        catch (HttpRequestException)
         {
-            Show($"Could not print the certificate: {ex.Message}", true);
+            if (version == lookupVersion && request.ReportId == LoanCertificate) Show("Could not load this member’s loans.", true);
         }
-        finally
-        {
-            isPrinting = false;
-        }
+    }
+
+    private Task Print()
+    {
+        request.LoanId = decimal.TryParse(loanIdText, out var loan) ? loan : 0;
+        return PrintReport("api/ReportsCertificate/print", request);
     }
 
     private void Show(string text, bool error)

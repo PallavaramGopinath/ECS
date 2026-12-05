@@ -17,6 +17,7 @@
         public double Rpt_Amt { get; set; }
         public double Pmt_Amt { get; set; }
         public double Amt_CB { get; set; }
-        public DateTime Trn_Date { get; set; }
+        public string? ReceiptMode { get; set; }
+        public DateTime? Trn_Date { get; set; }
     }
 }

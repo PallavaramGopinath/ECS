@@ -206,7 +206,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>Disb Amt</Value>
+                                  <Value>Disbursed to date</Value>
                                   <Style />
                                 </TextRun>
                               </TextRuns>
@@ -238,7 +238,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>Disb Date</Value>
+                                  <Value>Sanction date</Value>
                                   <Style />
                                 </TextRun>
                               </TextRuns>

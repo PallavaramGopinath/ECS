@@ -572,9 +572,9 @@ namespace Infin8.Coapp.BusinessLogic
             }
             string words = "";
 
-            long longPortion = (long)number;
-            double fraction = (number * 100 - longPortion * 100);
-            long decPortion = (long)fraction;
+            var rounded = decimal.Round((decimal)number, 2, MidpointRounding.AwayFromZero);
+            long longPortion = (long)rounded;
+            long decPortion = (long)((rounded - longPortion) * 100);
 
             words = NumberToWords(longPortion);
 

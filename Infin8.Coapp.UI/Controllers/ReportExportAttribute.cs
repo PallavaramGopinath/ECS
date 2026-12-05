@@ -28,6 +28,7 @@ public sealed class ReportExportAttribute : ActionFilterAttribute
             rptReportAccountObject a => a.BrCode, rptReportAuditObject a => a.BrCode,
             rptReportEmployeeObject a => a.BrCode, rptReportTDObject a => a.BrCode,
             rptReportJewelObject a => a.BrCode, rptReportLoanObject a => a.BrCode,
+            rptReportITObject tax => tax.BrCode ?? branch, rptReportCertificateObject certificate => certificate.BrCode ?? branch,
             rptReceiptObject a => a.brCode, rptReportEmiObject => branch,
             _ => args.TryGetValue("brCode", out var b) ? b as string : null
         };

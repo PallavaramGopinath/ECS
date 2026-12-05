@@ -25,7 +25,7 @@ namespace Infin8.Coapp.Repository
                               join lm in CSISContext.Loan_Master on t.Loan_Id equals lm.Loan_Id
                               join ls in CSISContext.Loan_Schemes on lm.Scheme_Id equals ls.Scheme_Id
                               join mm in CSISContext.mem_master on lm.Mem_Id equals mm.mem_id
-                              where lm.Loan_Type == loanType && !lm.Loan_Delete && !t.TrnTr_Delete && t.Voc_Status == "V"
+                              where lm.Loan_Type == loanType && !lm.Loan_Delete && lm.Voc_Status == "V" && !t.TrnTr_Delete && t.Voc_Status == "V"
                                     && t.Trn_Date < periodEnd
                                     && t.BrCode == brCode && lm.BrCode == brCode && ls.BrCode == brCode && mm.brcode == brCode
                               group t by new { lm.Loan_Id, lm.Loan_No, lm.San_Date, lm.Roi, ls.Scheme_Name, MemId = mm.mem_id } into g
@@ -46,7 +46,7 @@ namespace Infin8.Coapp.Repository
 
             var members = await MembersAsync(rows.Select(r => r.Key.MemId), brCode);
             return rows
-                .Where(r => r.PrlOB > 0 || r.IntOB > 0 || r.PIOB > 0 || r.IODOB > 0 || r.InPeriod > 0)
+                .Where(r => Math.Round(r.PrlOB, 2) > 0 || Math.Round(r.IntOB, 2) > 0 || Math.Round(r.PIOB, 2) > 0 || Math.Round(r.IODOB, 2) > 0 || r.InPeriod > 0)
                 .Select(r =>
                 {
                     var item = new rptITLoan
@@ -62,7 +62,7 @@ namespace Infin8.Coapp.Repository
                         Int_Collected = r.IntColl,
                         EMI_Collected = r.IODColl,
                         PI_Collected = r.PIColl,
-                        Is_OS_MoreThan3Years = Utilities.GetMonthsBetween(r.Key.San_Date, toDate) >= 36 ? "YES" : "NO"
+                        Is_OS_MoreThan3Years = Math.Round(r.PrlOB + r.Issued - r.PrlColl, 2) > 0 && r.Key.San_Date.Date.AddYears(3) < toDate.Date ? "YES" : "NO"
                     };
                     var m = MemberFields(members[r.Key.MemId]);
                     (item.Mem_Id, item.MemberNo, item.PerNo, item.TokenNo, item.MemberName, item.MemberType, item.Address, item.PANNo, item.AadharNo) = m;
@@ -89,12 +89,17 @@ namespace Infin8.Coapp.Repository
                                   OB = g.Where(x => x.Trn_Date < periodFrom).Sum(x => x.Rpt_Amt - x.Pmt_Amt),
                                   Rpt = g.Where(x => x.Trn_Date >= periodFrom).Sum(x => x.Rpt_Amt),
                                   Pmt = g.Where(x => x.Trn_Date >= periodFrom).Sum(x => x.Pmt_Amt),
-                                  LastTrnDate = g.Max(x => x.Trn_Date)
+                                  LastReceipt = g.Where(t => t.Trn_Date >= periodFrom && t.Rpt_Amt > 0)
+                                      .OrderByDescending(t => t.Trn_Date).ThenByDescending(t => t.Mem_Trn_Id)
+                                      .Select(t => new { t.Trn_Date, t.Voc_Id }).FirstOrDefault()
                               }).AsNoTracking().ToListAsync();
 
+            var voucherIds = rows.Where(r => r.LastReceipt != null).Select(r => r.LastReceipt!.Voc_Id).Distinct().ToList();
+            var modes = await CSISContext.Fin_Voucher.Where(v => v.BrCode == brCode && !v.Voc_Delete && v.Voc_Status == "V" && voucherIds.Contains(v.Voc_Id))
+                .ToDictionaryAsync(v => v.Voc_Id, v => v.Voc_Rpt_Mode);
             var members = await MembersAsync(rows.Select(r => r.Key.MemId), brCode);
             return rows
-                .Where(r => r.OB > 0 || r.Rpt > 0 || r.Pmt > 0)
+                .Where(r => Math.Round(r.OB, 2) > 0 || r.Rpt > 0 || r.Pmt > 0)
                 .Select(r =>
                 {
                     var item = new rptITShareCapital
@@ -105,7 +110,11 @@ namespace Infin8.Coapp.Repository
                         Rpt_Amt = r.Rpt,
                         Pmt_Amt = r.Pmt,
                         Amt_CB = r.OB + r.Rpt - r.Pmt,
-                        Trn_Date = r.LastTrnDate
+                        Trn_Date = r.LastReceipt?.Trn_Date,
+                        ReceiptMode = r.LastReceipt == null ? null : modes.GetValueOrDefault(r.LastReceipt.Voc_Id)?.Trim() switch
+                        {
+                            "CR" or "RC" => "Cash", "QR" => "Cheque", "AR" => "Adjustment", _ => "Not recorded"
+                        }
                     };
                     (item.Mem_Id, item.MemberNo, item.PerNo, item.TokenNo, item.MemberName, item.MemberType, item.Address, item.PANNo, item.AadharNo) = MemberFields(members[r.Key.MemId]);
                     return item;
@@ -116,11 +125,12 @@ namespace Infin8.Coapp.Repository
 
         public async Task<List<rptITMember>> GetITMembersAsync(DateTime asOnDate, string brCode)
         {
-            DateTime asOn = asOnDate.Date;
+            DateTime end = asOnDate.Date.AddDays(1);
             const int aClassMember = 1;   // TSIS _memberType = 1
             return await (from mm in CSISContext.mem_master
-                          where mm.membertype == aClassMember && !mm.memberdelete && !mm.isaccountclosed
-                                && (mm.admissiondate == null || mm.admissiondate <= asOn)
+                          where mm.membertype == aClassMember && !mm.memberdelete
+                                && (!mm.isaccountclosed || mm.accountcloseddate >= end)
+                                && (mm.admissiondate == null || mm.admissiondate < end)
                                 && mm.brcode == brCode
                           orderby mm.memberno
                           select new rptITMember { MemberNo = mm.memberno, MemberName = mm.membername, MemberType = mm.membertype })
@@ -134,7 +144,7 @@ namespace Infin8.Coapp.Repository
                               join tm in CSISContext.TermDeposit_Master on tt.TD_Id equals tm.TD_Id
                               join ts in CSISContext.TermDeposit_Schemes on tm.TDScheme_Id equals ts.TDScheme_Id
                               join mm in CSISContext.mem_master on tm.Mem_Id equals mm.mem_id
-                              where ts.TDSchemeType == "F" && !tm.TD_Delete && !tt.TD_Delete && tt.Voc_Status == "V"
+                              where ts.TDSchemeType == "F" && !tm.TD_Delete && tm.Voc_Status == "V" && !tt.TD_Delete && tt.Voc_Status == "V"
                                     && tt.Trn_Date < periodEnd
                                     && tt.BrCode == brCode && tm.BrCode == brCode && ts.BrCode == brCode && mm.brcode == brCode
                               group tt by new { tm.TD_Id, tm.TD_No, ts.TDScheme_Name, tm.RateOfInterest, MemId = mm.mem_id } into g
@@ -149,7 +159,7 @@ namespace Infin8.Coapp.Repository
 
             var members = await MembersAsync(rows.Select(r => r.Key.MemId), brCode);
             return rows
-                .Where(r => r.OB > 0 || r.Received > 0 || r.Paid > 0 || r.Interest > 0)
+                .Where(r => Math.Round(r.OB, 2) > 0 || r.Received > 0 || r.Paid > 0 || r.Interest > 0)
                 .Select(r =>
                 {
                     var item = new rptITFixedDeposit
@@ -176,7 +186,13 @@ namespace Infin8.Coapp.Repository
             var ids = memIds.Distinct().ToList();
             return await (from mm in CSISContext.mem_master
                           where ids.Contains(mm.mem_id) && mm.brcode == brCode
-                          select mm).AsNoTracking().ToDictionaryAsync(m => m.mem_id);
+                          select new mem_master
+                          {
+                              mem_id = mm.mem_id, memberno = mm.memberno, membername = mm.membername,
+                              perno = mm.perno, membertype = mm.membertype, tickettokengangno = mm.tickettokengangno,
+                              peradd1 = mm.peradd1, peradd2 = mm.peradd2, peradd3 = mm.peradd3, perpin = mm.perpin,
+                              panno = mm.panno, aadharno = mm.aadharno
+                          }).AsNoTracking().ToDictionaryAsync(m => m.mem_id);
         }
 
         /// <summary>
