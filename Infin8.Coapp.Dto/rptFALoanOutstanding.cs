@@ -39,7 +39,7 @@
         public double OD25M_36M { get; set; }
         public double OD37M_Above { get; set; }
         public double AccruedInt { get; set; }
-        public int OfficeId { get; set; }
+        public decimal OfficeId { get; set; }
         public string? ReferName { get; set; }
     }
 }

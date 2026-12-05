@@ -1,323 +1,103 @@
-﻿using Infin8.Coapp.Reporting;
+using System.Collections;
 using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
-using Infin8.Coapp.Models;
-using Infin8.Coapp.ReportServices.Interface;
-using Microsoft.AspNetCore.Http;
+using Infin8.Coapp.Reporting;
+using Infin8.Coapp.Utility;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Reporting.NETCore;
 
-namespace Infin8.Coapp.UI.Controllers
+namespace Infin8.Coapp.UI.Controllers;
+
+[Route("api/[controller]"), ApiController, Authorize(Roles = "Admin,Maker,Checker"), ReportExport]
+public class ReportsAuditController(ReportOutput output, IReportsHandler reports, IGeneralHandler general,
+    IReportsFinalAccountsHandler accounts, IWebHostEnvironment environment) : ControllerBase
 {
-    [Route("api/[controller]")]
-    [ApiController]
-    [ReportExport]
-    public class ReportsAuditController : ControllerBase
+    [HttpPost("print-audit-memtrn")]
+    public Task<IActionResult> Members(rptReportAuditObject r) => Print(r, 71, 72, 73, 113, 114);
+
+    [HttpPost("print-audit-jewelloan")]
+    public Task<IActionResult> Loans(rptReportAuditObject r) => Print(r, 75, 76, 77, 78, 115);
+
+    [HttpPost("print-audit-termdeposit")]
+    public Task<IActionResult> Deposits(rptReportAuditObject r) => Print(r, 79, 86);
+
+    [HttpPost("print-audit-ledger")]
+    public Task<IActionResult> Ledger(rptReportAuditObject r) => Print(r, 83);
+
+    [HttpGet("print-audit-dividend/{fromDate}/{toDate}/{reportId:int}/{brCode}")]
+    public Task<IActionResult> Dividend(DateTime fromDate, DateTime toDate, int reportId, string brCode) =>
+        Print(new() { FromDate = fromDate, ToDate = toDate, ReportId = reportId, BrCode = brCode }, 81);
+
+    [HttpGet("print-audit-fd-interest/{fromDate}/{toDate}/{reportId:int}/{brCode}")]
+    public Task<IActionResult> Interest(DateTime fromDate, DateTime toDate, int reportId, string brCode) =>
+        Print(new() { FromDate = fromDate, ToDate = toDate, ReportId = reportId, BrCode = brCode }, 150);
+
+    private async Task<IActionResult> Print(rptReportAuditObject r, params int[] allowed)
     {
-        private readonly IReportsHandler _reportHandler;
-        private readonly IWebHostEnvironment _webHostEnvironment;
-        private readonly IGeneralHandler _generalHandler;
-        private readonly IReportsFinalAccountsHandler _reportsFinalAccountHandler;
-        //private readonly IReportsAudit   _reportsAudit;
-        string societyName = "";
-        string reportHeader = "";
-        private readonly ReportOutput _output;
-        public ReportsAuditController(ReportOutput output, IGeneralHandler generalHandler, IReportsMemberHandler reportsMemberHandler,
-            IWebHostEnvironment webHostEnvironment, IReportsHandler reportHandler, 
-            IReportsFinalAccountsHandler reportsFinalAccountHandler )
+        var user = this.GetUserInfoDto();
+        var branch = user.BrCode;
+        if (branch == null || branch != r.BrCode) return Forbid();
+        if (!allowed.Contains(r.ReportId)) return BadRequest("Choose a report for this action.");
+        var report = await reports.GetGroupReport(8, r.ReportId, branch);
+        if (report == null) return NotFound();
+        var from = r.FromDate.Date;
+        var to = r.ToDate.Date;
+        if (from == default || from > to || to == DateTime.MaxValue.Date)
+            return BadRequest("Choose a valid reporting period.");
+        var bank = await general.GetSocietyData(branch);
+        var title = report.ReportName!.Trim();
+        var period = $"From {from:dd-MM-yyyy} to {to:dd-MM-yyyy}";
+        string dataset;
+        IEnumerable data;
+        switch (r.ReportId)
         {
-            _output = output;
-            _generalHandler = generalHandler;
-            _webHostEnvironment = webHostEnvironment;
-            _reportHandler = reportHandler;
-            _reportsFinalAccountHandler = reportsFinalAccountHandler;
-            //_reportsAudit = reportsAudit;
+            case 71 or 72 or 73 or 113 or 114:
+                int type = r.ReportId switch { 71 => 3, 72 => 1, 73 => 2, 113 => 5, _ => 6 };
+                dataset = "Ds_ScheduleMemberTrn";
+                data = await accounts.GetRptMemberTrnSchedule(from, to, type, branch);
+                break;
+            case 75 or 76 or 77 or 78 or 115:
+                int loanType = r.ReportId == 115 ? (bank.Bank_Type == 2 ? 6 : 1) : r.ReportId - 73;
+                dataset = "Ds_FALoanOutstanding";
+                data = await accounts.GetLoanOutstandingForFA_HL(from, to, loanType, branch);
+                break;
+            case 79 or 86:
+                dataset = "Ds_TermDepositOutstanding";
+                data = await accounts.GetTermDepositOutstandingFA(from, to, r.ReportId == 79 ? "F" : "R", branch);
+                break;
+            case 81:
+                dataset = "Ds_FADividend";
+                data = await accounts.GetDividendFA(from, to, 3, branch);
+                break;
+            case 83:
+                if (r.FnlId is < 0 or > 5 || from < user.YrBeginningDate.Date || to > user.YrEndDate.Date)
+                    return BadRequest("Select an account class and a period within the selected financial year.");
+                string[] classes = ["Cash ledger", "Assets", "Liabilities", "Income", "Expenditure", "All ledgers"];
+                period = $"{classes[r.FnlId]} · {period}";
+                dataset = "Ds_FALedgerTrn";
+                data = await accounts.GetLedgerOutstandingFA(from, to, user.YrId, r.FnlId, branch);
+                break;
+            default:
+                dataset = "Ds_IntPaidPayableOnFD";
+                data = await accounts.GetFDInterestPaidAndPayable(from, to, branch);
+                break;
         }
-
-        [HttpPost]
-        [Route("print-audit-memtrn")]
-        public async Task<FileContentResult> Print_Audit_MemTrn (rptReportAuditObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            try
-            {
-                List<rptMemberTrn> memTrnList = new();
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-                switch (rptObject.TrnType)
-                {
-                    case 3:
-                        reportHeader = "Member's Share Capital Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                    case 2:
-                        reportHeader = "Member's Due By Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                    case 1:
-                        reportHeader = "Member's Due To Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                    case 5:
-                        reportHeader = "Staff Due To Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                    case 6:
-                        reportHeader = "Staff Due By Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                    case 7:
-                        reportHeader = "Member's Savings Bank Account Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                }
-                var memTrnListData = await _reportsFinalAccountHandler.GetRptMemberTrnSchedule(rptObject.FromDate, rptObject.ToDate, rptObject.TrnType, rptObject.BrCode);
-                //var memTrnListData = await _reportsMemberHandler.GetRptMemberTrn(rptObject.FromDate ,  rptObject.ToDate,rptObject.TrnType ,rptObject.BrCode);
-                if (memTrnListData != null && memTrnListData.Any())
-                {
-                    memTrnList = memTrnListData.ToList();
-                }
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ),
-                    new ReportParameter("paramReportHeader", reportHeader )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_ScheduleMemberTrn", memTrnList));
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost] 
-        [Route("print-audit-jewelloan")]
-        public async Task<FileContentResult> Print_Audit_JewelLoan(rptReportAuditObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            try
-            {
-                List<rptFALoanOutstanding> jlList = new();
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-                var scheduleName = rptObject.LoanType switch
-                {
-                    2 => "Jewel Loan Outstanding Schedule",
-                    3 => "Fixed Deposit Loan Outstanding Schedule",
-                    4 => "Recurring Deposit Loan Outstanding Schedule",
-                    _ => report.ReportName?.Trim() ?? "Loan Outstanding Schedule"
-                };
-                reportHeader = $"{scheduleName} from {rptObject.FromDate:dd-MM-yyyy} to {rptObject.ToDate:dd-MM-yyyy}";
-                var jlListData = await _reportsFinalAccountHandler.GetLoanOutstandingForFA_HL(rptObject.FromDate, rptObject.ToDate, rptObject.LoanType, rptObject.BrCode!);
-
-                if (jlListData != null && jlListData.Any())
-                {
-                    jlList = jlListData.ToList();
-                }
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ),
-                    new ReportParameter("paramReportHeader", reportHeader )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_FALoanOutstanding", jlList));
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-audit-termdeposit")]
-        public async Task<FileContentResult> Print_Audit_TermDeposit(rptReportAuditObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            try
-            {
-                List<rptTermDepositOutstanding> tdList = new();
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-                if(rptObject.TDType =="F")
-                    reportHeader = "Fixed deposit outstanding from Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                else
-                    reportHeader = "Recurring deposit outstanding from Schedule from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-
-                var tdListData = await _reportsFinalAccountHandler.GetTermDepositOutstandingFA(rptObject.FromDate, rptObject.ToDate, rptObject.TDType, rptObject.BrCode);
-
-                if (tdListData != null && tdListData.Any())
-                {
-                    tdList = tdListData.ToList();
-                }
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ),
-                    new ReportParameter("paramReportHeader", reportHeader )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_TermDepositOutstanding", tdList));
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-audit-ledger")]
-        public async Task<FileContentResult> Print_Audit_Ledger(rptReportAuditObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            try
-            {
-                #region old
-                List<rptFALedgerTrn> ledgetList = new();
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-
-
-                switch (rptObject.FnlId)
-                {
-                    case 0:
-                        reportHeader = "Cash on hand from  " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                    case 1:
-                        reportHeader = "Assets Ledger outstanding from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                    case 2:
-                        reportHeader = "Liability Ledger outstanding from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                    case 3:
-                        reportHeader = "Income Ledger outstanding from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                    case 4:
-                        reportHeader = "Expenditure Ledger outstanding from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                    case 5:
-                        reportHeader = "All Ledger outstanding from " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                        break;
-                }
-
-                var ledgerListData = await _reportsFinalAccountHandler.GetLedgerOutstandingFA(rptObject.FromDate, rptObject.ToDate, rptObject.YrId, rptObject.FnlId, rptObject.BrCode);
-
-                if (ledgerListData != null && ledgerListData.Any())
-                {
-                    ledgetList = ledgerListData.ToList();
-                }
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ),
-                    new ReportParameter("paramReportHeader", reportHeader )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_FALedgerTrn", ledgetList));
-                #endregion 
-
-                //pdfAsBytes = await _reportsAudit.GetLedgerOutstanding(rptObject);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        /// <summary>Interest paid and payable on fixed deposits (report 150). Dates as yyyy-MM-dd.</summary>
-        [HttpGet]
-        [Route("print-audit-fd-interest/{fromDate}/{toDate}/{reportId:int}/{brCode}")]
-        public async Task<byte[]> Print_Audit_FDInterestPaidPayable(string fromDate, string toDate, int reportId, string brCode)
-        {
-            DateTime.TryParse(fromDate, out DateTime from);
-            DateTime.TryParse(toDate, out DateTime to);
-            var report = await _reportHandler.GetReportNameWithSignature(reportId);
-            var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-            var parameters = new Dictionary<string, string>
-            {
-                { "paramSocietyName", await _generalHandler.GetSocietyName(brCode) },
-                { "paramReportHeader", "Interest Paid and Payable on Fixed deposit From " + from.ToString("dd-MM-yyyy") + " to " + to.ToString("dd-MM-yyyy") }
+        var path = Path.Combine(environment.ContentRootPath, "Reports", output.Layout(r.ReportId, title, report.ReportFileName));
+        var parameters = new[] { new ReportParameter("paramSocietyName", bank.Bank_Name),
+            new ReportParameter("paramReportHeader", $"{title} · {period}") };
+        var source = new ReportDataSource(dataset, data);
+        var statement = new AuditStatement(output.Format ?? "pdf", bank.Bank_Name!, ReportsMemberController.SocietyAddress(bank), title, period, branch);
+        var bytes = output.Format == null ? output.Render(path, parameters, source) :
+            data switch {
+                List<rptMemberTrn> members => statement.Members(members, r.ReportId is 72 or 113),
+                List<rptFALoanOutstanding> loans => statement.Loans(loans, r.ReportId == 115),
+                List<rptTermDepositOutstanding> deposits => statement.Deposits(deposits),
+                List<rptFADividend> dividends => statement.Dividend(dividends),
+                List<rptFALedgerTrn> ledgers => statement.Ledger(ledgers),
+                List<rptFAFDIntPaidPayable> interest => statement.Interest(interest),
+                _ => throw new InvalidOperationException("Unsupported audit dataset.")
             };
-            byte[] pdfAsBytes;
-            using (FileStream stream = System.IO.File.OpenRead(path))
-            {
-                pdfAsBytes = await _reportsFinalAccountHandler.GetFDInterestPaidAndPayableReport("Ds_IntPaidPayableOnFD", from, to, brCode, stream, parameters);
-            }
-            return CreatePDFAsBytesNew(pdfAsBytes);
-        }
-
-        [HttpGet]
-        [Route("print-audit-dividend/{fromDate}/{toDate}/{reportId:int}/{brCode}")]
-        public async Task<byte[]> Print_Audit_Dividend(string fromDate, string toDate, int reportId, string brCode)
-        {
-            Reports_Master report = new Reports_Master();
-            string reportHeader = "";
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            byte[] pdfReport = Array.Empty<byte>();
-            try
-            {
-
-                List<rptFADividend> dividendList = new();
-                societyName = await _generalHandler.GetSocietyName(brCode);
-                report = await _reportHandler.GetReportNameWithSignature(reportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-                reportHeader = "Members Dividend from " + fromDate  + " to " + toDate ;
-                var parameters = new Dictionary<string, string>
-                {
-                    { "paramSocietyName", societyName },
-                    { "paramReportHeader",reportHeader}
-                };
-                DateTime.TryParse(fromDate, out DateTime  fromDateFormatted);
-                DateTime.TryParse(toDate, out DateTime  toDateformatted);
-                using (FileStream stream = System.IO.File.OpenRead(path))
-                {
-                    pdfAsBytes = await _reportsFinalAccountHandler.GetDividendFAReport("Ds_FADividend", fromDateFormatted, toDateformatted , 3, brCode,stream,parameters);
-                }
-                pdfReport = CreatePDFAsBytesNew(pdfAsBytes);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.ToString());
-            }
-            return pdfReport;
-        }
-
-        #region Create PDF AS Bytes
-        private FileContentResult CreatePDFAsBytes(byte[] pdfAsBytes)
-        {
-            try
-            {
-                //var PDFDoc = File(pdfAsBytes, "application/pdf", "report.pdf");
-                return File(pdfAsBytes, "application/pdf");
-            }
-            catch (Exception)
-            {
-                return File(Array.Empty<byte>(), "application/pdf");
-            }
-        }
-        #endregion 
-
-        private byte[] CreatePDFAsBytesNew(byte[] pdfAsBytes)
-        {
-            try
-            {
-                return File(pdfAsBytes, "application/pdf").FileContents;
-            }
-            catch (Exception)
-            {
-                return File(Array.Empty<byte>(), "application/pdf").FileContents;
-            }
-        }
+        return File(bytes, output.Format == "xlsx" ? SingleSheetWorkbook.ContentType : "application/pdf", $"{title}.{output.Format ?? "pdf"}");
     }
 }

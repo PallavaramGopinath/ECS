@@ -273,11 +273,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Switch(Fields!Fnl_Id.Value = 1,"Payment",
-Fields!Fnl_Id.Value =2,"Receipt",
-Fields!Fnl_Id.Value =3,"Receipt",
-Fields!Fnl_Id.Value =4,"Payment",
-Fields!Fnl_Id.Value =0,"Receipt")</Value>
+                                  <Value>Receipts</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                   </Style>
@@ -311,11 +307,7 @@ Fields!Fnl_Id.Value =0,"Receipt")</Value>
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Switch(Fields!Fnl_Id.Value = 1,"Receipt",
-Fields!Fnl_Id.Value =2,"Payment",
-Fields!Fnl_Id.Value =3,"Payment",
-Fields!Fnl_Id.Value =4,"Receipt",
-Fields!Fnl_Id.Value =0,"Payment")</Value>
+                                  <Value>Payments</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                   </Style>
@@ -673,11 +665,7 @@ Fields!Fnl_Id.Value =0,"Payment")</Value>
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Switch(Fields!Fnl_Id.Value = 1,Fields!Tot_Pmt_Amt.Value,
-Fields!Fnl_Id.Value =2,Fields!Tot_Rpt_Amt.Value,
-Fields!Fnl_Id.Value =3,Fields!Tot_Rpt_Amt.Value,
-Fields!Fnl_Id.Value =4,Fields!Tot_Pmt_Amt.Value,
-Fields!Fnl_Id.Value =0,Fields!Tot_Rpt_Amt.Value)</Value>
+                                  <Value>=Fields!Tot_Rpt_Amt.Value</Value>
                                   <Style>
                                     <Format>0.00</Format>
                                   </Style>
@@ -711,11 +699,7 @@ Fields!Fnl_Id.Value =0,Fields!Tot_Rpt_Amt.Value)</Value>
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Switch(Fields!Fnl_Id.Value = 1,Fields!Tot_Rpt_Amt.Value,
-Fields!Fnl_Id.Value =2,Fields!Tot_Pmt_Amt.Value,
-Fields!Fnl_Id.Value =3,Fields!Tot_Pmt_Amt.Value,
-Fields!Fnl_Id.Value =4,Fields!Tot_Rpt_Amt.Value,
-Fields!Fnl_Id.Value =0,Fields!Tot_Pmt_Amt.Value)</Value>
+                                  <Value>=Fields!Tot_Pmt_Amt.Value</Value>
                                   <Style>
                                     <Format>0.00</Format>
                                   </Style>
@@ -887,11 +871,7 @@ Fields!Fnl_Id.Value =0,Fields!Tot_Pmt_Amt.Value)</Value>
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Switch(Fields!Fnl_Id.Value = 1,Sum(Fields!Tot_Pmt_Amt.Value),
-Fields!Fnl_Id.Value =2,Sum(Fields!Tot_Rpt_Amt.Value),
-Fields!Fnl_Id.Value =3,Sum(Fields!Tot_Rpt_Amt.Value),
-Fields!Fnl_Id.Value =4,Sum(Fields!Tot_Pmt_Amt.Value),
-Fields!Fnl_Id.Value =0,Sum(Fields!Tot_Rpt_Amt.Value))</Value>
+                                  <Value>=Sum(Fields!Tot_Rpt_Amt.Value)</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                     <Format>0.00</Format>
@@ -926,11 +906,7 @@ Fields!Fnl_Id.Value =0,Sum(Fields!Tot_Rpt_Amt.Value))</Value>
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Switch(Fields!Fnl_Id.Value = 1,Sum(Fields!Tot_Rpt_Amt.Value),
-Fields!Fnl_Id.Value =2,Sum(Fields!Tot_Pmt_Amt.Value),
-Fields!Fnl_Id.Value =3,Sum(Fields!Tot_Pmt_Amt.Value),
-Fields!Fnl_Id.Value =4,Sum(Fields!Tot_Rpt_Amt.Value),
-Fields!Fnl_Id.Value =0,Sum(Fields!Tot_Pmt_Amt.Value))</Value>
+                                  <Value>=Sum(Fields!Tot_Pmt_Amt.Value)</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                     <Format>0.00</Format>
@@ -1104,11 +1080,7 @@ Fields!Fnl_Id.Value =0,Sum(Fields!Tot_Pmt_Amt.Value))</Value>
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Switch(Fields!Fnl_Id.Value = 1,Sum(Fields!Tot_Pmt_Amt.Value),
-Fields!Fnl_Id.Value =2,Sum(Fields!Tot_Rpt_Amt.Value),
-Fields!Fnl_Id.Value =3,Sum(Fields!Tot_Rpt_Amt.Value),
-Fields!Fnl_Id.Value =4,Sum(Fields!Tot_Pmt_Amt.Value),
-Fields!Fnl_Id.Value =0,Sum(Fields!Tot_Rpt_Amt.Value))</Value>
+                                  <Value>=Sum(Fields!Tot_Rpt_Amt.Value)</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                     <Format>0.00</Format>
@@ -1143,11 +1115,7 @@ Fields!Fnl_Id.Value =0,Sum(Fields!Tot_Rpt_Amt.Value))</Value>
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Switch(Fields!Fnl_Id.Value = 1,Sum(Fields!Tot_Rpt_Amt.Value),
-Fields!Fnl_Id.Value =2,Sum(Fields!Tot_Pmt_Amt.Value),
-Fields!Fnl_Id.Value =3,Sum(Fields!Tot_Pmt_Amt.Value),
-Fields!Fnl_Id.Value =4,Sum(Fields!Tot_Rpt_Amt.Value),
-Fields!Fnl_Id.Value =0,Sum(Fields!Tot_Pmt_Amt.Value))</Value>
+                                  <Value>=Sum(Fields!Tot_Pmt_Amt.Value)</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                     <Format>0.00</Format>

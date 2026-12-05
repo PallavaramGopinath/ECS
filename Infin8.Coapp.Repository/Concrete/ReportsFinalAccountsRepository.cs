@@ -25,1027 +25,137 @@ namespace Infin8.Coapp.Repository
         }
 
         // Define this class outside your method to ensure type compatibility between the queries
-        public class LoanQueryResult
-        {
-            public decimal Loan_Id { get; set; }
-            public string? Loan_No { get; set; }
-            public decimal Mem_Id { get; set; }
-            public double Roi { get; set; }
-            public DateTime San_Date { get; set; }
-            public string? MemberNo { get; set; }
-            public string? PerNo { get; set; }
-            public string? MemberName { get; set; }
-            public string? Token_PersonNo { get; set; }
-            public int Loan_Type { get; set; }
-            public long Scheme_Id { get; set; }
-            public string? Scheme_Name { get; set; }
-            public double Prl_OS { get; set; }
-            public double Prl_OB { get; set; }
-            public double Int_OB { get; set; }
-            public double PI_OB { get; set; }
-            public double IOD_OB { get; set; }
-            public double Prl_Sched { get; set; }
-            public double Disb_Amt { get; set; }
-            public double PrlPayment { get; set; }
-            public double PrlColl_Amt { get; set; }
-            public double IntCalc_Amt { get; set; }
-            public double IntColl_Amt { get; set; }
-            public double PICalc_Amt { get; set; }
-            public double PIColl_Amt { get; set; }
-            public double IODCalc_Amt { get; set; }
-            public double IODColl_Amt { get; set; }
-            public double Prl_OD { get; set; }
-            public double Int_Bal { get; set; }
-            public double PI_Bal { get; set; }
-            public double IOD_Bal { get; set; }
-        }
-
-        public class TempDb1
-        {
-            public decimal Led_Id { get; set; }
-            public double OB { get; set; }
-            public double Voc_Rpt { get; set; }
-            public double Voc_Pmt { get; set; }
-        }
         public async Task<List<rptMemberTrn>> GetRptMemberTrnSchedule(DateTime fromDate, DateTime toDate, int trnType, string brCode)
         {
-            List<rptMemberTrn> memTrnList = new();
-            //string sql = "";
-            try
+            var end = toDate.Date.AddDays(1);
+            var paymentBalance = trnType is 1 or 5;
+            var rows = await (from t in CSISContext.Mem_Trn
+                              join m in CSISContext.mem_master on t.Mem_Id equals m.mem_id
+                              join l in CSISContext.Fin_Ledger on t.Led_Id equals l.Led_Id
+                              where t.BrCode == brCode && m.brcode == brCode && l.BrCode == brCode
+                                 && !t.MemTrn_Delete && t.Voc_Status == "V" && t.Trn_Type == trnType && t.Trn_Date < end
+                              group t by new { t.Mem_Id, t.Led_Id, t.Trn_Type, l.Led_Name, m.memberno, m.perno, m.membername } into g
+                              orderby g.Key.Led_Id, g.Key.memberno, g.Key.Mem_Id
+                              select new rptMemberTrn {
+                                  Mem_Id = g.Key.Mem_Id, Led_Id = g.Key.Led_Id, Led_Name = g.Key.Led_Name, Trn_Type = g.Key.Trn_Type,
+                                  MemberNo = g.Key.memberno, PerNo = g.Key.perno, MemberName = g.Key.membername,
+                                  Amt_OB = g.Sum(t => t.Trn_Date < fromDate ? t.Rpt_Amt - t.Pmt_Amt : 0),
+                                  Rpt_Amt = g.Sum(t => t.Trn_Date >= fromDate ? t.Rpt_Amt : 0),
+                                  Pmt_Amt = g.Sum(t => t.Trn_Date >= fromDate ? t.Pmt_Amt : 0)
+                              }).ToListAsync();
+            foreach (var row in rows)
             {
-                #region query
-                //switch (trnType)
-                //{
-                //    case 1: /// member due to
-                //    case 5: /// staff due to
-                //        sql = @"SELECT Mem_Trn.Mem_Id, 
-                //        Mem_Master.memberNo, 
-                //        Mem_Master.PerNo, 
-                //        Mem_Master.memberName,    
-                //        Mem_Trn.Trn_Type, 
-                //        Mem_Trn.Led_Id, 
-                //        CAST(Sum(Mem_Trn.Pmt_Amt) - Sum(Mem_Trn.Rpt_Amt) AS float) AS Amt_OB, 
-                //        CAST(0 as float)  AS Rpt_Amt, 
-                //        CAST(0 as float)  AS Pmt_Amt,
-                //        Fin_Ledger.Led_Name 
-                //        FROM Mem_Trn INNER  JOIN Mem_Master ON Mem_Trn.Mem_Id = Mem_Master.mem_Id 
-                //        INNER JOIN Fin_Ledger ON Mem_Trn.Led_Id = Fin_Ledger.Led_Id 
-                //        WHERE Mem_Trn.MemTrn_Delete = 0 And Mem_Trn.Trn_Date < @fromDate And Mem_Trn.Trn_Type = @trnType 
-                //        GROUP BY Mem_Trn.Mem_Id, Mem_Master.memberNo, Mem_Master.PerNo, Mem_Master.memberName, Mem_Trn.Trn_Type,Mem_Trn.Led_Id,Fin_Ledger.Led_Name
-                //        HAVING Sum(Mem_Trn.Pmt_Amt) - Sum(Mem_Trn.Rpt_Amt) >0";
-
-                //        break;
-                //    case 2: /// member due by
-                //    case 3: /// share capital
-                //    case 6: /// staff due by
-                //        sql = @"SELECT Mem_Trn.Mem_Id, 
-                //        Mem_Master.memberNo, 
-                //        Mem_Master.PerNo, 
-                //        Mem_Master.memberName,    
-                //        Mem_Trn.Trn_Type, 
-                //        Mem_Trn.Led_Id, 
-                //        CAST(Sum(Mem_Trn.Rpt_Amt) - Sum(Mem_Trn.Pmt_Amt) AS float) AS Amt_OB,
-                //        CAST(0 as float)  AS Rpt_Amt,
-                //        CAST(0 as float)  AS Pmt_Amt,
-                //        Fin_Ledger.Led_Name
-                //        FROM Mem_Trn INNER  JOIN Mem_Master ON Mem_Trn.Mem_Id = Mem_Master.mem_Id
-                //        INNER JOIN Fin_Ledger ON Mem_Trn.Led_Id = Fin_Ledger.Led_Id
-                //        WHERE Mem_Trn.MemTrn_Delete = 0 And Mem_Trn.Trn_Date < @fromDate And Mem_Trn.Trn_Type = @trnType
-                //        GROUP BY Mem_Trn.Mem_Id, Mem_Master.memberNo, Mem_Master.PerNo, Mem_Master.memberName, Mem_Trn.Trn_Type,Mem_Trn.Led_Id,Fin_Ledger.Led_Name 
-                //        HAVING Sum(Mem_Trn.Rpt_Amt) - Sum(Mem_Trn.Pmt_Amt) >0";
-                //        break;
-
-                //}
-                //sql += @" UNION
-                //        SELECT Mem_Trn.Mem_Id, 
-                //        Mem_Master.memberNo, 
-                //        Mem_Master.PerNo, 
-                //        Mem_Master.memberName,  
-                //        Mem_Trn.Trn_Type, 
-                //        Mem_Trn.Led_Id, 
-                //        CAST(0 as float) AS Amt_OB,
-                //        Sum(Mem_Trn.Rpt_Amt) AS Rpt_Amt, 
-                //        Sum(Mem_Trn.Pmt_Amt) AS Pmt_Amt,
-                //        Fin_Ledger.Led_Name 
-                //        FROM Mem_Trn INNER  JOIN Mem_Master ON Mem_Trn.Mem_Id = Mem_Master.mem_Id 
-                //        INNER JOIN Fin_Ledger ON Mem_Trn.Led_Id = Fin_Ledger.Led_Id 
-                //        WHERE Mem_Trn.MemTrn_Delete = 0 And Mem_Trn.Trn_Date BETWEEN @fromDate AND @toDate And Mem_Trn.Trn_Type = @trnType
-                //        GROUP BY Mem_Trn.Mem_Id, Mem_Master.memberNo, Mem_Master.PerNo, Mem_Master.memberName, Mem_Trn.Trn_Type,Mem_Trn.Led_Id,Fin_Ledger.Led_Name 
-                //        HAVING  Sum(Mem_Trn.Rpt_Amt) >0 OR Sum(Mem_Trn.Pmt_Amt) >0
-                //        ORDER BY Mem_Trn.Trn_Type, Mem_Trn.Mem_Id,Mem_Trn.Led_Id";
-                //memTrnList = await CSISContext.Database.SqlQueryRaw<rptMemberTrn>(sql
-                //    , new NpgsqlParameter("@trnType", trnType)
-                //    , new NpgsqlParameter("@fromDate", fromDate.Date)
-                //    , new NpgsqlParameter("@toDate", toDate.Date)).ToListAsync();
-                #endregion
-
-                #region linq old
-                //// First part: Get opening balances based on transaction type
-                //var openingBalancesQuery = trnType switch
-                //{
-                //    1 or 5 => // member due to or staff due to
-                //        from memTrn in CSISContext.Mem_Trn
-                //        join memMaster in CSISContext.mem_master on memTrn.Mem_Id equals memMaster.mem_id
-                //        join finLedger in CSISContext.Fin_Ledger on memTrn.Led_Id equals finLedger.Led_Id
-                //        where memTrn.MemTrn_Delete == false && memTrn.Trn_Date < fromDate && memTrn.Trn_Type == trnType &&
-                //        memTrn.BrCode == brCode && memTrn.Voc_Status == "V" &&
-                //        memMaster.brcode == brCode &&
-                //        finLedger.BrCode == brCode 
-                //        group new { memTrn, memMaster, finLedger } by new
-                //        {
-                //            memTrn.Mem_Id,
-                //            memMaster.memberno,
-                //            memMaster.perno,
-                //            memMaster.membername,
-                //            memTrn.Trn_Type,
-                //            memTrn.Led_Id,
-                //            finLedger.Led_Name
-                //        } into g
-                //        let difference = g.Sum(x => x.memTrn.Pmt_Amt) - g.Sum(x => x.memTrn.Rpt_Amt)
-                //        where difference > 0
-                //        select new rptMemberTrn
-                //        {
-                //            Mem_Id = g.Key.Mem_Id,
-                //            MemberNo = g.Key.memberno,
-                //            PerNo = g.Key.perno,
-                //            MemberName = g.Key.membername,
-                //            Trn_Type = g.Key.Trn_Type,
-                //            Led_Id = g.Key.Led_Id,
-                //            Amt_OB = (float)(g.Sum(x => x.memTrn.Pmt_Amt) - g.Sum(x => x.memTrn.Rpt_Amt)),
-                //            Rpt_Amt = 0f,
-                //            Pmt_Amt = 0f,
-                //            Led_Name = g.Key.Led_Name
-                //        },
-
-                //    2 or 3 or 6 => // member due by, share capital, or staff due by
-                //        from memTrn in CSISContext.Mem_Trn
-                //        join memMaster in CSISContext.mem_master on memTrn.Mem_Id equals memMaster.mem_id
-                //        join finLedger in CSISContext.Fin_Ledger on memTrn.Led_Id equals finLedger.Led_Id
-                //        where memTrn.MemTrn_Delete == false 
-                //        && memTrn.Voc_Status == "V"
-                //        && memTrn.Trn_Date < fromDate && memTrn.Trn_Type == trnType &&
-                //        memTrn.BrCode == brCode &&
-                //        memMaster.brcode == brCode &&
-                //        finLedger.BrCode == brCode
-                //        group new { memTrn, memMaster, finLedger } by new
-                //        {
-                //            memTrn.Mem_Id,
-                //            memMaster.memberno,
-                //            memMaster.perno,
-                //            memMaster.membername,
-                //            memTrn.Trn_Type,
-                //            memTrn.Led_Id,
-                //            finLedger.Led_Name
-                //        } into g
-                //        let difference = g.Sum(x => x.memTrn.Rpt_Amt) - g.Sum(x => x.memTrn.Pmt_Amt)
-                //        where difference > 0
-                //        select new rptMemberTrn
-                //        {
-                //            Mem_Id = g.Key.Mem_Id,
-                //            MemberNo = g.Key.memberno,
-                //            PerNo = g.Key.perno,
-                //            MemberName = g.Key.membername,
-                //            Trn_Type = g.Key.Trn_Type,
-                //            Led_Id = g.Key.Led_Id,
-                //            Amt_OB = (float)(g.Sum(x => x.memTrn.Rpt_Amt) - g.Sum(x => x.memTrn.Pmt_Amt)),
-                //            Rpt_Amt = 0f,
-                //            Pmt_Amt = 0f,
-                //            Led_Name = g.Key.Led_Name
-                //        },
-
-                //    _ => Enumerable.Empty<rptMemberTrn>()
-                //};
-
-                //// Second part: Get transactions between from and to dates
-                //var transactionsQuery =
-                //    from memTrn in CSISContext.Mem_Trn
-                //    join memMaster in CSISContext.mem_master on memTrn.Mem_Id equals memMaster.mem_id
-                //    join finLedger in CSISContext.Fin_Ledger on memTrn.Led_Id equals finLedger.Led_Id
-                //    where memTrn.MemTrn_Delete == false &&
-                //          memTrn.Trn_Date >= fromDate &&
-                //          memTrn.Trn_Date <= toDate &&
-                //          memTrn.Trn_Type == trnType && memTrn.Voc_Status == "V" &&
-                //          memTrn.BrCode == brCode &&
-                //          memMaster.brcode == brCode &&
-                //          finLedger.BrCode == brCode
-                //    group new { memTrn, memMaster, finLedger } by new
-                //    {
-                //        memTrn.Mem_Id,
-                //        memMaster.memberno,
-                //        memMaster.perno,
-                //        memMaster.membername,
-                //        memTrn.Trn_Type,
-                //        memTrn.Led_Id,
-                //        finLedger.Led_Name
-                //    } into g
-                //    where g.Sum(x => x.memTrn.Rpt_Amt) > 0 || g.Sum(x => x.memTrn.Pmt_Amt) > 0
-                //    select new rptMemberTrn
-                //    {
-                //        Mem_Id = g.Key.Mem_Id,
-                //        MemberNo = g.Key.memberno,
-                //        PerNo = g.Key.perno,
-                //        MemberName = g.Key.membername,
-                //        Trn_Type = g.Key.Trn_Type,
-                //        Led_Id = g.Key.Led_Id,
-                //        Amt_OB = 0f,
-                //        Rpt_Amt = (float)g.Sum(x => x.memTrn.Rpt_Amt),
-                //        Pmt_Amt = (float)g.Sum(x => x.memTrn.Pmt_Amt),
-                //        Led_Name = g.Key.Led_Name
-                //    };
-
-                //// Union the queries and order the results
-                //var combinedQuery = openingBalancesQuery.Union(transactionsQuery)
-                //    .OrderBy(r => r.Trn_Type)
-                //    .ThenBy(r => r.Mem_Id)
-                //    .ThenBy(r => r.Led_Id);
-
-                //// Execute the query and get results
-                //// Since we're working with Entity Framework Core, we need to add the right async method
-                //memTrnList = await combinedQuery.AsQueryable().ToListAsync();
-
-                //// Alternatively, if ToListAsync() is still not available, use one of these approaches:
-                //// Option 1: If using Entity Framework Core, make sure to add the Microsoft.EntityFrameworkCore namespace
-                //// using Microsoft.EntityFrameworkCore;
-                //// memTrnList = await EntityFrameworkQueryableExtensions.ToListAsync(combinedQuery);
-
-                //// Option 2: If ToListAsync is not available at all, use synchronous version
-                //// memTrnList = combinedQuery.ToList();
-
-                //memTrnList = (from mem in memTrnList
-                //              group mem by new
-                //              {
-                //                  mem.Mem_Id,
-                //                  mem.MemberNo,
-                //                  mem.PerNo,
-                //                  mem.MemberName,
-                //                  mem.Trn_Type,
-                //                  mem.Led_Id,
-                //                  mem.Led_Name
-                //              } into g
-                //              select new rptMemberTrn
-                //              {
-                //                  Mem_Id = g.Key.Mem_Id,
-                //                  MemberNo = g.Key.MemberNo,
-                //                  PerNo = g.Key.PerNo,
-                //                  MemberName = g.Key.MemberName,
-                //                  Trn_Type = g.Key.Trn_Type,
-                //                  Led_Id = g.Key.Led_Id,
-                //                  Led_Name = g.Key.Led_Name,
-                //                  Amt_OB = g.Sum(trn => trn.Amt_OB),
-                //                  Rpt_Amt = g.Sum(trn => trn.Rpt_Amt),
-                //                  Pmt_Amt = g.Sum(trn => trn.Pmt_Amt)
-                //              }).ToList();
-                #endregion
-
-                #region linq new
-                IQueryable<rptMemberTrn> openingBalancesQuery = null;
-
-                if (trnType == 1 || trnType == 5) // member due to or staff due to
-                {
-                    openingBalancesQuery = from memTrn in CSISContext.Mem_Trn
-                                           join memMaster in CSISContext.mem_master on memTrn.Mem_Id equals memMaster.mem_id
-                                           join finLedger in CSISContext.Fin_Ledger on memTrn.Led_Id equals finLedger.Led_Id
-                                           where memTrn.MemTrn_Delete == false && memTrn.Trn_Date < fromDate && memTrn.Trn_Type == trnType &&
-                                           memTrn.BrCode == brCode && 
-                                           memMaster.brcode == brCode &&
-                                           finLedger.BrCode == brCode
-                                           group new { memTrn, memMaster, finLedger } by new
-                                           {
-                                               memTrn.Mem_Id,
-                                               memMaster.memberno,
-                                               memMaster.perno,
-                                               memMaster.membername,
-                                               memTrn.Trn_Type,
-                                               memTrn.Led_Id,
-                                               finLedger.Led_Name
-                                           } into g
-                                           where g.Sum(x => x.memTrn.Pmt_Amt) - g.Sum(x => x.memTrn.Rpt_Amt) > 0
-                                           select new rptMemberTrn
-                                           {
-                                               Mem_Id = g.Key.Mem_Id,
-                                               MemberNo = g.Key.memberno,
-                                               PerNo = g.Key.perno,
-                                               MemberName = g.Key.membername,
-                                               Trn_Type = g.Key.Trn_Type,
-                                               Led_Id = g.Key.Led_Id,
-                                               Amt_OB = (float)(g.Sum(x => x.memTrn.Pmt_Amt) - g.Sum(x => x.memTrn.Rpt_Amt)),
-                                               Rpt_Amt = 0f,
-                                               Pmt_Amt = 0f,
-                                               Led_Name = g.Key.Led_Name
-                                           };
-                }
-                else if (trnType == 2 || trnType == 3 || trnType == 6) // member due by, share capital, or staff due by
-                {
-                    openingBalancesQuery = from memTrn in CSISContext.Mem_Trn
-                                           join memMaster in CSISContext.mem_master on memTrn.Mem_Id equals memMaster.mem_id
-                                           join finLedger in CSISContext.Fin_Ledger on memTrn.Led_Id equals finLedger.Led_Id
-                                           where memTrn.MemTrn_Delete == false && memTrn.Voc_Status == "V" &&
-                                           memTrn.Trn_Date < fromDate && memTrn.Trn_Type == trnType &&
-                                           memTrn.BrCode == brCode &&
-                                           memMaster.brcode == brCode &&
-                                           finLedger.BrCode == brCode
-                                           group new { memTrn, memMaster, finLedger } by new
-                                           {
-                                               memTrn.Mem_Id,
-                                               memMaster.memberno,
-                                               memMaster.perno,
-                                               memMaster.membername,
-                                               memTrn.Trn_Type,
-                                               memTrn.Led_Id,
-                                               finLedger.Led_Name
-                                           } into g
-                                           where g.Sum(x => x.memTrn.Rpt_Amt) - g.Sum(x => x.memTrn.Pmt_Amt) > 0
-                                           select new rptMemberTrn
-                                           {
-                                               Mem_Id = g.Key.Mem_Id,
-                                               MemberNo = g.Key.memberno,
-                                               PerNo = g.Key.perno,
-                                               MemberName = g.Key.membername,
-                                               Trn_Type = g.Key.Trn_Type,
-                                               Led_Id = g.Key.Led_Id,
-                                               Amt_OB = (float)(g.Sum(x => x.memTrn.Rpt_Amt) - g.Sum(x => x.memTrn.Pmt_Amt)),
-                                               Rpt_Amt = 0f,
-                                               Pmt_Amt = 0f,
-                                               Led_Name = g.Key.Led_Name
-                                           };
-                }
-                else
-                {
-                    // Create an empty EF queryable instead of Enumerable.Empty
-                    openingBalancesQuery = CSISContext.Mem_Trn.Where(x => false).Select(x => new rptMemberTrn
-                    {
-                        Mem_Id = 0,
-                        MemberNo = "",
-                        PerNo = "",
-                        MemberName = "",
-                        Trn_Type = 0,
-                        Led_Id = 0,
-                        Amt_OB = 0f,
-                        Rpt_Amt = 0f,
-                        Pmt_Amt = 0f,
-                        Led_Name = ""
-                    });
-                }
-
-                // Your existing transactionsQuery...
-                var transactionsQuery =
-                    from memTrn in CSISContext.Mem_Trn
-                    join memMaster in CSISContext.mem_master on memTrn.Mem_Id equals memMaster.mem_id
-                    join finLedger in CSISContext.Fin_Ledger on memTrn.Led_Id equals finLedger.Led_Id
-                    where memTrn.MemTrn_Delete == false &&
-                          memTrn.Trn_Date >= fromDate &&
-                          memTrn.Trn_Date <= toDate &&
-                          memTrn.Trn_Type == trnType && 
-                          memTrn.BrCode == brCode &&
-                          memMaster.brcode == brCode &&
-                          finLedger.BrCode == brCode
-                    group new { memTrn, memMaster, finLedger } by new
-                    {
-                        memTrn.Mem_Id,
-                        memMaster.memberno,
-                        memMaster.perno,
-                        memMaster.membername,
-                        memTrn.Trn_Type,
-                        memTrn.Led_Id,
-                        finLedger.Led_Name
-                    } into g
-                    where g.Sum(x => x.memTrn.Rpt_Amt) > 0 || g.Sum(x => x.memTrn.Pmt_Amt) > 0
-                    select new rptMemberTrn
-                    {
-                        Mem_Id = g.Key.Mem_Id,
-                        MemberNo = g.Key.memberno,
-                        PerNo = g.Key.perno,
-                        MemberName = g.Key.membername,
-                        Trn_Type = g.Key.Trn_Type,
-                        Led_Id = g.Key.Led_Id,
-                        Amt_OB = 0f,
-                        Rpt_Amt = (float)g.Sum(x => x.memTrn.Rpt_Amt),
-                        Pmt_Amt = (float)g.Sum(x => x.memTrn.Pmt_Amt),
-                        Led_Name = g.Key.Led_Name
-                    };
-
-                // Union the queries and order the results
-                var combinedQuery = openingBalancesQuery.Union(transactionsQuery)
-                    .OrderBy(r => r.Trn_Type)
-                    .ThenBy(r => r.Mem_Id)
-                    .ThenBy(r => r.Led_Id);
-
-                // Now this should work with async
-                memTrnList = await combinedQuery.ToListAsync();
-                #endregion 
-
-                foreach (var trn in memTrnList)
-                {
-                    switch (trn.Trn_Type)
-                    {
-                        case 1: /// member due to
-                        case 5: /// staff due to
-                            trn.Amt_CB += trn.Amt_OB + Convert.ToDouble(trn.Pmt_Amt) - Convert.ToDouble(trn.Rpt_Amt);
-                            break;
-                        case 2: /// member due by
-                        case 3: /// share capital
-                        case 6: /// staff due by
-                            trn.Amt_CB += trn.Amt_OB + Convert.ToDouble(trn.Rpt_Amt) - Convert.ToDouble(trn.Pmt_Amt);
-                            break;
-                    }
-                }
+                if (paymentBalance) row.Amt_OB = -row.Amt_OB;
+                var movement = row.Rpt_Amt - row.Pmt_Amt;
+                row.Amt_CB = row.Amt_OB + (paymentBalance ? -movement : movement);
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine("Error in fecthing member transaction data " + ex.Message);
-                memTrnList = new();
-            }
-            return memTrnList;
+            return rows.Where(r => Math.Round(r.Amt_OB, 2) != 0 || Math.Round(r.Rpt_Amt, 2) != 0 || Math.Round(r.Pmt_Amt, 2) != 0).ToList();
         }
 
         public async Task<List<rptFALoanOutstanding>> GetLoanOutstandingForFA_HL(DateTime fromDate, DateTime toDate, int loanType, string brCode)
         {
-            List<rptFALoanOutstanding> loanList = new List<rptFALoanOutstanding>();
-            try
+            var end = toDate.Date.AddDays(1);
+            var postings = from t in CSISContext.Loan_Trn
+                           join m in CSISContext.Loan_Master on t.Loan_Id equals m.Loan_Id
+                           where t.BrCode == brCode && m.BrCode == brCode && !t.TrnTr_Delete && t.Voc_Status == "V"
+                              && !m.Loan_Delete && m.Loan_Type == loanType && t.Trn_Date < end
+                           select new { t, m };
+            var grouped = await (from p in postings
+                                 join h in CSISContext.mem_master on p.m.Mem_Id equals h.mem_id
+                                 join s in CSISContext.Loan_Schemes on p.m.Scheme_Id equals s.Scheme_Id
+                                 where h.brcode == brCode && s.BrCode == brCode
+                                 group p.t by new { p.m.Loan_Id, p.m.Loan_No, p.m.San_Date, p.m.Roi, p.m.Prl_Prd,
+                                     p.m.Mem_Id, p.m.Scheme_Id, s.Scheme_Name, h.office_id, h.memberno, h.membername, h.perno, h.token_personno } into g
+                                 orderby g.Key.Scheme_Id, g.Key.Loan_No, g.Key.Loan_Id
+                                 select new {
+                                     g.Key, InPeriod = g.Count(t => t.Trn_Date >= fromDate),
+                                     PrincipalOB = g.Sum(t => t.Trn_Date < fromDate ? t.Disb_Amt - t.PrlColl_Amt : 0),
+                                     InterestOB = g.Sum(t => t.Trn_Date < fromDate ? t.IntCalc_Amt - t.IntColl_Amt : 0),
+                                     PenalOB = g.Sum(t => t.Trn_Date < fromDate ? t.PICalc_Amt - t.PIColl_Amt : 0),
+                                     IodOB = g.Sum(t => t.Trn_Date < fromDate ? t.IODCalc_Amt - t.IODColl_Amt : 0),
+                                     Disbursed = g.Sum(t => t.Disb_Amt), Collected = g.Sum(t => t.PrlColl_Amt),
+                                     Demand = g.Sum(t => t.Prl_Sched), PeriodDemand = g.Sum(t => t.Trn_Date >= fromDate ? t.Prl_Sched : 0),
+                                     Issued = g.Sum(t => t.Trn_Date >= fromDate ? t.Disb_Amt : 0),
+                                     Receipts = g.Sum(t => t.Trn_Date >= fromDate ? t.PrlColl_Amt : 0),
+                                     Interest = g.Sum(t => t.Trn_Date >= fromDate ? t.IntCalc_Amt : 0),
+                                     InterestPaid = g.Sum(t => t.Trn_Date >= fromDate ? t.IntColl_Amt : 0),
+                                     Penal = g.Sum(t => t.Trn_Date >= fromDate ? t.PICalc_Amt : 0),
+                                     PenalPaid = g.Sum(t => t.Trn_Date >= fromDate ? t.PIColl_Amt : 0),
+                                     Iod = g.Sum(t => t.Trn_Date >= fromDate ? t.IODCalc_Amt : 0),
+                                     IodPaid = g.Sum(t => t.Trn_Date >= fromDate ? t.IODColl_Amt : 0),
+                                     DisbDate = g.Max(t => t.Disb_Date), LastIssue = g.Max(t => t.Disb_Amt > 0 ? (DateTime?)t.Trn_Date : null),
+                                     InterestDate = g.Max(t => t.IntCalc_Date), PenalDate = g.Max(t => t.PICalc_Date),
+                                     LastCharge = g.Max(t => t.IntCalc_Amt > 0 ? t.IntCalc_Date : null)
+                                 }).ToListAsync();
+            var instalmentLoan = loanType is 1 or 6;
+            var demands = instalmentLoan ? await postings.Where(p => p.t.Prl_Sched > 0)
+                .OrderBy(p => p.t.Due_Date ?? p.t.Trn_Date)
+                .Select(p => new { p.t.Loan_Id, Date = p.t.Due_Date ?? p.t.Trn_Date, p.t.Prl_Sched }).ToListAsync() : [];
+            var byLoan = demands.ToLookup(d => d.Loan_Id);
+            var maturities = loanType is 3 or 4 ? await (
+                from link in CSISContext.Lien_Trn
+                join td in CSISContext.TermDeposit_Master on link.TD_Id equals td.TD_Id
+                where link.BrCode == brCode && td.BrCode == brCode && !link.LienTr_Delete && !td.TD_Delete
+                group td by link.Loan_Id into g select new { Id = g.Key, Due = g.Min(td => td.MaturityDate) }
+            ).ToDictionaryAsync(x => x.Id, x => x.Due) : [];
+
+            var offices = await CSISContext.Refer_Data.Where(x => x.BrCode == brCode)
+                .ToDictionaryAsync(x => x.ReferId, x => x.ReferName);
+            List<rptFALoanOutstanding> rows = [];
+            foreach (var g in grouped)
             {
-                #region query
-                //loanList = await CSISContext.Database.SqlQueryRaw<rptFALoanOutstanding>(
-                //        @"With Dt1
-                //        AS
-                //        (
-                //            SELECT Loan_Trn.Loan_id, 
-                //            Loan_Master.Loan_No,
-                //            Loan_Master.Mem_Id,
-                //            Loan_Master.roi,
-                //            Loan_Master.San_date,
-                //            Mem_Master.memberNo,
-                //            Mem_Master.PerNo,
-                //            Mem_Master.memberName,
-                //            Mem_Master.Token_PersonNo,
-                //            Loan_Master.Loan_Type,
-                //            Loan_Master.Scheme_Id,
-                //            Loan_Schemes.Scheme_Name,
-                //            Sum(Loan_Trn.Disb_Amt)  - Sum(Loan_Trn.PrlColl_Amt) AS Prl_OS,
-                //            Sum(Loan_Trn.Disb_Amt)  - Sum(Loan_Trn.PrlColl_Amt) AS Prl_OB,
-                //            Sum(Loan_Trn.IntCalc_Amt)  - Sum(Loan_Trn.IntColl_Amt) AS Int_OB,
-                //            Sum(Loan_Trn.PICalc_Amt) - Sum(Loan_Trn.PIColl_Amt) AS PI_OB,
-                //            ISNULL(Sum(Loan_Trn.IODCalc_Amt) - Sum(Loan_Trn.IODColl_Amt),0) AS IOD_OB,
-                //            CAST(0 AS float) AS Prl_Sched,
-                //            Sum(Loan_Trn.Disb_Amt) AS Disb_Amt,
-                //            CAST(0 AS float) AS PrlPayment, 
-                //            CAST(0 AS float) AS PrlColl_Amt,
-                //            CAST(0 AS float) AS IntCalc_Amt,
-                //            CAST(0 AS float) AS IntColl_Amt,
-                //            CAST(0 AS float) AS PICalc_Amt,
-                //            CAST(0 AS float) AS PIColl_Amt,
-                //            CAST(0 AS float) AS IODCalc_Amt,
-                //            CAST(0 AS float) AS IODColl_Amt,
-                //            Sum(Loan_Trn.Prl_Sched) - Sum(Loan_Trn.PrlColl_Amt) AS Prl_OD,
-                //            CAST(0 AS float) AS Int_Bal,
-                //            CAST(0 AS float) AS PI_Bal,
-                //            CAST(0 AS float) AS IOD_Bal
-                //            From Loan_Trn INNER JOIN Loan_Master ON Loan_Trn.Loan_id = Loan_Master.Loan_id 
-                //            INNER JOIN Mem_Master ON Loan_Master.Mem_Id = Mem_Master.mem_Id 
-                //            INNER JOIN Loan_Schemes ON Loan_Master.Scheme_Id = Loan_Schemes.Scheme_Id 
-                //            WHERE Loan_Trn.TrnTr_Delete = 0 AND CAST(Loan_Trn.Trn_Date as date) <@fromDate
-                //            GROUP BY Loan_Trn.Loan_id,Loan_Master.Loan_Type,Loan_Master.Loan_No,Loan_Master.Mem_Id,Loan_Master.roi,Loan_Master.San_date,Mem_Master.memberNo,Mem_Master.PerNo,Mem_Master.memberName,Mem_Master.Token_PersonNo,Loan_Master.Scheme_Id,Loan_Schemes.Scheme_Name  
-                //            HAVING Loan_Master.Loan_Type = @loanType AND (Sum(Loan_Trn.Disb_Amt) - Sum(Loan_Trn.PrlColl_Amt) >0 
-                //            OR Sum(Loan_Trn.IntCalc_Amt) - Sum(Loan_Trn.IntColl_Amt) >0 
-                //            OR Sum(Loan_Trn.PICalc_Amt) - Sum(Loan_Trn.PIColl_Amt) >0 
-                //            OR Sum(Loan_Trn.IODCalc_Amt) - Sum(Loan_Trn.IODColl_Amt) >0)
-                //        UNION
-                //            SELECT Loan_Trn.Loan_id, 
-                //            Loan_Master.Loan_No,
-                //            Loan_Master.Mem_Id,
-                //            Loan_Master.roi,
-                //            Loan_Master.San_date,
-                //            Mem_Master.memberNo,
-                //            Mem_Master.PerNo,
-                //            Mem_Master.memberName,
-                //            Mem_Master.Token_PersonNo,
-                //            Loan_Master.Loan_Type,
-                //            Loan_Master.Scheme_Id,
-                //            Loan_Schemes.Scheme_Name,
-                //            Sum(Loan_Trn.Disb_Amt)  - Sum(Loan_Trn.PrlColl_Amt) AS Prl_OS,
-                //            CAST(0 as float) AS Prl_OB,
-                //            CAST(0 as float) AS Int_OB,
-                //            CAST(0 as float) AS PI_OB,
-                //            CAST(0 as float) AS IOD_OB,
-                //            Sum(Loan_Trn.Prl_Sched) AS Prl_Sched,
-                //            Sum(Loan_Trn.Disb_Amt) AS Disb_Amt, 
-                //            Sum(Loan_Trn.Disb_Amt) AS PrlPayment,
-                //            Sum(Loan_Trn.PrlColl_Amt) AS PrlColl_Amt,
-                //            Sum(Loan_Trn.IntCalc_Amt) AS IntCalc_Amt,
-                //            Sum(Loan_Trn.IntColl_Amt) AS IntColl_Amt,
-                //            Sum(Loan_Trn.PICalc_Amt) AS PICalc_Amt,
-                //            Sum(Loan_Trn.PIColl_Amt) AS PIColl_Amt,
-                //            ISNULL(Sum(Loan_Trn.IODCalc_Amt),0) AS IODCalc_Amt,
-                //            ISNULL(Sum(Loan_Trn.IODColl_Amt),0) AS IODColl_Amt,
-                //            Sum(Loan_Trn.Prl_Sched) - Sum(Loan_Trn.PrlColl_Amt) AS Prl_OD,
-                //            Sum(Loan_Trn.IntCalc_Amt) - Sum(Loan_Trn.IntColl_Amt) AS Int_Bal,
-                //            Sum(Loan_Trn.PICalc_Amt) - Sum(Loan_Trn.PIColl_Amt) AS PI_Bal,
-                //            ISNULL(Sum(Loan_Trn.IODCalc_Amt)  - Sum(Loan_Trn.IODColl_Amt),0) AS IOD_Bal
-                //            FROM Loan_Trn INNER JOIN Loan_Master ON Loan_Trn.Loan_id = Loan_Master.Loan_id 
-                //            INNER JOIN Mem_Master ON Loan_Master.Mem_Id = Mem_Master.mem_Id 
-                //            INNER JOIN Loan_Schemes ON Loan_Master.Scheme_Id = Loan_Schemes.Scheme_Id 
-                //            Where Loan_Trn.TrnTr_Delete = 0 AND CAST(Loan_Trn.Trn_Date as date) BETWEEN @fromDate AND @toDate AND Loan_Master.Loan_Type = @loanType 
-                //            GROUP BY Loan_Trn.Loan_id,Loan_Master.Loan_Type,Loan_Master.Loan_No,Loan_Master.Mem_Id,Loan_Master.roi,Loan_Master.San_date,Mem_Master.memberNo,Mem_Master.PerNo,Mem_Master.memberName,Mem_Master.Token_PersonNo,Loan_Master.Scheme_Id,Loan_Schemes.Scheme_Name
-                //        )
-                //        SELECT Loan_id, Loan_No,San_date,Mem_Id, roi,memberNo, PerNo, memberNo,memberName, Token_PersonNo, Scheme_Id, Scheme_Name, 
-                //            Sum(Prl_OS) AS Prl_OS, Sum(Prl_OB) AS Prl_OB, Sum(Int_OB) AS Int_OB, Sum(PI_OB) AS PI_OB, Sum(IOD_OB) AS IOD_OB, Sum(Prl_Sched) AS Prl_Sched,
-                //            Sum(Disb_Amt) AS Disb_Amt, Sum(PrlPayment) AS PrlPayment, Sum(PrlColl_Amt) AS PrlColl_Amt, 
-                //            Sum(IntCalc_Amt) AS IntCalc_Amt, Sum(IntColl_Amt) AS IntColl_Amt , 
-                //            Sum(PICalc_Amt) AS PICalc_Amt, Sum(PIColl_Amt)AS PIColl_Amt,
-                //            Sum(IODCalc_Amt) AS IODCalc_Amt, Sum(IODColl_Amt)AS IODColl_Amt,
-                //            Sum(Prl_OD) AS Prl_OD,
-                //            Sum(Int_Bal) AS Int_Bal,
-                //            Sum(PI_Bal) AS PI_Bal,
-                //            Sum(IOD_Bal) AS IOD_Bal
-                //                FROM Dt1
-                //                GROUP BY Loan_id,Loan_Type,Loan_No,San_date,Mem_Id,roi,memberNo,PerNo,memberName,Token_PersonNo,Scheme_Id,Scheme_Name"
-                //        , new NpgsqlParameter("@fromDate", fromDate.ToString("yyyy-MM-dd"))
-                //        , new NpgsqlParameter("@toDate", toDate.ToString("yyyy-MM-dd"))
-                //        , new NpgsqlParameter("@loanType", loanType)).ToListAsync();
-                //loanList = loanList.Where(x => x.Loan_Id == 2098).ToList();
-                #endregion
-
-                #region linq commented
-                // First, define the data we need for our CTE equivalent - we'll use anonymous types for this
-                // Part 1 of the CTE - data before fromDate
-                // var beforeFromDateQuery =
-                //     from loanTrn in CSISContext.Loan_Trn
-                //     join loanMaster in CSISContext.Loan_Master on loanTrn.Loan_Id equals loanMaster.Loan_Id
-                //     join memMaster in CSISContext.mem_master on loanMaster.Mem_Id equals memMaster.mem_id
-                //     join loanSchemes in CSISContext.Loan_Schemes on loanMaster.Scheme_Id equals loanSchemes.Scheme_Id
-                //     where loanTrn.TrnTr_Delete == false &&
-                //           loanTrn.Trn_Date.Date < fromDate.Date &&
-                //           loanMaster.Loan_Type == loanType
-                //     group new { loanTrn, loanMaster, memMaster, loanSchemes } by new
-                //     {
-                //         loanTrn.Loan_Id,
-                //         loanMaster.Loan_No,
-                //         loanMaster.Mem_Id,
-                //         loanMaster.Roi,
-                //         loanMaster.San_Date,
-                //         memMaster.memberno,
-                //         memMaster.perno,
-                //         memMaster.membername,
-                //         memMaster.token_personno,
-                //         loanMaster.Loan_Type,
-                //         loanMaster.Scheme_Id,
-                //         loanSchemes.Scheme_Name
-                //     } into g
-                //     let prlOS = g.Sum(x => x.loanTrn.Disb_Amt) - g.Sum(x => x.loanTrn.PrlColl_Amt)
-                //     let intOB = g.Sum(x => x.loanTrn.IntCalc_Amt) - g.Sum(x => x.loanTrn.IntColl_Amt)
-                //     let piOB = g.Sum(x => x.loanTrn.PICalc_Amt) - g.Sum(x => x.loanTrn.PIColl_Amt)
-                //     let iodOB = g.Sum(x => x.loanTrn.IODCalc_Amt) - g.Sum(x => x.loanTrn.IODColl_Amt)
-                //     where prlOS > 0 || intOB > 0 || piOB > 0 || iodOB > 0
-                //     select new
-                //     {
-                //         g.Key.Loan_Id,
-                //         g.Key.Loan_No,
-                //         g.Key.Mem_Id,
-                //         g.Key.Roi,
-                //         g.Key.San_Date,
-                //         g.Key.memberno,
-                //         g.Key.perno,
-                //         g.Key.membername,
-                //         g.Key.token_personno,
-                //         g.Key.Loan_Type,
-                //         g.Key.Scheme_Id,
-                //         g.Key.Scheme_Name,
-                //         Prl_OS = prlOS,
-                //         Prl_OB = prlOS,
-                //         Int_OB = intOB,
-                //         PI_OB = piOB,
-                //         IOD_OB = iodOB,
-                //         Prl_Sched = 0f,
-                //         Disb_Amt = g.Sum(x => x.loanTrn.Disb_Amt),
-                //         PrlPayment = 0f,
-                //         PrlColl_Amt = 0f,
-                //         IntCalc_Amt = 0f,
-                //         IntColl_Amt = 0f,
-                //         PICalc_Amt = 0f,
-                //         PIColl_Amt = 0f,
-                //         IODCalc_Amt = 0f,
-                //         IODColl_Amt = 0f,
-                //         Prl_OD = g.Sum(x => x.loanTrn.Prl_Sched) - g.Sum(x => x.loanTrn.PrlColl_Amt),
-                //         Int_Bal = 0f,
-                //         PI_Bal = 0f,
-                //         IOD_Bal = 0f
-                //     };
-
-                // // Part 2 of the CTE - data between fromDate and toDate
-                // var betweenDatesQuery =
-                //     from loanTrn in CSISContext.Loan_Trn
-                //     join loanMaster in CSISContext.Loan_Master on loanTrn.Loan_Id equals loanMaster.Loan_Id
-                //     join memMaster in CSISContext.mem_master on loanMaster.Mem_Id equals memMaster.mem_id
-                //     join loanSchemes in CSISContext.Loan_Schemes on loanMaster.Scheme_Id equals loanSchemes.Scheme_Id
-                //     where loanTrn.TrnTr_Delete == false &&
-                //           loanTrn.Trn_Date.Date >= fromDate.Date &&
-                //           loanTrn.Trn_Date.Date <= toDate.Date &&
-                //           loanMaster.Loan_Type == loanType
-                //     group new { loanTrn, loanMaster, memMaster, loanSchemes } by new
-                //     {
-                //         loanTrn.Loan_Id,
-                //         loanMaster.Loan_No,
-                //         loanMaster.Mem_Id,
-                //         loanMaster.Roi,
-                //         loanMaster.San_Date,
-                //         memMaster.memberno,
-                //         memMaster.perno,
-                //         memMaster.membername,
-                //         memMaster.token_personno,
-                //         loanMaster.Loan_Type,
-                //         loanMaster.Scheme_Id,
-                //         loanSchemes.Scheme_Name
-                //     } into g
-                //     select new
-                //     {
-                //         g.Key.Loan_Id,
-                //         g.Key.Loan_No,
-                //         g.Key.Mem_Id,
-                //         g.Key.Roi,
-                //         g.Key.San_Date,
-                //         g.Key.memberno,
-                //         g.Key.perno,
-                //         g.Key.membername,
-                //         g.Key.token_personno,
-                //         g.Key.Loan_Type,
-                //         g.Key.Scheme_Id,
-                //         g.Key.Scheme_Name,
-                //         Prl_OS = g.Sum(x => x.loanTrn.Disb_Amt) - g.Sum(x => x.loanTrn.PrlColl_Amt),
-                //         Prl_OB = 0f,
-                //         Int_OB = 0f,
-                //         PI_OB = 0f,
-                //         IOD_OB = 0f,
-                //         Prl_Sched = g.Sum(x => x.loanTrn.Prl_Sched),
-                //         Disb_Amt = g.Sum(x => x.loanTrn.Disb_Amt),
-                //         PrlPayment = g.Sum(x => x.loanTrn.Disb_Amt),
-                //         PrlColl_Amt = g.Sum(x => x.loanTrn.PrlColl_Amt),
-                //         IntCalc_Amt = g.Sum(x => x.loanTrn.IntCalc_Amt),
-                //         IntColl_Amt = g.Sum(x => x.loanTrn.IntColl_Amt),
-                //         PICalc_Amt = g.Sum(x => x.loanTrn.PICalc_Amt),
-                //         PIColl_Amt = g.Sum(x => x.loanTrn.PIColl_Amt),
-                //         IODCalc_Amt = g.Sum(x => x.loanTrn.IODCalc_Amt),
-                //         IODColl_Amt = g.Sum(x => x.loanTrn.IODColl_Amt),
-                //         Prl_OD = g.Sum(x => x.loanTrn.Prl_Sched) - g.Sum(x => x.loanTrn.PrlColl_Amt),
-                //         Int_Bal = g.Sum(x => x.loanTrn.IntCalc_Amt) - g.Sum(x => x.loanTrn.IntColl_Amt),
-                //         PI_Bal = g.Sum(x => x.loanTrn.PICalc_Amt) - g.Sum(x => x.loanTrn.PIColl_Amt),
-                //         IOD_Bal = g.Sum(x => x.loanTrn.IODCalc_Amt) - g.Sum(x => x.loanTrn.IODColl_Amt)
-                //     };
-
-                // // Union the two queries to create the equivalent of the CTE
-
-                //var combinedQuery = beforeFromDateQuery.Union(betweenDatesQuery);
-
-
-                // // Finally, apply the aggregation on the combined result
-                // var finalQuery =
-                //     from data in combinedQuery
-                //     group data by new
-                //     {
-                //         data.Loan_id,
-                //         data.Loan_No,
-                //         data.Mem_Id,
-                //         data.roi,
-                //         data.San_date,
-                //         data.memberNo,
-                //         data.PerNo,
-                //         data.memberName,
-                //         data.Token_PersonNo,
-                //         data.Scheme_Id,
-                //         data.Scheme_Name
-                //     } into g
-                //     select new rptFALoanOutstanding
-                //     {
-                //         Loan_Id = g.Key.Loan_id,
-                //         Loan_No = g.Key.Loan_No,
-                //         San_Date = g.Key.San_date,
-                //         Mem_Id = g.Key.Mem_Id,
-                //         Roi = g.Key.roi,
-                //         MemberNo = g.Key.memberNo,
-                //         PerNo = g.Key.PerNo,
-                //         MemberName = g.Key.memberName,
-                //         Token_PersonNo = g.Key.Token_PersonNo,
-                //         Scheme_Id = g.Key.Scheme_Id,
-                //         Scheme_Name = g.Key.Scheme_Name,
-                //         Prl_OS = g.Sum(x => x.Prl_OS),
-                //         Prl_OB = g.Sum(x => x.Prl_OB),
-                //         Int_OB = g.Sum(x => x.Int_OB),
-                //         PI_OB = g.Sum(x => x.PI_OB),
-                //         IOD_OB = g.Sum(x => x.IOD_OB),
-                //         Prl_Sched = g.Sum(x => x.Prl_Sched),
-                //         Disb_Amt = g.Sum(x => x.Disb_Amt),
-                //         PrlPayment = g.Sum(x => x.PrlPayment),
-                //         PrlColl_Amt = g.Sum(x => x.PrlColl_Amt),
-                //         IntCalc_Amt = g.Sum(x => x.IntCalc_Amt),
-                //         IntColl_Amt = g.Sum(x => x.IntColl_Amt),
-                //         PICalc_Amt = g.Sum(x => x.PICalc_Amt),
-                //         PIColl_Amt = g.Sum(x => x.PIColl_Amt),
-                //         IODCalc_Amt = g.Sum(x => x.IODCalc_Amt),
-                //         IODColl_Amt = g.Sum(x => x.IODColl_Amt),
-                //         Prl_OD = g.Sum(x => x.Prl_OD),
-                //         Int_Bal = g.Sum(x => x.Int_Bal),
-                //         PI_Bal = g.Sum(x => x.PI_Bal),
-                //         IOD_Bal = g.Sum(x => x.IOD_Bal)
-                //     };
-
-                // // Execute the query
-                // loanList = await finalQuery.ToListAsync();
-                #endregion
-
-                #region linq
-                // First, define the data we need for our CTE equivalent - we'll use anonymous types for this
-                // Part 1 of the CTE - data before fromDate
-                var beforeFromDateQuery =
-                    from loanTrn in CSISContext.Loan_Trn
-                    join loanMaster in CSISContext.Loan_Master on loanTrn.Loan_Id equals loanMaster.Loan_Id
-                    join memMaster in CSISContext.mem_master on loanMaster.Mem_Id equals memMaster.mem_id
-                    join loanSchemes in CSISContext.Loan_Schemes on loanMaster.Scheme_Id equals loanSchemes.Scheme_Id
-                    where loanTrn.TrnTr_Delete == false &&
-                          loanTrn.Trn_Date.Date < fromDate.Date &&
-                          loanMaster.Loan_Type == loanType &&
-                          loanTrn.BrCode == brCode && 
-                          loanMaster.BrCode == brCode && 
-                          memMaster.brcode == brCode  
-                    group new { loanTrn, loanMaster, memMaster, loanSchemes } by new
-                    {
-                        loanTrn.Loan_Id,
-                        loanMaster.Loan_No,
-                        loanMaster.Mem_Id,
-                        loanMaster.Roi,
-                        loanMaster.San_Date,
-                        memMaster.memberno,
-                        memMaster.perno,
-                        memMaster.membername,
-                        memMaster.token_personno,
-                        loanMaster.Loan_Type,
-                        loanMaster.Scheme_Id,
-                        loanSchemes.Scheme_Name
-                    } into g
-                    //let prlOS = g.Sum(x => x.loanTrn.Disb_Amt) - g.Sum(x => x.loanTrn.PrlColl_Amt)
-                    //let intOB = g.Sum(x => x.loanTrn.IntCalc_Amt) - g.Sum(x => x.loanTrn.IntColl_Amt)
-                    //let piOB = g.Sum(x => x.loanTrn.PICalc_Amt) - g.Sum(x => x.loanTrn.PIColl_Amt)
-                    //let iodOB = g.Sum(x => x.loanTrn.IODCalc_Amt) - g.Sum(x => x.loanTrn.IODColl_Amt)
-                    //where prlOS > 0 || intOB > 0 || piOB > 0 || iodOB > 0
-                    where g.Sum(x => x.loanTrn.Disb_Amt) - g.Sum(x => x.loanTrn.PrlColl_Amt) >0 ||
-                            g.Sum(x => x.loanTrn.IntCalc_Amt) - g.Sum(x => x.loanTrn.IntColl_Amt) >0 ||
-                            g.Sum(x => x.loanTrn.PICalc_Amt) - g.Sum(x => x.loanTrn.PIColl_Amt) >0 ||
-                            g.Sum(x => x.loanTrn.IODCalc_Amt) - g.Sum(x => x.loanTrn.IODColl_Amt) >0
-                    select new LoanQueryResult // Create a common class to ensure type compatibility
-                    {
-                        Loan_Id = g.Key.Loan_Id,
-                        Loan_No = g.Key.Loan_No,
-                        Mem_Id = g.Key.Mem_Id,
-                        Roi = g.Key.Roi,
-                        San_Date = g.Key.San_Date,
-                        MemberNo = g.Key.memberno,
-                        PerNo = g.Key.perno,
-                        MemberName = g.Key.membername,
-                        Token_PersonNo = g.Key.token_personno,
-                        Loan_Type = g.Key.Loan_Type,
-                        Scheme_Id = g.Key.Scheme_Id,
-                        Scheme_Name = g.Key.Scheme_Name,
-                        Prl_OS = g.Sum(x => x.loanTrn.Disb_Amt) - g.Sum(x => x.loanTrn.PrlColl_Amt), ///prlOS,
-                        Prl_OB = g.Sum(x => x.loanTrn.Disb_Amt) - g.Sum(x => x.loanTrn.PrlColl_Amt), ///prlOS,
-                        Int_OB = g.Sum(x => x.loanTrn.IntCalc_Amt) - g.Sum(x => x.loanTrn.IntColl_Amt), ///intOB,
-                        PI_OB = g.Sum(x => x.loanTrn.PICalc_Amt) - g.Sum(x => x.loanTrn.PIColl_Amt), ///piOB,
-                        IOD_OB = g.Sum(x => x.loanTrn.IODCalc_Amt) - g.Sum(x => x.loanTrn.IODColl_Amt), ///iodOB,
-                        Prl_Sched = 0f,
-                        Disb_Amt = g.Sum(x => x.loanTrn.Disb_Amt),
-                        PrlPayment = 0f,
-                        PrlColl_Amt = 0f,
-                        IntCalc_Amt = 0f,
-                        IntColl_Amt = 0f,
-                        PICalc_Amt = 0f,
-                        PIColl_Amt = 0f,
-                        IODCalc_Amt = 0f,
-                        IODColl_Amt = 0f,
-                        Prl_OD = g.Sum(x => x.loanTrn.Prl_Sched) - g.Sum(x => x.loanTrn.PrlColl_Amt),
-                        Int_Bal = 0f,
-                        PI_Bal = 0f,
-                        IOD_Bal = 0f
-                    };
-
-                // Part 2 of the CTE - data between fromDate and toDate
-                var betweenDatesQuery =
-                    from loanTrn in CSISContext.Loan_Trn
-                    join loanMaster in CSISContext.Loan_Master on loanTrn.Loan_Id equals loanMaster.Loan_Id
-                    join memMaster in CSISContext.mem_master on loanMaster.Mem_Id equals memMaster.mem_id
-                    join loanSchemes in CSISContext.Loan_Schemes on loanMaster.Scheme_Id equals loanSchemes.Scheme_Id
-                    where loanTrn.TrnTr_Delete == false &&
-                          loanTrn.Trn_Date.Date >= fromDate.Date &&
-                          loanTrn.Trn_Date.Date <= toDate.Date &&
-                          loanMaster.Loan_Type == loanType &&
-                          loanTrn.BrCode == brCode && 
-                          loanMaster.BrCode == brCode && 
-                          memMaster.brcode == brCode 
-                    group new { loanTrn, loanMaster, memMaster, loanSchemes } by new
-                    {
-                        loanTrn.Loan_Id,
-                        loanMaster.Loan_No,
-                        loanMaster.Mem_Id,
-                        loanMaster.Roi,
-                        loanMaster.San_Date,
-                        memMaster.memberno,
-                        memMaster.perno,
-                        memMaster.membername,
-                        memMaster.token_personno,
-                        loanMaster.Loan_Type,
-                        loanMaster.Scheme_Id,
-                        loanSchemes.Scheme_Name
-                    } into g
-                    select new LoanQueryResult // Using the same class for type compatibility
-                    {
-                        Loan_Id = g.Key.Loan_Id,
-                        Loan_No = g.Key.Loan_No,
-                        Mem_Id = g.Key.Mem_Id,
-                        Roi = g.Key.Roi,
-                        San_Date = g.Key.San_Date,
-                        MemberNo = g.Key.memberno,
-                        PerNo = g.Key.perno,
-                        MemberName = g.Key.membername,
-                        Token_PersonNo = g.Key.token_personno,
-                        Loan_Type = g.Key.Loan_Type,
-                        Scheme_Id = g.Key.Scheme_Id,
-                        Scheme_Name = g.Key.Scheme_Name,
-                        Prl_OS = g.Sum(x => x.loanTrn.Disb_Amt) - g.Sum(x => x.loanTrn.PrlColl_Amt),
-                        Prl_OB = 0f,
-                        Int_OB = 0f,
-                        PI_OB = 0f,
-                        IOD_OB = 0f,
-                        Prl_Sched = g.Sum(x => x.loanTrn.Prl_Sched),
-                        Disb_Amt = g.Sum(x => x.loanTrn.Disb_Amt),
-                        PrlPayment = g.Sum(x => x.loanTrn.Disb_Amt),
-                        PrlColl_Amt = g.Sum(x => x.loanTrn.PrlColl_Amt),
-                        IntCalc_Amt = g.Sum(x => x.loanTrn.IntCalc_Amt),
-                        IntColl_Amt = g.Sum(x => x.loanTrn.IntColl_Amt),
-                        PICalc_Amt = g.Sum(x => x.loanTrn.PICalc_Amt),
-                        PIColl_Amt = g.Sum(x => x.loanTrn.PIColl_Amt),
-                        IODCalc_Amt = g.Sum(x => x.loanTrn.IODCalc_Amt),
-                        IODColl_Amt = g.Sum(x => x.loanTrn.IODColl_Amt),
-                        Prl_OD = g.Sum(x => x.loanTrn.Prl_Sched) - g.Sum(x => x.loanTrn.PrlColl_Amt),
-                        Int_Bal = g.Sum(x => x.loanTrn.IntCalc_Amt) - g.Sum(x => x.loanTrn.IntColl_Amt),
-                        PI_Bal = g.Sum(x => x.loanTrn.PICalc_Amt) - g.Sum(x => x.loanTrn.PIColl_Amt),
-                        IOD_Bal = g.Sum(x => x.loanTrn.IODCalc_Amt) - g.Sum(x => x.loanTrn.IODColl_Amt)
-                    };
-
-                // Union the two queries to create the equivalent of the CTE
-                var combinedQuery = beforeFromDateQuery.Concat(betweenDatesQuery);
-
-                // Finally, apply the aggregation on the combined result
-                var finalQuery =
-                    from data in combinedQuery
-                    group data by new
-                    {
-                        data.Loan_Id,
-                        data.Loan_No,
-                        data.Mem_Id,
-                        data.Roi,
-                        data.San_Date,
-                        data.MemberNo,
-                        data.PerNo,
-                        data.MemberName,
-                        data.Token_PersonNo,
-                        data.Scheme_Id,
-                        data.Scheme_Name
-                    } into g
-                    select new rptFALoanOutstanding
-                    {
-                        Loan_Id = g.Key.Loan_Id,
-                        Loan_No = g.Key.Loan_No,
-                        San_Date = g.Key.San_Date,
-                        Mem_Id = g.Key.Mem_Id,
-                        Roi = g.Key.Roi,
-                        MemberNo = g.Key.MemberNo,
-                        PerNo = g.Key.PerNo,
-                        MemberName = g.Key.MemberName,
-                        Token_PersonNo = g.Key.Token_PersonNo,
-                        Scheme_Id = g.Key.Scheme_Id,
-                        Scheme_Name = g.Key.Scheme_Name,
-                        Prl_OS = g.Sum(x => x.Prl_OS),
-                        Prl_OB = g.Sum(x => x.Prl_OB),
-                        Int_OB = g.Sum(x => x.Int_OB),
-                        PI_OB = g.Sum(x => x.PI_OB),
-                        IOD_OB = g.Sum(x => x.IOD_OB),
-                        Prl_Sched = g.Sum(x => x.Prl_Sched),
-                        Disb_Amt = g.Sum(x => x.Disb_Amt),
-                        PrlPayment = g.Sum(x => x.PrlPayment),
-                        PrlColl_Amt = g.Sum(x => x.PrlColl_Amt),
-                        IntCalc_Amt = g.Sum(x => x.IntCalc_Amt),
-                        IntColl_Amt = g.Sum(x => x.IntColl_Amt),
-                        PICalc_Amt = g.Sum(x => x.PICalc_Amt),
-                        PIColl_Amt = g.Sum(x => x.PIColl_Amt),
-                        IODCalc_Amt = g.Sum(x => x.IODCalc_Amt),
-                        IODColl_Amt = g.Sum(x => x.IODColl_Amt),
-                        Prl_OD = g.Sum(x => x.Prl_OD),
-                        Int_Bal = g.Sum(x => x.Int_Bal),
-                        PI_Bal = g.Sum(x => x.PI_Bal),
-                        IOD_Bal = g.Sum(x => x.IOD_Bal)
-                    };
-
-                // Execute the query
-                loanList = await finalQuery.ToListAsync();
-                DateTime maxIntCalcDate;
-                double intCalc = 0;
-                double piCalc = 0;
-                DateTime DueDate = toDate;
-                DateTime PIFromDate;
-                int noOfMonths = 0;
-                #endregion 
-                foreach (var os in loanList )
+                if (g.InPeriod == 0 && Math.Round(g.PrincipalOB, 2) == 0 && Math.Round(g.InterestOB, 2) == 0
+                    && Math.Round(g.PenalOB, 2) == 0 && Math.Round(g.IodOB, 2) == 0) continue;
+                var k = g.Key;
+                var row = new rptFALoanOutstanding {
+                    Loan_Id = k.Loan_Id, Loan_No = k.Loan_No, Mem_Id = k.Mem_Id, MemberNo = k.memberno, MemberName = k.membername,
+                    OfficeId = k.office_id, ReferName = offices.GetValueOrDefault(k.office_id),
+                    PerNo = k.perno, Token_PersonNo = k.token_personno ?? k.perno, San_Date = k.San_Date, Roi = k.Roi,
+                    Scheme_Id = k.Scheme_Id, Scheme_Name = k.Scheme_Name, Disb_Amt = g.Disbursed, PrlPayment = g.Issued,
+                    Prl_OB = g.PrincipalOB, PrlColl_Amt = g.Receipts, Prl_OS = g.PrincipalOB + g.Issued - g.Receipts,
+                    Prl_OD = Math.Max(0, Math.Round(g.Demand - g.Collected, 2)), Prl_Sched = g.PeriodDemand,
+                    Int_OB = g.InterestOB, IntCalc_Amt = g.Interest, IntColl_Amt = g.InterestPaid, Int_Bal = g.InterestOB + g.Interest - g.InterestPaid,
+                    PI_OB = g.PenalOB, PICalc_Amt = g.Penal, PIColl_Amt = g.PenalPaid, PI_Bal = g.PenalOB + g.Penal - g.PenalPaid,
+                    IOD_OB = g.IodOB, IODCalc_Amt = g.Iod, IODColl_Amt = g.IodPaid, IOD_Bal = g.IodOB + g.Iod - g.IodPaid
+                };
+                var issue = g.DisbDate ?? g.LastIssue ?? k.San_Date;
+                var due = maturities.GetValueOrDefault(k.Loan_Id, issue.AddMonths(k.Prl_Prd));
+                double Accrual(DateTime start, DateTime until) =>
+                    Utilities.Calculate_Interest(Math.Max(0, row.Prl_OS), k.Roi, (until.Date - start.Date).Days);
+                if (instalmentLoan)
                 {
-                    if (os.Prl_OD < 0) os.Prl_OD = 0;
-                    var result = await (from lt in CSISContext.Loan_Trn
-                                        join lm in CSISContext.Loan_Master on lt.Loan_Id equals lm.Loan_Id
-                                        where lt.Loan_Id == os.Loan_Id &&
-                                              lt.Trn_Date.Date <= toDate.Date &&
-                                              lt.TrnTr_Delete == false
-                                        group new { lt, lm } by new
-                                        {
-                                            lm.Roi,
-                                            lm.San_Date,
-                                            lm.Prl_Prd
-                                        } into g
-                                        select new rptLoanOutstanding
-                                        {
-                                            Roi = g.Key.Roi,
-                                            Prl_Prd = g.Key.Prl_Prd,
-                                            Disb_Date = g.Key.San_Date,
-                                            IntCalc_Date = g.Max(x => x.lt.IntCalc_Date),
-                                            PICalc_Date = g.Max(x => x.lt.PICalc_Date)
-                                        }).FirstOrDefaultAsync();
-                    if (result!.IntCalc_Date == null)
-                        maxIntCalcDate = result.Disb_Date;
-                    else
-                        maxIntCalcDate = (DateTime)result.IntCalc_Date;
-                    if (loanType == 2 || loanType == 5)
+                    if (row.Prl_OD > 0)
                     {
-                        DueDate = Utilities.AddMonths(result.Disb_Date, result.Prl_Prd );
+                        var remaining = g.Collected;
+                        foreach (var demand in byLoan[k.Loan_Id])
+                        {
+                            if (remaining < demand.Prl_Sched) { due = demand.Date; break; }
+                            remaining -= demand.Prl_Sched;
+                        }
                     }
-                    if (loanType == 3 || loanType == 4)
-                    {
-                        DueDate = await (from lt in CSISContext.Lien_Trn
-                                         join td in CSISContext.TermDeposit_Master on lt.TD_Id equals td.TD_Id
-                                         where lt.Loan_Id == os.Loan_Id
-                                         select td.MaturityDate.Date).FirstOrDefaultAsync();
-                    }
-                    if (Utilities.GetNoOfDays(toDate, DueDate) > 0)
-                    {
-                        intCalc = Utilities.Calculate_Interest(os.Prl_OS, result.Roi, Utilities.GetNoOfDays(DueDate, maxIntCalcDate));
-                        intCalc += Utilities.Calculate_Interest(os.Prl_OS, result.Roi, Utilities.GetNoOfDays(toDate.AddDays(1), DueDate));
-                        os.Int_Bal = os.IntCalc_Amt - os.IntColl_Amt + intCalc;
-                        if (result.PICalc_Date != null)
-                            PIFromDate = (DateTime)result.PICalc_Date;
-                        else
-                            PIFromDate = DueDate;
-                        piCalc = Utilities.Calculate_Interest(os.Prl_OS, result.Roi, Utilities.GetNoOfDays(toDate.AddDays(1), PIFromDate));
-                        os.PI_Bal = os.PICalc_Amt - os.PIColl_Amt + piCalc;
-                    }
-                    else
-                    {
-                        intCalc = Utilities.Calculate_Interest(os.Prl_OS, result.Roi, Utilities.GetNoOfDays(toDate.AddDays(1), maxIntCalcDate));
-                        os.AccruedInt = os.IntCalc_Amt - os.IntColl_Amt + intCalc;
-                        os.Int_Bal = 0;
-                    }
-                    noOfMonths = Utilities.GetNoOfMonths(DueDate, toDate);
-                    //noOfMonths = Utilities.GetNoOfMonths(DueDate, toDate);
-                    //if (noOfMonths == 0)
-                    //{
-                    //    if(DueDate.Month == toDate.Month && DueDate.Year == toDate.Year )
-                    //    noOfMonths = 1;
-                    //}
-                    if (noOfMonths <= 3)
-                        os.OD3M = os.Prl_OD;
-                    if (noOfMonths > 3 && noOfMonths >= 6)
-                        os.OD3M_6M = os.Prl_OD;
-                    if (noOfMonths > 6 && noOfMonths >= 12)
-                        os.OD7M_12M = os.Prl_OD;
-                    if (noOfMonths > 13 && noOfMonths <= 24)
-                        os.OD25M_36M = os.Prl_OD;
-                    if (noOfMonths > 24 && noOfMonths <= 36)
-                        os.OD25M_36M = os.Prl_OD;
-                    if (noOfMonths > 36)
-                        os.OD37M_Above = os.Prl_OD;
+                    else row.AccruedInt = Accrual(g.LastCharge ?? g.LastIssue ?? issue, end);
                 }
-            
-                //foreach (var os in loanList)
-                //{
-                //    //os.Prl_OS = os.Prl_OB +  os.Disb_Amt - os.PrlColl_Amt;
-                //    os.PI_Bal = os.PI_OB + os.PICalc_Amt - os.PIColl_Amt;
-                //    os.Int_Bal = os.Int_OB + os.IntCalc_Amt - os.IntColl_Amt;
-                //    os.IOD_Bal = os.IOD_OB + os.IODCalc_Amt - os.IODColl_Amt;
-                //    if (os.Prl_OD < 0) os.Prl_OD = 0;
-                //    if (os.Int_Bal < 0) os.Int_Bal = 0;
-                //    if (os.PI_Bal < 0) os.PI_Bal = 0;
-                //    if (os.IOD_Bal < 0) os.IOD_Bal = 0;
-                //    if (os.Int_OB < 0) os.Int_OB = 0;
-                //    if (os.PI_OB < 0) os.PI_OB = 0;
-                //    if (os.IOD_OB < 0) os.IOD_OB = 0;
-                //}
+                else if (toDate.Date > due.Date)
+                {
+                    var last = g.InterestDate ?? issue;
+                    row.Int_Bal += Accrual(last, due) + Accrual(last > due ? last : due, end);
+                    row.PI_Bal += Accrual(g.PenalDate ?? due, end);
+                }
+                else
+                {
+                    row.AccruedInt = row.Int_Bal + Accrual(g.InterestDate ?? issue, end);
+                    row.Int_Bal = 0;
+                }
+                var months = due >= toDate ? 0 : Utilities.GetMonthsBetween(due, toDate);
+                if (months <= 3) row.OD3M = row.Prl_OD;
+                else if (months <= 6) row.OD3M_6M = row.Prl_OD;
+                else if (months <= 12) row.OD7M_12M = row.Prl_OD;
+                else if (months <= 24) row.OD13M_24M = row.Prl_OD;
+                else if (months <= 36) row.OD25M_36M = row.Prl_OD;
+                else row.OD37M_Above = row.Prl_OD;
+                rows.Add(row);
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine ("Error in fetching loan data for audit schedule " + ex.Message);
-                loanList = new();
-            }
-            return loanList;
+            return rows;
         }
 
         public async Task<List<rptFALoanOutstanding>> GetLoanOutstandingJLFDRD(DateTime fromDate, DateTime toDate, int loanType, string brCode)
@@ -1172,1090 +282,119 @@ namespace Infin8.Coapp.Repository
 
         public async Task<List<rptTermDepositOutstanding>> GetTermDepositOutstandingFA(DateTime fromDate, DateTime toDate, string TDType, string brCode)
         {
-            List<rptTermDepositOutstanding> tdOSList = new List<rptTermDepositOutstanding>();
-            double intCalc = 0;
-            DateTime maxIntCalcDate = DateTime.MinValue;
-            try
+            var end = toDate.Date.AddDays(1);
+            var rows = await (from t in CSISContext.TermDeposit_Trn
+                              join m in CSISContext.TermDeposit_Master on t.TD_Id equals m.TD_Id
+                              join s in CSISContext.TermDeposit_Schemes on m.TDScheme_Id equals s.TDScheme_Id
+                              join h in CSISContext.mem_master on m.Mem_Id equals h.mem_id
+                              where t.BrCode == brCode && m.BrCode == brCode && s.BrCode == brCode && h.brcode == brCode
+                                 && !m.TD_Delete && !t.TD_Delete && m.Voc_Status == "V" && t.Voc_Status == "V"
+                                 && s.TDSchemeType == TDType && t.Trn_Date < end
+                              group t by new { m.TD_Id, m.TD_No, m.DepositAmount, m.ValueDate, m.MaturityDate, m.RateOfInterest,
+                                  m.TDScheme_Id, m.IsCompoundInterest, m.MaturityAmount, s.TDScheme_Name, m.Mem_Id,
+                                  h.memberno, h.perno, h.membername, h.token_personno } into g
+                              orderby g.Key.TDScheme_Id, g.Key.TD_No, g.Key.TD_Id
+                              select new rptTermDepositOutstanding {
+                                  TD_Id = g.Key.TD_Id, TD_No = g.Key.TD_No, DepositAmount = g.Key.DepositAmount,
+                                  ValueDate = g.Key.ValueDate, MaturityDate = g.Key.MaturityDate, RateOfInterest = g.Key.RateOfInterest,
+                                  TDScheme_Id = g.Key.TDScheme_Id, IsCompoundInterest = g.Key.IsCompoundInterest, MaturityAmount = g.Key.MaturityAmount,
+                                  TDScheme_Name = g.Key.TDScheme_Name, Mem_Id = g.Key.Mem_Id, MemberNo = g.Key.memberno,
+                                  PerNo = g.Key.perno, MemberName = g.Key.membername, Token_PersonNo = g.Key.token_personno,
+                                  Deposit_OB = g.Sum(t => t.Trn_Date < fromDate ? t.DepositReceiptAmount - t.DepositPaidAmount : 0),
+                                  Interest_OB = g.Sum(t => t.Trn_Date < fromDate ? t.InterestCalculatedAmount - t.InterestPaidAmount : 0),
+                                  DepositReceiptAmount = g.Sum(t => t.Trn_Date >= fromDate ? t.DepositReceiptAmount : 0),
+                                  DepositPaidAmount = g.Sum(t => t.Trn_Date >= fromDate ? t.DepositPaidAmount : 0),
+                                  InterestCalculatedAmount = g.Sum(t => t.Trn_Date >= fromDate ? t.InterestCalculatedAmount : 0),
+                                  LastPostingDate = g.Max(t => t.Trn_Date), InterestAppliedDate = g.Max(t => t.InterestAppliedDate),
+                                  InterestPaidAmount = g.Sum(t => t.Trn_Date >= fromDate ? t.InterestPaidAmount : 0)
+                              }).ToListAsync();
+            foreach (var td in rows)
             {
-                tdOSList = await GetTermDepositOutstandingFAData(fromDate, toDate, TDType, brCode);
-
-                foreach (var td in tdOSList)
+                // TSIS carries opening interest for deposits outstanding at the start of the period.
+                if (Math.Round(td.Deposit_OB, 2) == 0) td.Interest_OB = 0;
+                var balance = td.Deposit_OB + td.DepositReceiptAmount - td.DepositPaidAmount;
+                if (TDType == "F" && td.DepositPaidAmount > 0 && balance == 0 && td.LastPostingDate < td.MaturityDate)
                 {
-                    if (td.InterestAppliedDate != null)
-                        maxIntCalcDate = (DateTime)td.InterestAppliedDate;
-                    else
-                        maxIntCalcDate = td.ValueDate;
-                    if (TDType == "F")
-                    {
-                        if (Utilities.GetNoOfDays(toDate, td.MaturityDate) > 0)
-                        {
-                            intCalc = Utilities.Calculate_Interest(td.DepositReceiptAmount, td.RateOfInterest, Utilities.GetNoOfDays(td.MaturityDate, maxIntCalcDate));
-                        }
-                        else
-                        {
-                            intCalc = Utilities.Calculate_Interest(td.Deposit_OB + td.DepositReceiptAmount - td.DepositPaidAmount, td.RateOfInterest, Utilities.GetNoOfDays(toDate, maxIntCalcDate) + 1);
-                        }
-                    }
-                    if (TDType == "R")
-                    {
-                        if (td.Deposit_OB + td.DepositReceiptAmount - td.DepositPaidAmount > 0)
-                        {
-                            intCalc = Utilities.GetRDMaturityAmount(td.DepositAmount, (int)((td.Deposit_OB + td.DepositReceiptAmount) / td.DepositAmount), td.RateOfInterest, td.IsCompoundInterest);
-                            intCalc -= (td.Deposit_OB + td.DepositReceiptAmount - td.DepositPaidAmount);
-                        }
-                        else
-                            intCalc = 0;
-                    }
-                    td.InterestCalculatedAmount += intCalc;
+                    td.Interest_OB = 0;
+                    td.InterestCalculatedAmount = td.InterestPaidAmount;
+                }
+                if (balance <= 0) continue;
+                if (TDType == "F")
+                {
+                    var last = td.InterestAppliedDate ?? td.ValueDate;
+                    var until = toDate.Date < td.MaturityDate ? toDate.Date : td.MaturityDate;
+                    td.InterestCalculatedAmount += Utilities.Calculate_Interest(balance, td.RateOfInterest, Math.Max(0, (until.Date - last.Date).Days + 1));
+                }
+                else if (td.DepositAmount > 0 && td.RateOfInterest > 0)
+                {
+                    var instalments = (int)((td.Deposit_OB + td.DepositReceiptAmount) / td.DepositAmount);
+                    td.InterestCalculatedAmount += Math.Max(0, Utilities.GetRDMaturityAmount(td.DepositAmount, instalments, td.RateOfInterest, td.IsCompoundInterest) - balance);
                 }
             }
-            catch (Exception)
-            {
-                throw;
-            }
-            return tdOSList;
-        }
-
-        private async Task<List<rptTermDepositOutstanding>> GetTermDepositOutstandingFAData(DateTime fromDate, DateTime toDate, string TDType, string brCode)
-        {
-            List<rptTermDepositOutstanding> tdList = new List<rptTermDepositOutstanding>();
-            //string sql = "";
-            try
-            {
-                #region query
-                //         sql = @"WITH Dt1
-                //                     AS
-                //                     (
-                //                         SELECT TermDeposit_Trn.TD_Id,
-                //                         Sum(TermDeposit_Trn.DepositReceiptAmount) - Sum(TermDeposit_Trn.DepositPaidAmount)  AS Deposit_OB,
-                //                         Sum(InterestCalculatedAmount) - Sum(InterestPaidAmount) AS Interest_OB,
-                //                         CAST(0 as float) AS DepositReceiptAmount,
-                //                         CAST(0 as float) AS DepositPaidAmount,
-                //                         CAST(0 as float) AS InterestCalculatedAmount,
-                //                         Max(TermDeposit_Trn.InterestAppliedDate) AS InterestAppliedDate,
-                //                         CAST(0 as float) AS InterestPaidAmount 
-                //                         From TermDeposit_Trn 
-                //	INNER JOIN TermDeposit_Master on TermDeposit_Trn.TD_Id = TermDeposit_Master.TD_Id 
-                //                         Where CAST(TermDeposit_Trn.Trn_Date as date) <@fromDate And TermDeposit_Trn.TD_Delete = 0";
-                //         if (TDType == "F")
-                //             sql += @" AND TermDeposit_Master.TDScheme_Id <40000";
-                //         else
-                //             sql += @" AND TermDeposit_Master.TDScheme_Id > 40000";
-
-                //         sql += @" GROUP BY TermDeposit_Trn.TD_Id
-                //                         HAVING Sum(TermDeposit_Trn.DepositReceiptAmount) - Sum(TermDeposit_Trn.DepositPaidAmount)  >0
-                //                     UNION
-                //                         SELECT TermDeposit_Trn.TD_Id, 
-                //                         CAST(0 as float)  AS Deposit_OB,
-                //                         CAST(0 as float) AS Interest_OB,
-                //                         Sum(TermDeposit_Trn.DepositReceiptAmount) AS DepositReceiptAmount,
-                //                         Sum(TermDeposit_Trn.DepositPaidAmount) AS DepositPaidAmount,
-                //                         Sum(TermDeposit_Trn.InterestCalculatedAmount) AS InterestCalculatedAmount,
-                //                         Max(TermDeposit_Trn.InterestAppliedDate) AS InterestAppliedDate,
-                //                         CAST(0 as float) AS InterestPaidAmount 
-                //                         From TermDeposit_Trn INNER JOIN TermDeposit_Master ON TermDeposit_Trn.TD_Id = TermDeposit_Master.TD_Id
-                //                         Where  CAST(TermDeposit_Trn.Trn_Date as date) BETWEEN @fromDate AND @toDate And TermDeposit_Trn.TD_Delete = 0";
-                //         if (TDType == "F")
-                //             sql += @" AND TermDeposit_Master.TDScheme_Id <40000";
-                //         else
-                //             sql += @" AND TermDeposit_Master.TDScheme_Id >40000";
-                //         sql += @" GROUP BY TermDeposit_Trn.TD_Id
-                //UNION
-                //                         SELECT TermDeposit_Trn.TD_Id, 
-                //                         CAST(0 as float)  AS Deposit_OB,
-                //                         CAST(0 as float) AS Interest_OB,
-                //	CAST(0 as float) AS DepositReceiptAmount,
-                //                         CAST(0 as float) AS DepositPaidAmount,
-                //                         CAST(0 as float) AS InterestCalculatedAmount,
-                //                         Max(TermDeposit_Trn.InterestAppliedDate) AS InterestAppliedDate,
-                //                         Sum(TermDeposit_Trn.InterestPaidAmount) AS InterestPaidAmount 
-                //                         From TermDeposit_Trn INNER JOIN TermDeposit_Master ON TermDeposit_Trn.TD_Id = TermDeposit_Master.TD_Id 
-                //                         Where (TermDeposit_Trn.InterestPaidAmount >0) AND  CAST(TermDeposit_Trn.Trn_Date as date) BETWEEN @fromDate AND @toDate And TermDeposit_Trn.TD_Delete = 0";
-                //         if (TDType == "F")
-                //             sql += @" AND TermDeposit_Master.TDScheme_Id <40000";
-                //         else
-                //             sql += @" AND TermDeposit_Master.TDScheme_Id >40000";
-                //         sql += @" GROUP BY TermDeposit_Trn.TD_Id 
-                //                     )
-                //                     SELECT Dt1.TD_Id,  
-                //                     TD_No,
-                //                     DepositAmount,
-                //                     ValueDate,
-                //                     MaturityDate,
-                //                     RateOfInterest,
-                //                     TermDeposit_Master.TDScheme_Id,
-                //                     IsCompoundInterest,
-                //                     MaturityAmount,
-                //                     TDScheme_Name,
-                //                     TermDeposit_Master.Mem_Id,
-                //                     memberNo,
-                //                     PerNo,
-                //                     memberName,
-                //                     Token_PersonNo,
-                //                     Sum(Deposit_OB) AS Deposit_OB,
-                //                     Sum(Interest_OB) AS Interest_OB,
-                //                     Sum(DepositReceiptAmount) AS DepositReceiptAmount,
-                //                     Sum(DepositPaidAmount) AS DepositPaidAmount,
-                //                     Sum(InterestCalculatedAmount) AS InterestCalculatedAmount,
-                //                     Max(InterestAppliedDate) AS InterestAppliedDate,
-                //                     Sum(InterestPaidAmount) AS InterestPaidAmount
-                //                     from Dt1 
-                //INNER JOIN TermDeposit_Master ON Dt1.TD_Id = TermDeposit_Master.TD_Id 
-                //                         INNER JOIN Mem_Master ON TermDeposit_Master.Mem_Id = Mem_Master.mem_Id 
-                //                         INNER JOIN TermDeposit_Schemes ON TermDeposit_Master.TDScheme_Id = TermDeposit_Schemes.TDScheme_Id 
-                //                     GROUP BY Dt1.TD_Id,Td_No,DepositAmount,ValueDate,MaturityDate,RateOfInterest,TermDeposit_Master.TDScheme_Id,IsCompoundInterest,MaturityAmount,TDScheme_Name,TermDeposit_Master.Mem_Id,memberNo,PerNo,memberName,Token_PersonNo";
-
-                //         var tdListTmp = await CSISContext.Database.SqlQueryRaw<rptTermDepositOutstanding>(sql
-                //             , new NpgsqlParameter("@fromDate", fromDate.Date)
-                //             , new NpgsqlParameter("@toDate", toDate.Date)).ToListAsync();
-                #endregion
-                var fromDateOnly = fromDate.Date;
-                var toDateOnly = toDate.Date;
-                #region linq
-                // First SELECT (Deposit_OB and Interest_OB before fromDate)
-                var q1 = from trn in CSISContext.TermDeposit_Trn
-                         join master in CSISContext.TermDeposit_Master on trn.TD_Id equals master.TD_Id
-                         join scheme in CSISContext.TermDeposit_Schemes on master.TDScheme_Id equals scheme.TDScheme_Id
-                         where trn.Trn_Date < fromDateOnly
-                               && trn.TD_Delete == false
-                               && trn.BrCode == brCode
-                               && master.BrCode == brCode
-                               && scheme.TDSchemeType == TDType ///     && tdSchemeCondition(master.TDScheme_Id)
-                         group trn by trn.TD_Id into g
-                         //let depositOB = g.Sum(x => x.DepositReceiptAmount) - g.Sum(x => x.DepositPaidAmount)
-                         where g.Sum(x => x.DepositReceiptAmount) - g.Sum(x => x.DepositPaidAmount) >0 ///depositOB > 0
-                         select new
-                         {
-                             TD_Id = g.Key,
-                             Deposit_OB = g.Sum(x => x.DepositReceiptAmount) - g.Sum(x => x.DepositPaidAmount), ///depositOB,
-                             Interest_OB = g.Sum(x => x.InterestCalculatedAmount) - g.Sum(x => x.InterestPaidAmount),
-                             DepositReceiptAmount = 0.0,
-                             DepositPaidAmount = 0.0,
-                             InterestCalculatedAmount = 0.0,
-                             InterestAppliedDate = g.Max(x => x.InterestAppliedDate),
-                             InterestPaidAmount = 0.0
-                         };
-
-                // Second SELECT (Transactions between fromDate and toDate)
-                var q2 = from trn in CSISContext.TermDeposit_Trn
-                         join master in CSISContext.TermDeposit_Master on trn.TD_Id equals master.TD_Id
-                         join scheme in CSISContext.TermDeposit_Schemes on master.TDScheme_Id equals scheme.TDScheme_Id
-                         where trn.Trn_Date >= fromDateOnly
-                               && trn.Trn_Date <= toDateOnly
-                               && trn.TD_Delete == false
-                               && trn.BrCode == brCode 
-                               && master.BrCode == brCode 
-                               && scheme.TDSchemeType == TDType  ////         && tdSchemeCondition(master.TDScheme_Id)
-                         group trn by trn.TD_Id into g
-                         select new
-                         {
-                             TD_Id = g.Key,
-                             Deposit_OB = 0.0,
-                             Interest_OB = 0.0,
-                             DepositReceiptAmount = g.Sum(x => x.DepositReceiptAmount),
-                             DepositPaidAmount = g.Sum(x => x.DepositPaidAmount),
-                             InterestCalculatedAmount = g.Sum(x => x.InterestCalculatedAmount),
-                             InterestAppliedDate = g.Max(x => x.InterestAppliedDate),
-                             InterestPaidAmount = 0.0
-                         };
-
-                // Third SELECT (InterestPaidAmount only)
-                var q3 = from trn in CSISContext.TermDeposit_Trn
-                         join master in CSISContext.TermDeposit_Master on trn.TD_Id equals master.TD_Id
-                         join scheme in CSISContext.TermDeposit_Schemes on master.TDScheme_Id equals scheme.TDScheme_Id
-                         where trn.InterestPaidAmount > 0
-                               && trn.Trn_Date >= fromDateOnly
-                               && trn.Trn_Date <= toDate
-                               && trn.TD_Delete == false
-                               && trn.BrCode == brCode 
-                               && master.BrCode == brCode 
-                               && scheme.TDSchemeType == TDType     ////  && tdSchemeCondition(master.TDScheme_Id)
-                         group trn by trn.TD_Id into g
-                         select new
-                         {
-                             TD_Id = g.Key,
-                             Deposit_OB = 0.0,
-                             Interest_OB = 0.0,
-                             DepositReceiptAmount = 0.0,
-                             DepositPaidAmount = 0.0,
-                             InterestCalculatedAmount = 0.0,
-                             InterestAppliedDate = g.Max(x => x.InterestAppliedDate),
-                             InterestPaidAmount = g.Sum(x => x.InterestPaidAmount)
-                         };
-
-                // Combine all results
-                var dt1 = q1.Concat(q2).Concat(q3).ToList();
-
-                // Final join and grouping
-                var result = from d in dt1
-                             join master in CSISContext.TermDeposit_Master on d.TD_Id equals master.TD_Id
-                             join mem in CSISContext.mem_master on master.Mem_Id equals mem.mem_id
-                             join scheme in CSISContext.TermDeposit_Schemes on master.TDScheme_Id equals scheme.TDScheme_Id
-                             group new { d, master, mem, scheme } by new
-                             {
-                                 d.TD_Id,
-                                 master.TD_No,
-                                 master.DepositAmount,
-                                 master.ValueDate,
-                                 master.MaturityDate,
-                                 master.RateOfInterest,
-                                 master.TDScheme_Id,
-                                 master.IsCompoundInterest,
-                                 master.MaturityAmount,
-                                 scheme.TDScheme_Name,
-                                 master.Mem_Id,
-                                 mem.memberno,
-                                 mem.perno,
-                                 mem.membername,
-                                 mem.token_personno
-                             } into g
-                             select new rptTermDepositOutstanding
-                             {
-                                 TD_Id = g.Key.TD_Id,
-                                 TD_No = g.Key.TD_No,
-                                 DepositAmount = g.Key.DepositAmount,
-                                 ValueDate = g.Key.ValueDate,
-                                 MaturityDate = g.Key.MaturityDate,
-                                 RateOfInterest = g.Key.RateOfInterest,
-                                 TDScheme_Id = g.Key.TDScheme_Id,
-                                 IsCompoundInterest = g.Key.IsCompoundInterest,
-                                 MaturityAmount = g.Key.MaturityAmount,
-                                 TDScheme_Name = g.Key.TDScheme_Name,
-                                 Mem_Id = g.Key.Mem_Id,
-                                 MemberNo = g.Key.memberno,
-                                 PerNo = g.Key.perno,
-                                 MemberName = g.Key.membername,
-                                 Token_PersonNo = g.Key.token_personno,
-                                 Deposit_OB = g.Sum(x => x.d.Deposit_OB),
-                                 Interest_OB = g.Sum(x => x.d.Interest_OB),
-                                 DepositReceiptAmount = g.Sum(x => x.d.DepositReceiptAmount),
-                                 DepositPaidAmount = g.Sum(x => x.d.DepositPaidAmount),
-                                 InterestCalculatedAmount = g.Sum(x => x.d.InterestCalculatedAmount),
-                                 InterestAppliedDate = g.Max(x => x.d.InterestAppliedDate),
-                                 InterestPaidAmount = g.Sum(x => x.d.InterestPaidAmount)
-                             };
-                var tdListTmp = await Task.Run(() => result.ToList());
-
-                if (tdListTmp != null) tdList = tdListTmp.ToList();
-
-                //if (result != null) tdList = await result.ToListAsync();
-
-                #endregion 
-
-                //if (tdListTmp != null) tdList = tdListTmp;
-            }
-            catch (Exception  ex)
-            {
-                Console.Write("Error in fetching term deposit data schedule " + ex.Message);
-                tdList = new();
-            }
-            return tdList;
+            return rows.Where(r => r.Deposit_OB != 0 || r.Interest_OB != 0 || r.DepositReceiptAmount != 0 || r.DepositPaidAmount != 0
+                || r.InterestCalculatedAmount != 0 || r.InterestPaidAmount != 0).ToList();
         }
 
         public async Task<List<rptFADividend>> GetDividendFA(DateTime fromDate, DateTime toDate, int trnType, string brCode)
         {
-            List<rptFADividend> dividend = new List<rptFADividend>();
-            try
-            {
-                #region query
-                //dividendList = await CSISContext.Database.SqlQueryRaw<rptFADividend>(
-                //        @"With Dt1
-                //        AS
-                //        (
-                //            SELECT Mem_Trn.Mem_Id, 
-                //            Mem_Trn.Led_Id, 
-                //            Mem_Master.memberNo,
-                //            Mem_Master.PerNo,
-                //            Mem_Master.memberName,
-                //            Mem_Master.Token_PersonNo,
-                //            CAST(Sum(Mem_Trn.IntCalc_Amt) - Sum(Mem_Trn.IntPaid_Amt) AS float) AS Int_OB,
-                //            CAST(0 as float) AS IntCalc_Amt,
-                //            CAST(0 as float) AS IntPaid_Amt
-                //            FROM Mem_Trn INNER JOIN Mem_Master ON Mem_Trn.Mem_Id = Mem_Master.mem_Id 
-                //            WHERE Mem_Trn.MemTrn_Delete = 0 And CAST(Mem_Trn.Trn_Date as date)< @fromDate And Mem_Trn.Trn_Type = @trnType
-                //            GROUP BY Mem_Trn.Mem_Id, Mem_Trn.Led_Id,Mem_Master.memberNo,Mem_Master.PerNo,Mem_Master.memberName,Mem_Master.Token_PersonNo
-                //        UNION
-                //            SELECT Mem_Trn.Mem_Id, 
-                //            Mem_Trn.Led_Id, 
-                //            Mem_Master.memberNo,
-                //            Mem_Master.PerNo,
-                //            Mem_Master.memberName,
-                //            Mem_Master.Token_PersonNo,
-                //            CAST(0 as float) AS Int_OB,
-                //            CAST(Sum(Mem_Trn.IntCalc_Amt) as float) AS IntCalc_Amt, 
-                //            CAST(Sum(Mem_Trn.IntPaid_Amt) as float) AS IntPaid_Amt 
-                //            FROM Mem_Trn INNER JOIN Mem_Master ON Mem_Trn.Mem_Id = Mem_Master.mem_Id 
-                //            WHERE Mem_Trn.MemTrn_Delete = 0 And CAST(Mem_Trn.Trn_Date as date) BETWEEN @fromDate AND @toDate  And Mem_Trn.Trn_Type = @trnType
-                //            GROUP BY Mem_Trn.Mem_Id, Mem_Trn.Led_Id,Mem_Master.memberNo,Mem_Master.PerNo,Mem_Master.memberName,Mem_Master.Token_PersonNo
-                //        )
-                //            SELECT 
-                //            Mem_Id, 
-                //            Led_Id, 
-                //            memberNo,
-                //            PerNo,
-                //            memberName,
-                //            Token_PersonNo,
-                //            Sum(Int_OB) AS Int_OB,
-                //            Sum(IntCalc_Amt) AS IntCalc_Amt, 
-                //            Sum(IntPaid_Amt) AS IntPaid_Amt 
-                //            FROM Dt1
-                //            GROUP BY Mem_Id, Led_Id,memberNo,PerNo,memberName,Token_PersonNo"
-                //                            , new NpgsqlParameter("@fromDate", fromDate)
-                //                            , new NpgsqlParameter("@toDate", toDate)
-                //                            , new NpgsqlParameter("@trnType", trnType)).ToListAsync();
-                #endregion
-
-                #region linq
-                // First query - before fromDate
-                var beforeFromDate = from memTrn in CSISContext.Mem_Trn
-                                     join memMaster in CSISContext.mem_master on memTrn.Mem_Id equals memMaster.mem_id
-                                     where memTrn.MemTrn_Delete == false
-                                           && memTrn.Trn_Date.Date < fromDate.Date
-                                           && memTrn.Trn_Type == trnType
-                                           && memTrn.BrCode == brCode && memTrn.Voc_Status == "V"
-                                           && memMaster.brcode == brCode 
-                                     group new { memTrn, memMaster } by new
-                                     {
-                                         memTrn.Mem_Id,
-                                         memTrn.Led_Id,
-                                         memMaster.memberno,
-                                         memMaster.perno,
-                                         memMaster.membername,
-                                         memMaster.token_personno
-                                     } into g
-                                     select new
-                                     {
-                                         g.Key.Mem_Id,
-                                         g.Key.Led_Id,
-                                         g.Key.memberno,
-                                         g.Key.perno,
-                                         g.Key.membername,
-                                         g.Key.token_personno,
-                                         Int_OB = (float)(g.Sum(x => x.memTrn.IntCalc_Amt) - g.Sum(x => x.memTrn.IntPaid_Amt)),
-                                         IntCalc_Amt = 0f,
-                                         IntPaid_Amt = 0f
-                                     };
-
-                // Second query - between fromDate and toDate
-                var betweenDates = from memTrn in CSISContext.Mem_Trn
-                                   join memMaster in CSISContext.mem_master on memTrn.Mem_Id equals memMaster.mem_id
-                                   where memTrn.MemTrn_Delete == false
-                                         && memTrn.Trn_Date.Date >= fromDate.Date
-                                         && memTrn.Trn_Date.Date <= toDate.Date
-                                         && memTrn.Trn_Type == trnType
-                                         && memTrn.BrCode == brCode && memTrn.Voc_Status == "V"
-                                         && memMaster.brcode == brCode
-                                   group new { memTrn, memMaster } by new
-                                   {
-                                       memTrn.Mem_Id,
-                                       memTrn.Led_Id,
-                                       memMaster.memberno,
-                                       memMaster.perno,
-                                       memMaster.membername,
-                                       memMaster.token_personno
-                                   } into g
-                                   select new
-                                   {
-                                       g.Key.Mem_Id,
-                                       g.Key.Led_Id,
-                                       g.Key.memberno,
-                                       g.Key.perno,
-                                       g.Key.membername,
-                                       g.Key.token_personno,
-                                       Int_OB = 0f,
-                                       IntCalc_Amt = (float)g.Sum(x => x.memTrn.IntCalc_Amt),
-                                       IntPaid_Amt = (float)g.Sum(x => x.memTrn.IntPaid_Amt)
-                                   };
-
-                // Combine and aggregate
-                var dividendList = await beforeFromDate
-                    .Union(betweenDates)
-                    .GroupBy(x => new
-                    {
-                        x.Mem_Id,
-                        x.Led_Id,
-                        x.memberno,
-                        x.perno,
-                        x.membername,
-                        x.token_personno
-                    })
-                    .Select(g => new rptFADividend
-                    {
-                        Mem_Id = g.Key.Mem_Id,
-                        //Led_Id = g.Key.Led_Id,
-                        MemberNo = g.Key.memberno,
-                        PerNo = g.Key.perno,
-                        MemberName = g.Key.membername,
-                        Token_PersonNo = g.Key.token_personno,
-                        Int_OB = g.Sum(x => x.Int_OB),
-                        IntCalc_Amt = g.Sum(x => x.IntCalc_Amt),
-                        IntPaid_Amt = g.Sum(x => x.IntPaid_Amt)
-                    })
-                    .ToListAsync();
-                dividendList = dividendList.Where(x => x.Int_OB > 0 || x.Int_CB > 0 || x.IntCalc_Amt > 0 || x.IntPaid_Amt > 0).ToList();
-                #endregion 
-                foreach (var divi in dividendList)
-                {
-                    divi.Int_CB = divi.Int_OB + divi.IntCalc_Amt - divi.IntPaid_Amt;
-                }
-                dividend = dividendList.ToList();
-            }
-            catch (Exception)
-            {
-                throw;
-            }
-            return dividend;
+            var end = toDate.Date.AddDays(1);
+            var rows = await (from t in CSISContext.Mem_Trn
+                              join m in CSISContext.mem_master on t.Mem_Id equals m.mem_id
+                              where t.BrCode == brCode && m.brcode == brCode && !t.MemTrn_Delete && t.Voc_Status == "V"
+                                 && t.Trn_Type == trnType && t.Trn_Date < end
+                              group t by new { t.Mem_Id, m.memberno, m.perno, m.membername, m.token_personno } into g
+                              orderby g.Key.memberno, g.Key.Mem_Id
+                              select new rptFADividend {
+                                  Mem_Id = g.Key.Mem_Id, MemberNo = g.Key.memberno, PerNo = g.Key.perno,
+                                  MemberName = g.Key.membername, Token_PersonNo = g.Key.token_personno,
+                                  Int_OB = g.Sum(t => t.Trn_Date < fromDate ? t.IntCalc_Amt - t.IntPaid_Amt : 0),
+                                  IntCalc_Amt = g.Sum(t => t.Trn_Date >= fromDate ? t.IntCalc_Amt : 0),
+                                  IntPaid_Amt = g.Sum(t => t.Trn_Date >= fromDate ? t.IntPaid_Amt : 0)
+                              }).ToListAsync();
+            foreach (var row in rows) row.Int_CB = row.Int_OB + row.IntCalc_Amt - row.IntPaid_Amt;
+            return rows.Where(r => Math.Round(r.Int_OB, 2) != 0 || Math.Round(r.IntCalc_Amt, 2) != 0 || Math.Round(r.IntPaid_Amt, 2) != 0).ToList();
         }
 
         public async Task<List<rptFALedgerTrn>> GetLedgerOutstandingFA(DateTime fromDate, DateTime toDate, decimal yrId, int fnlId, string brCode)
         {
-            decimal cashLedId = 0;
-            double ledgerbalance = 0, totalReceipts = 0, totalPayments = 0;
-            List<rptFALedgerTrn> ledListFnl = new List<rptFALedgerTrn>();
-            DateTime FinYearBegin = new DateTime(2024, 04, 01);
-            try
+            var cash = await CSISContext.Map_General.Where(x => x.BrCode == brCode).Select(x => x.Cash_Led_Id).FirstAsync();
+            var end = toDate.Date.AddDays(1);
+            var movements = await (from v in CSISContext.Fin_Voucher
+                                   join t in CSISContext.Fin_Voucher_Trn on v.Voc_Id equals t.Voc_Id
+                                   where v.BrCode == brCode && t.BrCode == brCode && v.Yr_Id == yrId && t.Yr_Id == yrId
+                                      && !v.Voc_Delete && !t.FinVocTr_Delete && v.Voc_Status == "V" && t.Voc_Status == "V" && v.Voc_Date < end
+                                   group new { t, v } by t.Led_Id into g
+                                   select new {
+                                       Id = g.Key, Before = g.Sum(x => x.v.Voc_Date < fromDate ? x.t.Voc_Rpt - x.t.Voc_Pmt : 0),
+                                       Receipts = g.Sum(x => x.v.Voc_Date >= fromDate ? x.t.Voc_Rpt : 0),
+                                       Payments = g.Sum(x => x.v.Voc_Date >= fromDate ? x.t.Voc_Pmt : 0)
+                                   }).ToDictionaryAsync(x => x.Id);
+            var openings = await CSISContext.Fin_Ledger_Trn.Where(t => t.BrCode == brCode && t.Yr_Id == yrId && !t.LedgerTrn_Delete)
+                .GroupBy(t => t.Led_Id).Select(g => new { Id = g.Key, Amount = g.Sum(t => t.OB_Amt) }).ToDictionaryAsync(x => x.Id, x => x.Amount);
+            var ledgers = await (from l in CSISContext.Fin_Ledger
+                                 join g in CSISContext.Fin_Ledger_Grp on l.Grp_Id equals g.Grp_Id
+                                 join f in CSISContext.Fin_Ledger_Fnl on g.Fnl_Id equals f.Fnl_Id
+                                 where l.BrCode == brCode && g.BrCode == brCode && !l.Led_Delete &&
+                                    (fnlId == 5 || (fnlId == 0 ? l.Led_Id == cash : l.Led_Id != cash && f.Fnl_Id == fnlId))
+                                 orderby f.Fnl_Id, g.Grp_SlNo, l.Led_SlNo, l.Led_Id
+                                 select new rptFALedgerTrn {
+                                     Led_Id = l.Led_Id, Led_Name = l.Led_Name, Led_SlNo = l.Led_SlNo,
+                                     Grp_Name = g.Grp_Name, Grp_SlNo = g.Grp_SlNo, Fnl_Id = f.Fnl_Id, Fnl_Name = f.Fnl_Name
+                                 }).ToListAsync();
+            foreach (var ledger in ledgers)
             {
-                cashLedId = CSISContext.Map_General.Where(x => x.BrCode == brCode).Select(x => x.Cash_Led_Id).FirstOrDefault();
-                #region query
-                //ledList = await CSISContext.Database.SqlQueryRaw<rptFALedgerTrn>(
-                //        @"With Db1
-                //        AS
-                //        (
-                //        SELECT led_id, OB_Amt AS OB, 0 AS voc_rpt , 0 AS voc_pmt  FROM Fin_Ledger_Trn 
-                //        WHERE  Yr_Id = @yrId AND  LedgerTrn_Delete = 0
-                //        UNION
-                //        select Fin_voucher_tr.led_id, Sum(Fin_voucher_tr.voc_pmt) - Sum(Fin_voucher_tr.voc_rpt) AS OB,0 AS voc_rpt, 0 AS voc_pmt
-                //        from Fin_voucher_tr inner join Fin_Voucher on Fin_voucher_tr.voc_id =  Fin_Voucher.Voc_Id 
-                //        INNER JOIN Fin_Ledger ON Fin_voucher_tr.led_id =  Fin_Ledger.Led_Id 
-                //        INNER JOIN Fin_Ledger_Grp  ON Fin_Ledger.Grp_Id  = Fin_Ledger_Grp.Grp_Id
-                //        where Fin_Voucher.Voc_Date >= @FinYearBegin AND  Fin_Voucher.Voc_Date <@fromDate 
-                //        AND Fin_Ledger_Grp.Fnl_Id in(1,4) AND Fin_voucher_tr.led_id != @cashId
-                //        AND Fin_Voucher.Voc_Delete = 0 AND Fin_voucher_tr.FinVocTr_Delete = 0
-                //        GROUP BY Fin_voucher_tr.led_id
-                //        UNION
-                //        select Fin_voucher_tr.led_id,Sum(Fin_voucher_tr.voc_rpt) - Sum(Fin_voucher_tr.voc_pmt)  AS OB,0 AS voc_rpt, 0 AS voc_pmt
-                //        from Fin_voucher_tr inner join Fin_Voucher on Fin_voucher_tr.voc_id =  Fin_Voucher.Voc_Id 
-                //        INNER JOIN Fin_Ledger ON Fin_voucher_tr.led_id =  Fin_Ledger.Led_Id 
-                //        INNER JOIN Fin_Ledger_Grp  ON Fin_Ledger.Grp_Id  = Fin_Ledger_Grp.Grp_Id
-                //        where Fin_Voucher.Voc_Date >= @FinYearBegin AND  Fin_Voucher.Voc_Date <@fromDate 
-                //        AND Fin_Ledger_Grp.Fnl_Id in(2,3) AND Fin_voucher_tr.led_id != @cashId
-                //        AND Fin_Voucher.Voc_Delete = 0 AND Fin_voucher_tr.FinVocTr_Delete = 0
-                //        GROUP BY Fin_voucher_tr.led_id
-                //        UNION
-                //        select Fin_voucher_tr.led_id,Sum(Fin_voucher_tr.voc_rpt) - Sum(Fin_voucher_tr.voc_pmt)  AS OB,0 AS voc_rpt, 0 AS voc_pmt
-                //        from Fin_voucher_tr inner join Fin_Voucher on Fin_voucher_tr.voc_id =  Fin_Voucher.Voc_Id 
-                //        INNER JOIN Fin_Ledger ON Fin_voucher_tr.led_id =  Fin_Ledger.Led_Id 
-                //        INNER JOIN Fin_Ledger_Grp  ON Fin_Ledger.Grp_Id  = Fin_Ledger_Grp.Grp_Id
-                //        where Fin_Voucher.Voc_Date >= @FinYearBegin AND  Fin_Voucher.Voc_Date <@fromDate 
-                //        AND  Fin_voucher_tr.led_id = @cashId
-                //        AND Fin_Voucher.Voc_Delete = 0 AND Fin_voucher_tr.FinVocTr_Delete = 0
-                //        GROUP BY Fin_voucher_tr.led_id
-                //        UNION
-                //        select Fin_voucher_tr.led_id, 0 AS OB,Sum(Fin_voucher_tr.voc_rpt) AS rpt, Sum(Fin_voucher_tr.voc_pmt)  AS pmt
-                //        from Fin_voucher_tr inner join Fin_Voucher on Fin_voucher_tr.voc_id =  Fin_Voucher.Voc_Id 
-                //        INNER JOIN Fin_Ledger ON Fin_voucher_tr.led_id =  Fin_Ledger.Led_Id 
-                //        INNER JOIN Fin_Ledger_Grp  ON Fin_Ledger.Grp_Id  = Fin_Ledger_Grp.Grp_Id
-                //        where Fin_Voucher.Voc_Date >= @fromDate AND  Fin_Voucher.Voc_Date <= @toDate
-                //        AND Fin_Voucher.Voc_Delete = 0 AND Fin_voucher_tr.FinVocTr_Delete = 0
-                //        GROUP BY Fin_voucher_tr.led_id
-                //        )
-                //        SELECT Db1.Led_Id, Fin_Ledger.Led_SlNo, Fin_Ledger.Led_Name, Fin_Ledger_Grp.Grp_SlNo,Fin_Ledger_Grp.Grp_Name, 
-                //        Fin_Ledger_Grp.Fnl_Id, Fin_Ledger_Fnl.Fnl_Name,
-                //        Sum(OB) AS OB_Amt, Sum(voc_rpt) AS Tot_Rpt_Amt, Sum(voc_pmt) AS Tot_Pmt_Amt  FROM Db1
-                //        INNER JOIN Fin_Ledger ON Db1.Led_Id = Fin_Ledger.led_id 
-                //        INNER JOIN Fin_Ledger_Grp ON Fin_Ledger.Grp_Id = Fin_Ledger_Grp.Grp_Id 
-                //        INNER JOIN Fin_Ledger_Fnl ON Fin_Ledger_Grp.Fnl_Id =  Fin_Ledger_Fnl.Fnl_Id 
-                //        GROUP BY Db1.Led_Id,Fin_Ledger.Led_SlNo, Fin_Ledger.Led_Name, Fin_Ledger_Grp.Grp_SlNo,Fin_Ledger_Grp.Grp_Name, 
-                //        Fin_Ledger_Grp.Fnl_Id, Fin_Ledger_Fnl.Fnl_Name"
-                //        , new NpgsqlParameter("@cashId", cashLedId)
-                //        , new NpgsqlParameter("@FinYearBegin", yrId - 1)
-                //        , new NpgsqlParameter("@fromDate", fromDate)
-                //        , new NpgsqlParameter("@toDate", toDate)
-                //        , new NpgsqlParameter("@yrId", yrId)).ToListAsync();
-                #endregion
-
-                #region linq first commented
-                //// First, let's define the individual queries that make up the CTE
-
-                //// Opening balance query
-                //var openingBalances = CSISContext.Set<Fin_Ledger_Trn>()
-                //    .Where(lt => lt.Yr_Id == yrId && lt.LedgerTrn_Delete == false && lt.BrCode == brCode )
-                //    .Select(lt => new {
-                //        led_id = lt.Led_Id,
-                //        OB = lt.OB_Amt,
-                //        voc_rpt = 0,
-                //        voc_pmt = 0
-                //    });
-
-                //// First union part - for ledger groups 1 and 4
-                //var union1 = CSISContext.Set<Fin_Voucher_Trn>()
-                //    .Join(CSISContext.Set<Fin_Voucher>(),
-                //          vt => vt.Voc_Id,
-                //          v => v.Voc_Id,
-                //          (vt, v) => new { vt, v })
-                //    .Join(CSISContext.Set<Fin_Ledger>(),
-                //          j => j.vt.Led_Id,
-                //          l => l.Led_Id,
-                //          (j, l) => new { j.vt, j.v, l })
-                //    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                //          j => j.l.Grp_Id,
-                //          g => g.Grp_Id,
-                //          (j, g) => new { j.vt, j.v, j.l, g })
-                //    .Where(j => j.v.Voc_Date >= FinYearBegin &&
-                //                j.v.Voc_Date < fromDate &&
-                //                (j.g.Fnl_Id == 1 || j.g.Fnl_Id == 4) &&
-                //                j.vt.Led_Id != cashLedId &&
-                //                j.v.Voc_Delete == false &&
-                //                j.vt.FinVocTr_Delete == false)
-                //    .GroupBy(j => j.vt.Led_Id)
-                //    .Select(g => new {
-                //        led_id = g.Key,
-                //        OB = g.Sum(x => x.vt.Voc_Pmt) - g.Sum(x => x.vt.Voc_Rpt),
-                //        voc_rpt = 0,
-                //        voc_pmt = 0
-                //    });
-
-                //// Second union part - for ledger groups 2 and 3
-                //var union2 = CSISContext.Set<Fin_Voucher_Trn>()
-                //    .Join(CSISContext.Set<Fin_Voucher>(),
-                //          vt => vt.Voc_Id,
-                //          v => v.Voc_Id,
-                //          (vt, v) => new { vt, v })
-                //    .Join(CSISContext.Set<Fin_Ledger>(),
-                //          j => j.vt.Led_Id,
-                //          l => l.Led_Id,
-                //          (j, l) => new { j.vt, j.v, l })
-                //    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                //          j => j.l.Grp_Id,
-                //          g => g.Grp_Id,
-                //          (j, g) => new { j.vt, j.v, j.l, g })
-                //    .Where(j => j.v.Voc_Date >= FinYearBegin &&
-                //                j.v.Voc_Date < fromDate &&
-                //                (j.g.Fnl_Id == 2 || j.g.Fnl_Id == 3) &&
-                //                j.vt.Led_Id != cashLedId &&
-                //                j.v.Voc_Delete == false &&
-                //                j.vt.FinVocTr_Delete == false)
-                //    .GroupBy(j => j.vt.Led_Id)
-                //    .Select(g => new {
-                //        led_id = g.Key,
-                //        OB = g.Sum(x => x.vt.Voc_Rpt) - g.Sum(x => x.vt.Voc_Pmt),
-                //        voc_rpt = 0,
-                //        voc_pmt = 0
-                //    });
-
-                //// Third union part - for cash ledger
-                //var union3 = CSISContext.Set<Fin_Voucher_Trn>()
-                //    .Join(CSISContext.Set<Fin_Voucher>(),
-                //          vt => vt.Voc_Id,
-                //          v => v.Voc_Id,
-                //          (vt, v) => new { vt, v })
-                //    .Join(CSISContext.Set<Fin_Ledger>(),
-                //          j => j.vt.Led_Id,
-                //          l => l.Led_Id,
-                //          (j, l) => new { j.vt, j.v, l })
-                //    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                //          j => j.l.Grp_Id,
-                //          g => g.Grp_Id,
-                //          (j, g) => new { j.vt, j.v, j.l, g })
-                //    .Where(j => j.v.Voc_Date >= FinYearBegin &&
-                //                j.v.Voc_Date < fromDate &&
-                //                j.vt.Led_Id == cashLedId &&
-                //                j.v.Voc_Delete == false &&
-                //                j.vt.FinVocTr_Delete == false)
-                //    .GroupBy(j => j.vt.Led_Id)
-                //    .Select(g => new {
-                //        led_id = g.Key,
-                //        OB = g.Sum(x => x.vt.Voc_Rpt) - g.Sum(x => x.vt.Voc_Pmt),
-                //        voc_rpt = 0,
-                //        voc_pmt = 0
-                //    });
-
-                //// Fourth union part - transactions within date range
-                //var union4 = CSISContext.Set<Fin_Voucher_Trn>()
-                //    .Join(CSISContext.Set<Fin_Voucher>(),
-                //          vt => vt.Voc_Id,
-                //          v => v.Voc_Id,
-                //          (vt, v) => new { vt, v })
-                //    .Join(CSISContext.Set<Fin_Ledger>(),
-                //          j => j.vt.Led_Id,
-                //          l => l.Led_Id,
-                //          (j, l) => new { j.vt, j.v, l })
-                //    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                //          j => j.l.Grp_Id,
-                //          g => g.Grp_Id,
-                //          (j, g) => new { j.vt, j.v, j.l, g })
-                //    .Where(j => j.v.Voc_Date >= fromDate &&
-                //                j.v.Voc_Date <= toDate &&
-                //                j.v.Voc_Delete == false &&
-                //                j.vt.FinVocTr_Delete == false)
-                //    .GroupBy(j => j.vt.Led_Id)
-                //    .Select(g => new {
-                //        led_id = g.Key,
-                //        OB = 0,
-                //        voc_rpt = g.Sum(x => x.vt.Voc_Rpt),
-                //        voc_pmt = g.Sum(x => x.vt.Voc_Pmt)
-                //    });
-
-                //// Combine all union parts to create the CTE equivalent
-                //var db1 = openingBalances
-                //    .Union(union1)
-                //    .Union(union2)
-                //    .Union(union3)
-                //    .Union(union4);
-
-                //// Now build the final query that joins with the CTE result
-                //var ledList = await (
-                //    from d in db1
-                //    join l in CSISContext.Set<Fin_Ledger>() on d.led_id equals l.Led_Id
-                //    join g in CSISContext.Set<Fin_Ledger_Grp>() on l.Grp_Id equals g.Grp_Id
-                //    join f in CSISContext.Set<Fin_Ledger_Fnl>() on g.Fnl_Id equals f.Fnl_Id
-                //    group new { d, l, g, f } by new
-                //    {
-                //        d.led_id,
-                //        l.Led_SlNo,
-                //        l.Led_Name,
-                //        g.Grp_SlNo,
-                //        g.Grp_Name,
-                //        g.Fnl_Id,
-                //        f.Fnl_Name
-                //    } into grouped
-                //    select new rptFALedgerTrn
-                //    {
-                //        Led_Id = grouped.Key.led_id,
-                //        Led_SlNo = grouped.Key.Led_SlNo,
-                //        Led_Name = grouped.Key.Led_Name,
-                //        Grp_SlNo = grouped.Key.Grp_SlNo,
-                //        Grp_Name = grouped.Key.Grp_Name,
-                //        Fnl_Id = grouped.Key.Fnl_Id,
-                //        Fnl_Name = grouped.Key.Fnl_Name,
-                //        OB_Amt = grouped.Sum(x => x.d.OB),
-                //        Tot_Rpt_Amt = grouped.Sum(x => x.d.voc_rpt),
-                //        Tot_Pmt_Amt = grouped.Sum(x => x.d.voc_pmt)
-                //    }).ToListAsync();
-                #endregion
-
-                #region linq second commented
-                //// First, let's define the individual queries that make up the CTE
-
-                //// Opening balance query
-                //var openingBalances = CSISContext.Set<Fin_Ledger_Trn>()
-                //    .Where(lt => lt.Yr_Id == yrId && lt.LedgerTrn_Delete == false && lt.BrCode == brCode )
-                //    .Select(lt => new
-                //    {
-                //        led_id = lt.Led_Id,
-                //        OB = lt.OB_Amt,
-                //        voc_rpt = 0,
-                //        voc_pmt = 0
-                //    });
-
-                //// First union part - for ledger groups 1 and 4
-                //var union1 = CSISContext.Set<Fin_Voucher_Trn>()
-                //    .Join(CSISContext.Set<Fin_Voucher>(),
-                //          vt => vt.Voc_Id,
-                //          v => v.Voc_Id,
-                //          (vt, v) => new { vt, v })
-                //    .Join(CSISContext.Set<Fin_Ledger>(),
-                //          j => j.vt.Led_Id,
-                //          l => l.Led_Id,
-                //          (j, l) => new { j.vt, j.v, l })
-                //    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                //          j => j.l.Grp_Id,
-                //          g => g.Grp_Id,
-                //          (j, g) => new { j.vt, j.v, j.l, g })
-                //    .Where(j => j.v.Voc_Date >= fromDate  &&
-                //                j.v.Voc_Date <= toDate  &&
-                //                (j.g.Fnl_Id == 1 || j.g.Fnl_Id == 4) &&
-                //                j.vt.Led_Id != cashLedId &&
-                //                j.v.Voc_Delete == false &&
-                //                j.vt.FinVocTr_Delete == false &&
-                //                j.v.BrCode == brCode && 
-                //                j.vt.BrCode == brCode && 
-                //                j.l.BrCode == brCode )
-                //    .GroupBy(j => j.vt.Led_Id)
-                //    .Select(g => new
-                //    {
-                //        Led_Id = g.Key,
-                //        OB = g.Sum(x => x.vt.Voc_Pmt) - g.Sum(x => x.vt.Voc_Rpt),
-                //        voc_rpt = 0,
-                //        voc_pmt = 0
-                //    });
-
-                //// Second union part - for ledger groups 2 and 3
-                //var union2 = CSISContext.Set<Fin_Voucher_Trn>()
-                //    .Join(CSISContext.Set<Fin_Voucher>(),
-                //          vt => vt.Voc_Id,
-                //          v => v.Voc_Id,
-                //          (vt, v) => new { vt, v })
-                //    .Join(CSISContext.Set<Fin_Ledger>(),
-                //          j => j.vt.Led_Id,
-                //          l => l.Led_Id,
-                //          (j, l) => new { j.vt, j.v, l })
-                //    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                //          j => j.l.Grp_Id,
-                //          g => g.Grp_Id,
-                //          (j, g) => new { j.vt, j.v, j.l, g })
-                //    .Where(j => j.v.Voc_Date >= fromDate  &&
-                //                j.v.Voc_Date <= toDate  &&
-                //                (j.g.Fnl_Id == 2 || j.g.Fnl_Id == 3) &&
-                //                j.vt.Led_Id != cashLedId &&
-                //                j.v.Voc_Delete == false &&
-                //                j.vt.FinVocTr_Delete == false &&
-                //                j.vt.BrCode == brCode && 
-                //                j.v.BrCode == brCode && 
-                //                j.l.BrCode == brCode)
-                //    .GroupBy(j => j.vt.Led_Id)
-                //    .Select(g => new
-                //    {
-                //        led_id = g.Key,
-                //        OB = g.Sum(x => x.vt.Voc_Rpt) - g.Sum(x => x.vt.Voc_Pmt),
-                //        voc_rpt = 0,
-                //        voc_pmt = 0
-                //    });
-
-                //// Third union part - for cash ledger
-                //var union3 = CSISContext.Set<Fin_Voucher_Trn>()
-                //    .Join(CSISContext.Set<Fin_Voucher>(),
-                //          vt => vt.Voc_Id,
-                //          v => v.Voc_Id,
-                //          (vt, v) => new { vt, v })
-                //    .Join(CSISContext.Set<Fin_Ledger>(),
-                //          j => j.vt.Led_Id,
-                //          l => l.Led_Id,
-                //          (j, l) => new { j.vt, j.v, l })
-                //    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                //          j => j.l.Grp_Id,
-                //          g => g.Grp_Id,
-                //          (j, g) => new { j.vt, j.v, j.l, g })
-                //    .Where(j => j.v.Voc_Date >= fromDate &&
-                //                j.v.Voc_Date <= toDate  &&
-                //                j.vt.Led_Id == cashLedId &&
-                //                j.v.Voc_Delete == false &&
-                //                j.vt.FinVocTr_Delete == false &&
-                //                j.vt.BrCode == brCode && 
-                //                j.v.BrCode == brCode && 
-                //                j.l.BrCode == brCode)
-                //    .GroupBy(j => j.vt.Led_Id)
-                //    .Select(g => new
-                //    {
-                //        Led_Id = g.Key,
-                //        OB = g.Sum(x => x.vt.Voc_Rpt) - g.Sum(x => x.vt.Voc_Pmt),
-                //        voc_rpt = 0,
-                //        voc_pmt = 0
-                //    });
-
-                //// Fourth union part - transactions within date range
-                //var union4 = CSISContext.Set<Fin_Voucher_Trn>()
-                //    .Join(CSISContext.Set<Fin_Voucher>(),
-                //          vt => vt.Voc_Id,
-                //          v => v.Voc_Id,
-                //          (vt, v) => new { vt, v })
-                //    .Join(CSISContext.Set<Fin_Ledger>(),
-                //          j => j.vt.Led_Id,
-                //          l => l.Led_Id,
-                //          (j, l) => new { j.vt, j.v, l })
-                //    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                //          j => j.l.Grp_Id,
-                //          g => g.Grp_Id,
-                //          (j, g) => new { j.vt, j.v, j.l, g })
-                //    .Where(j => j.v.Voc_Date >= fromDate &&
-                //                j.v.Voc_Date <= toDate &&
-                //                j.v.Voc_Delete == false &&
-                //                j.vt.FinVocTr_Delete == false &&
-                //                j.vt.BrCode == brCode && 
-                //                j.v.BrCode == brCode && 
-                //                j.l.BrCode == brCode)
-                //    .GroupBy(j => j.vt.Led_Id)
-                //    .Select(g => new
-                //    {
-                //        led_id = g.Key,
-                //        OB = 0,
-                //        voc_rpt = g.Sum(x => x.vt.Voc_Rpt),
-                //        voc_pmt = g.Sum(x => x.vt.Voc_Pmt)
-                //    });
-
-                //// Create a temporary type that matches our anonymous type structure
-
-
-                //// Combine all union parts to create the CTE equivalent
-                //// Use explicit typing to avoid null reference issues
-                //var db1Query = openingBalances.AsEnumerable()
-                //    .Select(x => new TempDb1
-                //    {
-                //        Led_Id = x.led_id,
-                //        OB = x.OB,
-                //        Voc_Rpt = x.voc_rpt,
-                //        Voc_Pmt = x.voc_pmt
-                //    })
-                //    .Concat(union1.AsEnumerable().Select(x => new TempDb1
-                //    {
-                //        Led_Id = x.Led_Id,
-                //        OB = x.OB,
-                //        Voc_Rpt = x.voc_rpt,
-                //        Voc_Pmt = x.voc_pmt
-                //    }))
-                //    .Concat(union2.AsEnumerable().Select(x => new TempDb1
-                //    {
-                //        Led_Id = x.led_id,
-                //        OB = x.OB,
-                //        Voc_Rpt = x.voc_rpt,
-                //        Voc_Pmt = x.voc_pmt
-                //    }))
-                //    .Concat(union3.AsEnumerable().Select(x => new TempDb1
-                //    {
-                //        Led_Id = x.Led_Id,
-                //        OB = x.OB,
-                //        Voc_Rpt = x.voc_rpt,
-                //        Voc_Pmt = x.voc_pmt
-                //    }))
-                //    .Concat(union4.AsEnumerable().Select(x => new TempDb1
-                //    {
-                //        Led_Id = x.led_id,
-                //        OB = x.OB,
-                //        Voc_Rpt = x.voc_rpt,
-                //        Voc_Pmt = x.voc_pmt
-                //    }));
-
-                //// Create a DbSet from our combined query to use in the final query
-                //var db1 = db1Query.AsQueryable();
-
-                //// Now build the final query that joins with the CTE result
-                //var ledList = await (
-                //    from d in db1
-                //    join l in CSISContext.Set<Fin_Ledger>() on d.Led_Id equals l.Led_Id
-                //    join g in CSISContext.Set<Fin_Ledger_Grp>() on l.Grp_Id equals g.Grp_Id
-                //    join f in CSISContext.Set<Fin_Ledger_Fnl>() on g.Fnl_Id equals f.Fnl_Id
-                //    group new { d, l, g, f } by new
-                //    {
-                //        d.Led_Id,
-                //        l.Led_SlNo,
-                //        l.Led_Name,
-                //        g.Grp_SlNo,
-                //        g.Grp_Name,
-                //        g.Fnl_Id,
-                //        f.Fnl_Name
-                //    } into grouped
-                //    select new rptFALedgerTrn
-                //    {
-                //        Led_Id = grouped.Key.Led_Id,
-                //        Led_SlNo = grouped.Key.Led_SlNo,
-                //        Led_Name = grouped.Key.Led_Name,
-                //        Grp_SlNo = grouped.Key.Grp_SlNo,
-                //        Grp_Name = grouped.Key.Grp_Name,
-                //        Fnl_Id = grouped.Key.Fnl_Id,
-                //        Fnl_Name = grouped.Key.Fnl_Name,
-                //        OB_Amt = grouped.Sum(x => x.d.OB),
-                //        Tot_Rpt_Amt = grouped.Sum(x => x.d.Voc_Rpt),
-                //        Tot_Pmt_Amt = grouped.Sum(x => x.d.Voc_Pmt)
-                //    }).ToListAsync();
-                #endregion
-
-                #region linq third
-                // Opening balances query
-                var openingBalances = CSISContext.Set<Fin_Ledger_Trn>()
-                    .Where(lt => lt.Yr_Id == yrId && lt.LedgerTrn_Delete == false && lt.BrCode == brCode)
-                    .Select(lt => new
-                    {
-                        Led_Id = lt.Led_Id,
-                        OB = lt.OB_Amt,
-                        Voc_Rpt = 0.0,
-                        Voc_Pmt = 0.0
-                    });
-
-                // First union part - for ledger groups 1 and 4
-                var union1 = CSISContext.Set<Fin_Voucher_Trn>()
-                    .Join(CSISContext.Set<Fin_Voucher>(),
-                          vt => vt.Voc_Id,
-                          v => v.Voc_Id,
-                          (vt, v) => new { vt, v })
-                    .Join(CSISContext.Set<Fin_Ledger>(),
-                          j => j.vt.Led_Id,
-                          l => l.Led_Id,
-                          (j, l) => new { j.vt, j.v, l })
-                    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                          j => j.l.Grp_Id,
-                          g => g.Grp_Id,
-                          (j, g) => new { j.vt, j.v, j.l, g })
-                    .Where(j => j.v.Voc_Date >= fromDate &&
-                                j.v.Voc_Date <= toDate &&
-                                (j.g.Fnl_Id == 1 || j.g.Fnl_Id == 4) &&
-                                j.vt.Led_Id != cashLedId &&
-                                j.v.Voc_Delete == false &&
-                                j.vt.FinVocTr_Delete == false &&
-                                j.v.BrCode == brCode &&
-                                j.vt.BrCode == brCode &&
-                                j.l.BrCode == brCode)
-                    .GroupBy(j => j.vt.Led_Id)
-                    .Select(g => new
-                    {
-                        Led_Id = g.Key,
-                        OB = g.Sum(x => x.vt.Voc_Pmt) - g.Sum(x => x.vt.Voc_Rpt),
-                        Voc_Rpt = 0.0,
-                        Voc_Pmt = 0.0
-                    });
-
-                // Second union part - for ledger groups 2 and 3
-                var union2 = CSISContext.Set<Fin_Voucher_Trn>()
-                    .Join(CSISContext.Set<Fin_Voucher>(),
-                          vt => vt.Voc_Id,
-                          v => v.Voc_Id,
-                          (vt, v) => new { vt, v })
-                    .Join(CSISContext.Set<Fin_Ledger>(),
-                          j => j.vt.Led_Id,
-                          l => l.Led_Id,
-                          (j, l) => new { j.vt, j.v, l })
-                    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                          j => j.l.Grp_Id,
-                          g => g.Grp_Id,
-                          (j, g) => new { j.vt, j.v, j.l, g })
-                    .Where(j => j.v.Voc_Date >= fromDate &&
-                                j.v.Voc_Date <= toDate &&
-                                (j.g.Fnl_Id == 2 || j.g.Fnl_Id == 3) &&
-                                j.vt.Led_Id != cashLedId &&
-                                j.v.Voc_Delete == false &&
-                                j.vt.FinVocTr_Delete == false &&
-                                j.vt.BrCode == brCode &&
-                                j.v.BrCode == brCode &&
-                                j.l.BrCode == brCode)
-                    .GroupBy(j => j.vt.Led_Id)
-                    .Select(g => new
-                    {
-                        Led_Id = g.Key,
-                        OB = g.Sum(x => x.vt.Voc_Rpt) - g.Sum(x => x.vt.Voc_Pmt),
-                        Voc_Rpt = 0.0,
-                        Voc_Pmt = 0.0
-                    });
-
-                // Third union part - for cash ledger
-                var union3 = CSISContext.Set<Fin_Voucher_Trn>()
-                    .Join(CSISContext.Set<Fin_Voucher>(),
-                          vt => vt.Voc_Id,
-                          v => v.Voc_Id,
-                          (vt, v) => new { vt, v })
-                    .Join(CSISContext.Set<Fin_Ledger>(),
-                          j => j.vt.Led_Id,
-                          l => l.Led_Id,
-                          (j, l) => new { j.vt, j.v, l })
-                    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                          j => j.l.Grp_Id,
-                          g => g.Grp_Id,
-                          (j, g) => new { j.vt, j.v, j.l, g })
-                    .Where(j => j.v.Voc_Date >= fromDate &&
-                                j.v.Voc_Date <= toDate &&
-                                j.vt.Led_Id == cashLedId &&
-                                j.v.Voc_Delete == false &&
-                                j.vt.FinVocTr_Delete == false &&
-                                j.vt.BrCode == brCode &&
-                                j.v.BrCode == brCode &&
-                                j.l.BrCode == brCode)
-                    .GroupBy(j => j.vt.Led_Id)
-                    .Select(g => new
-                    {
-                        Led_Id = g.Key,
-                        OB = g.Sum(x => x.vt.Voc_Rpt) - g.Sum(x => x.vt.Voc_Pmt),
-                        Voc_Rpt = 0.0,
-                        Voc_Pmt = 0.0
-                    });
-
-                // Fourth union part - transactions within date range
-                var union4 = CSISContext.Set<Fin_Voucher_Trn>()
-                    .Join(CSISContext.Set<Fin_Voucher>(),
-                          vt => vt.Voc_Id,
-                          v => v.Voc_Id,
-                          (vt, v) => new { vt, v })
-                    .Join(CSISContext.Set<Fin_Ledger>(),
-                          j => j.vt.Led_Id,
-                          l => l.Led_Id,
-                          (j, l) => new { j.vt, j.v, l })
-                    .Join(CSISContext.Set<Fin_Ledger_Grp>(),
-                          j => j.l.Grp_Id,
-                          g => g.Grp_Id,
-                          (j, g) => new { j.vt, j.v, j.l, g })
-                    .Where(j => j.v.Voc_Date >= fromDate &&
-                                j.v.Voc_Date <= toDate &&
-                                j.v.Voc_Delete == false &&
-                                j.vt.FinVocTr_Delete == false &&
-                                j.vt.BrCode == brCode &&
-                                j.v.BrCode == brCode &&
-                                j.l.BrCode == brCode)
-                    .GroupBy(j => j.vt.Led_Id)
-                    .Select(g => new
-                    {
-                        Led_Id = g.Key,
-                        OB = 0.0,
-                        Voc_Rpt = g.Sum(x => x.vt.Voc_Rpt),
-                        Voc_Pmt = g.Sum(x => x.vt.Voc_Pmt)
-                    });
-
-                // Combine all parts using Union (keeps everything as IQueryable)
-                var combinedQuery = openingBalances
-                    .Union(union1)
-                    .Union(union2)
-                    .Union(union3)
-                    .Union(union4);
-
-                // Now build the final query that joins with the combined result
-                var ledList = await (
-                    from d in combinedQuery
-                    join l in CSISContext.Set<Fin_Ledger>() on d.Led_Id equals l.Led_Id
-                    join g in CSISContext.Set<Fin_Ledger_Grp>() on l.Grp_Id equals g.Grp_Id
-                    join f in CSISContext.Set<Fin_Ledger_Fnl>() on g.Fnl_Id equals f.Fnl_Id
-                    group new { d, l, g, f } by new
-                    {
-                        d.Led_Id,
-                        l.Led_SlNo,
-                        l.Led_Name,
-                        g.Grp_SlNo,
-                        g.Grp_Name,
-                        g.Fnl_Id,
-                        f.Fnl_Name
-                    } into grouped
-                    select new rptFALedgerTrn
-                    {
-                        Led_Id = grouped.Key.Led_Id,
-                        Led_SlNo = grouped.Key.Led_SlNo,
-                        Led_Name = grouped.Key.Led_Name,
-                        Grp_SlNo = grouped.Key.Grp_SlNo,
-                        Grp_Name = grouped.Key.Grp_Name,
-                        Fnl_Id = grouped.Key.Fnl_Id,
-                        Fnl_Name = grouped.Key.Fnl_Name,
-                        OB_Amt = grouped.Sum(x => x.d.OB),
-                        Tot_Rpt_Amt = grouped.Sum(x => x.d.Voc_Rpt),
-                        Tot_Pmt_Amt = grouped.Sum(x => x.d.Voc_Pmt)
-                    }).ToListAsync();
-                #endregion 
-
-                foreach (var led in ledList)
-                {
-                    ledgerbalance = 0;
-                    totalReceipts = led.Tot_Rpt_Amt;
-                    totalPayments = led.Tot_Pmt_Amt;
-                    switch (led.Fnl_Id)
-                    {
-                        case 1:
-                        case 4:
-                            if (led.Led_Id == cashLedId)
-                                ledgerbalance = led.OB_Amt + led.Tot_Rpt_Amt - led.Tot_Pmt_Amt;
-                            else
-                                ledgerbalance = led.OB_Amt + led.Tot_Pmt_Amt - led.Tot_Rpt_Amt;
-                            break;
-                        case 2:
-                        case 3:
-                            ledgerbalance = led.OB_Amt + led.Tot_Rpt_Amt - led.Tot_Pmt_Amt;
-                            break;
-                    }
-                    led.CB_Amt = ledgerbalance;
-                }
-                if (ledList != null) ledListFnl = ledList;
+                var movement = movements.GetValueOrDefault(ledger.Led_Id);
+                int sign = ledger.Led_Id != cash && ledger.Fnl_Id is 1 or 4 ? -1 : 1;
+                ledger.OB_Amt = openings.GetValueOrDefault(ledger.Led_Id) + sign * (movement?.Before ?? 0);
+                ledger.Tot_Rpt_Amt = movement?.Receipts ?? 0;
+                ledger.Tot_Pmt_Amt = movement?.Payments ?? 0;
+                ledger.CB_Amt = ledger.OB_Amt + sign * (ledger.Tot_Rpt_Amt - ledger.Tot_Pmt_Amt);
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine("Error in fetching ledger shedule data " + ex.Message);
-                ledListFnl = new();
-            }
-            return ledListFnl;
+            return ledgers.Where(l => l.OB_Amt != 0 || l.Tot_Rpt_Amt != 0 || l.Tot_Pmt_Amt != 0).ToList();
         }
 
         /// <summary>
+
         /// Interest paid and payable on fixed deposits (report 150), ported from TSIS GetFDInterestPaidAndPayable
         /// (the active query): a deposit is listed if it had a deposit balance before the period or any transaction
         /// in it. IntOB = interest booked and unpaid before the period; IntCalc/IntPaid DuringPeriod = booked / paid
@@ -2269,7 +408,7 @@ namespace Infin8.Coapp.Repository
                               join ts in CSISContext.TermDeposit_Schemes on tm.TDScheme_Id equals ts.TDScheme_Id
                               join mm in CSISContext.mem_master on tm.Mem_Id equals mm.mem_id
                               where !tt.TD_Delete && tt.Voc_Status == "V" && tt.Trn_Date < periodEnd
-                                    && ts.TDSchemeType == "F"
+                                    && !tm.TD_Delete && tm.Voc_Status == "V" && ts.TDSchemeType == "F"
                                     && tt.BrCode == brCode && tm.BrCode == brCode && ts.BrCode == brCode && mm.brcode == brCode
                               group tt by new
                               {
@@ -2318,11 +457,17 @@ namespace Infin8.Coapp.Repository
 
             foreach (var td in tdList)
             {
-                if (td.DepositAmount - td.DepositPaidAmount <= 0) continue;
-                DateTime lastApplied = td.InterestAppliedDate ?? td.ValueDate;
-                td.IntPayable = Utilities.GetNoOfDays(toDate, td.MaturityDate) > 0
-                    ? Utilities.Calculate_Interest(td.DepositAmount, td.RateOfInterest, Utilities.GetNoOfDays(td.MaturityDate, lastApplied))
-                    : Utilities.Calculate_Interest(td.DepositAmount, td.RateOfInterest, Utilities.GetNoOfDays(toDate, lastApplied) + 1);
+                var lastApplied = td.InterestAppliedDate ?? td.ValueDate;
+                var principal = td.DepositAmount - td.DepositPaidAmount;
+                double accrual = 0;
+                if (principal > 0)
+                {
+                    var until = toDate.Date > td.MaturityDate.Date ? td.MaturityDate.Date : periodEnd;
+                    accrual = Utilities.Calculate_Interest(principal, td.RateOfInterest, (until - lastApplied.Date).Days);
+                }
+                else if (td.DepositPaidAmount > 0 && lastApplied < td.MaturityDate)
+                    td.IntCalcDuringPeriod = td.IntPaidDuringPeriod;
+                td.IntPayable = td.IntOB + td.IntCalcDuringPeriod - td.IntPaidDuringPeriod + accrual;
             }
             return tdList;
         }

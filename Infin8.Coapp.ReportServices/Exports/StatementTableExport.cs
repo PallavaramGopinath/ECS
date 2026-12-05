@@ -12,7 +12,7 @@ internal static class StatementTableExport
     private sealed record Cell(SheetCell Source, int Column, string[] Text, bool Numeric);
     private sealed record Row(SheetRow Source, List<Cell> Cells, float Height);
 
-    internal static byte[] Write(string format, Heading heading, ReportTable table, string sheetName = "Loan report", bool sectionHeaders = false, bool landscapePaper = false)
+    internal static byte[] Write(string format, Heading heading, ReportTable table, string sheetName = "Loan report", bool sectionHeaders = false, bool landscapePaper = false, bool matchPrintedPages = false)
     {
         var count = Math.Max(1, Math.Max(table.Widths.Count, table.Rows.Select(r => r.Cells.Sum(c => c.Span)).DefaultIfEmpty().Max()));
         var landscape = landscapePaper || count > 8 || table.PageWidth > table.PageHeight;
@@ -27,29 +27,10 @@ internal static class StatementTableExport
         List<Row> currentHeaders = sectionHeaders ? [] : headers;
         if (rows.Count == headers.Count)
             rows.Add(Measure(new([new("No records for this selection.", count)])));
-        if (format == "xlsx")
-        {
-            int repeat = sectionHeaders ? 0 : rows.TakeWhile(r => r.Source.Header).Count();
-            var sheet = new Sheet(heading, layout, repeat);
-            foreach (var row in rows)
-            {
-                var line = sheet.Row(Math.Max(15, row.Height * 1.2));
-                foreach (var cell in row.Cells)
-                {
-                    var v = cell.Source.Value is string text ? text.Trim() : cell.Source.Value;
-                    var style = row.Source.Header ? X.HeadText : v is DateTime ? X.Date :
-                        cell.Numeric && v is not (int or long or short) ? (row.Source.Emphasis ? X.TotalAmount : X.Amount) :
-                        row.Source.Emphasis ? X.TotalLabel : cell.Numeric ? X.Serial : X.Text;
-                    sheet.Put(line, cell.Column, v is DateTime d && d.Year < 1900 ? null : v, style, cell.Source.Span);
-                }
-            }
-            return sheet.Build(sectionHeaders ? table.PageBreaks : null);
-        }
-
         float bodyTop = pdf.DrawHeading(null, false);
         List<List<Row>> pages = [[]];
         float y = bodyTop;
-        for (int i = 0; i < rows.Count; i++)
+        for (int i = 0; (format != "xlsx" || matchPrintedPages) && i < rows.Count; i++)
         {
             var row = rows[i];
             if (pages[^1].Count > 0 && (y + row.Height > pdf.BodyBottom || table.PageBreaks.Contains(i)))
@@ -63,6 +44,37 @@ internal static class StatementTableExport
             if (sectionHeaders && row.Source.Header) currentHeaders.Add(row);
             pages[^1].Add(row);
             y += row.Height;
+        }
+
+        if (format == "xlsx")
+        {
+            int repeat = sectionHeaders ? 0 : rows.TakeWhile(r => r.Source.Header).Count();
+            var sheet = new Sheet(heading, layout, repeat);
+            var printedBreaks = new List<int>();
+            IEnumerable<Row> sheetRows = rows;
+            if (matchPrintedPages)
+            {
+                int countBefore = 0;
+                foreach (var page in pages)
+                {
+                    if (countBefore > 0) printedBreaks.Add(countBefore);
+                    countBefore += page.Count;
+                }
+                sheetRows = pages.SelectMany(page => page);
+            }
+            foreach (var row in sheetRows)
+            {
+                var line = sheet.Row(Math.Max(15, row.Height * 1.2));
+                foreach (var cell in row.Cells)
+                {
+                    var v = cell.Source.Value is string text ? text.Trim() : cell.Source.Value;
+                    var style = row.Source.Header ? X.HeadText : v is DateTime ? X.Date :
+                        cell.Numeric && v is not (int or long or short) ? (row.Source.Emphasis ? X.TotalAmount : X.Amount) :
+                        row.Source.Emphasis ? X.TotalLabel : cell.Numeric ? X.Serial : X.Text;
+                    sheet.Put(line, cell.Column, v is DateTime d && d.Year < 1900 ? null : v, style, cell.Source.Span);
+                }
+            }
+            return sheet.Build(matchPrintedPages ? printedBreaks : sectionHeaders ? table.PageBreaks : null);
         }
 
         using var stream = new MemoryStream();

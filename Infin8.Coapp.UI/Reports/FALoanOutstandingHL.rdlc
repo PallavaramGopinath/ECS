@@ -103,7 +103,7 @@
         </Field>
         <Field Name="OfficeId">
           <DataField>OfficeId</DataField>
-          <rd:TypeName>System.Int32</rd:TypeName>
+          <rd:TypeName>System.Decimal</rd:TypeName>
         </Field>
         <Field Name="PerNo">
           <DataField>PerNo</DataField>

@@ -1,416 +1,73 @@
-﻿@inherits ReportExportPage
+@inherits ReportExportPage
 @page "/report-audit"
-@using Infin8.Coapp.Dto
-@* @rendermode @(new InteractiveServerRenderMode(prerender: false)) *@
-@inject IJSRuntime JSRuntime
-@inject HttpClient _httpClient
-
 @rendermode InteractiveWebAssembly
+@using Infin8.Coapp.Dto
 @using Infin8.Coapp.Utility
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@attribute [Authorize(Roles = "Admin,Maker,Checker")]
 @inject AuthenticationStateProvider AuthenticationStateProvider
+@inject HttpClient Http
 
-@if (_isLoading)
-{
-    <!-- Show a centered spinner while data is loading -->
-    <div class="d-flex justify-content-center align-items-center" style="height: 250px;">
-        <div class="spinner-border text-primary" role="status">
-            <span class="visually-hidden">Loading...</span>
-        </div>
+<div class="card mt-2"><div class="card-body row g-3">
+    <div class="col-md-5">
+        <label for="audit-report" class="form-label">Select report</label>
+        <InputSelect id="audit-report" class="form-select" @bind-Value="request.ReportId">
+            <option value="0">Select report</option>
+            @foreach (var item in reports) { <option value="@item.Value">@item.Text</option> }
+        </InputSelect>
     </div>
-}
-else
-{
-    <!-- Select Report -->
-    <div class="card mt-2">
-        <div class="card-body">
-            <div class="row">
-                <div class="col-md-2">
-                    <div class="form-group">
-                        <label>Select Report</label>
-                        <InputSelect class="form-select shadow-none"
-                                     @bind-Value="rptObject.ReportId"
-                                     @bind-Value:after="handlerSelectRportName">
-                            <option value="0">Select report</option>
-                            @foreach (var rpt in reportList)
-                            {
-                                <option value="@rpt.Value">@rpt.Text</option>
-                            }
-                        </InputSelect>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Between two dates -->
-    @if (isBetweenDates)
+    @if (request.ReportId == 83)
     {
-        <div class="card mt-2">
-            <div class="card-body">
-                <div class="row">
-                    <div class="col-md-2">
-                        <div class="form-group">
-                            <label>From date</label>
-                            <InputDate class="form-control shadow-none"
-                                       @bind-Value="rptObject.FromDate" />
-                        </div>
-                    </div>
-                    <div class="col-md-2">
-                        <div class="form-group">
-                            <label>To date</label>
-                            <InputDate class="form-control shadow-none"
-                                       @bind-Value="rptObject.ToDate" />
-                        </div>
-                    </div>
-                </div>
-            </div>
+        <div class="col-md-3">
+            <label for="audit-class" class="form-label">Account class</label>
+            <InputSelect id="audit-class" class="form-select" @bind-Value="request.FnlId">
+                <option value="0">Cash ledger</option><option value="1">Assets</option><option value="2">Liabilities</option>
+                <option value="3">Income</option><option value="4">Expenditure</option><option value="5">All ledgers</option>
+            </InputSelect>
         </div>
     }
-
-    <!-- Order by Member-->
-    @if (isOrderBy)
-    {
-        <div class="card mt-2">
-            <div class="card-body">
-                <div class="row">
-                    <div class="col-md-2">
-                        <div class="form-group">
-                            <label>Select Order by</label>
-                            <InputSelect class="form-select shadow-none"
-                                         @bind-Value="rptObject.OrderById">
-                                @foreach (var rpt in orderBy)
-                                {
-                                    <option value="@rpt.Value">@rpt.Text</option>
-                                }
-                            </InputSelect>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    }
-
-    <!-- Order by final account type -->
-    @if (isFinalLedger)
-    {
-        <div class="card mt-2">
-            <div class="card-body">
-                <div class="row">
-                    <div class="col-md-2">
-                        <div class="form-group">
-                            <label>Select Account</label>
-                            <InputSelect class="form-select shadow-none"
-                                         @bind-Value="rptObject.FnlId"
-                                         @bind-Value:after="handlerSelectRportName">
-
-                            @foreach (var rpt in fnlList)
-                                {
-                                    <option value="@rpt.Value">@rpt.Text</option>
-                                }
-                            </InputSelect>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    }
-
-    <!-- Button -->
-    <ReportExportButtons Disabled="@isPrintDisbled" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
-}
-
-<!-- Show spinner while loading data -->
-@if (_isFetchingData)
-{
-    <div class="text-center">
-        <div class="spinner-border text-primary" role="status">
-            <span class="visually-hidden">Loading...</span>
-        </div>
-    </div>
-}
-
+    <div class="col-md-2"><label for="audit-from" class="form-label">From date</label>
+        <InputDate id="audit-from" class="form-control" @bind-Value="request.FromDate" /></div>
+    <div class="col-md-2"><label for="audit-to" class="form-label">To date</label>
+        <InputDate id="audit-to" class="form-control" @bind-Value="request.ToDate" /></div>
+</div></div>
+@if (message != null) { <div role="status">@message</div> }
+@if (request.FromDate > request.ToDate) { <div role="status">From date must be on or before to date.</div> }
+<ReportExportButtons Disabled="@(request.ReportId == 0 || request.FromDate > request.ToDate)" Busy="ExportBusy" Error="ExportError" OnExport="format => RunReport(format, Print)" />
 
 @code {
-    private List<DropdownItem> reportList = new();
-    private List<DropdownItem> orderBy = new();
-    private List<DropdownItem> fnlList = new();
-
-    private List<DropdownItem> tdList = new();
-    private List<DropdownItem> selectedLedgers = new();
-    private double loanOSLimit = 0;
-    private string memberNo = "";
-
-    private bool _isLoading = true;
-    private bool isBetweenDates = true;
-    private bool isOrderBy = false;
-    private bool isFinalLedger = false;
-    private bool isPrintDisbled = true;
-    // private bool isSearching = false;
-    private bool _isFetchingData = false;
-
-    rptReportAuditObject rptObject = new()
-    {
-        AsOnDate = DateTime.UtcNow,
-        FromDate = new DateTime(2025, 4, 1),
-        ToDate = DateTime.UtcNow,
-        YrId = 110010000023,
-        BrCode = "11001"
-    };
+    private readonly rptReportAuditObject request = new() { FnlId = 5 };
+    private List<DropdownItem> reports = [];
+    private string? message;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            try
-            {
-                var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-                rptObject.BrCode = userInfoDto.BrCode;
-                rptObject.YrId = userInfoDto.YrId;
-                rptObject.FromDate = userInfoDto.YrBeginningDate;
-                rptObject.ToDate = userInfoDto.YrEndDate;
-                rptObject.AsOnDate = userInfoDto.CurrentDate;
-
-
-                List<DropdownItem> orderByResult = new()
-                {
-                     new DropdownItem { Text = "Order by Mem No", Value = "1" },
-                     new DropdownItem { Text = "Order by Loan No", Value = "3" }
-                };
-                orderBy.AddRange(orderByResult);
-                // orderByMem.Add(new DropdownItem { Text = "Order by Mem No", Value = "1" });
-                // orderByMem.Add(new DropdownItem { Text = "Order by Per No", Value = "2" });
-                // orderByMem.Add(new DropdownItem { Text = "Order by Loan No", Value = "3" });
-                // orderByMem.Add(new DropdownItem { Text = "Order by Token No", Value = "4" });
-
-
-                List<DropdownItem> fnlListResult = new()
-                {
-                    new DropdownItem { Text = "Cash Ledger", Value = "0" },
-                    new DropdownItem { Text = "Assets", Value = "1" },
-                    new DropdownItem { Text = "Liability", Value = "2" },
-                    new DropdownItem { Text = "Income", Value = "3" },
-                    new DropdownItem { Text = "Expenditure", Value = "4" },
-                    new DropdownItem { Text = "All Ledgers", Value = "5" }
-                };
-                fnlList.AddRange(fnlListResult);
-
-
-                var result = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Print/GetReportNameList/8/{rptObject.BrCode}");
-                if (result!.Count > 0)
-                {
-                    reportList = result.ToList();
-                }
-                StateHasChanged();
-            }
-            catch (Exception ex)
-            {
-                // Optionally handle the error, e.g., log it or show an error message.
-                Console.WriteLine($"Error loading data: {ex.Message}");
-            }
-            finally
-            {
-                _isLoading = false;
-                StateHasChanged();
-            }
-        }
-    }
-
-    private void handlerSelectRportName()
-    {
-        isFinalLedger = false;
-        isPrintDisbled = false;
+        if (!firstRender) return;
         try
         {
-            switch (rptObject.ReportId)
-            {
-                case 83:    /// All ledger statemets
-                    isFinalLedger = true;
-                    break;
-            }
+            var user = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            request.BrCode = user.BrCode;
+            request.YrId = user.YrId;
+            request.FromDate = user.YrBeginningDate;
+            request.ToDate = user.CurrentDate;
+            reports = await Http.GetFromJsonAsync<List<DropdownItem>>($"api/Print/GetReportNameList/8/{user.BrCode}") ?? [];
+            if (reports.Count == 0) message = "No audit reports are enabled for this branch.";
         }
-        catch (Exception ex)
-        {
-            Console.WriteLine(ex.Message);
-        }
+        catch (HttpRequestException) { message = "Could not load audit reports."; }
+        StateHasChanged();
     }
 
-    private async Task HandleGetTDNos()
+    private Task Print()
     {
-        rptObject.FromDateString = rptObject.FromDate.ToString("yyyy-MM-dd");
-        rptObject.ToDateString = rptObject.ToDate.ToString("yyyy-MM-dd");
-        switch (rptObject.ReportId)
-        {
-
-        }
-        var result = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/ReportsTD/GetTDNos/{rptObject.FromDateString}/{rptObject.ToDateString}/F/{rptObject.BrCode}");
-        if (result != null && result.Any())
-        {
-            tdList.Clear();
-            tdList = result.ToList();
-        }
+        var action = request.ReportId switch {
+            71 or 72 or 73 or 113 or 114 => "memtrn", 75 or 76 or 77 or 78 or 115 => "jewelloan",
+            79 or 86 => "termdeposit", 83 => "ledger", 81 => "dividend", 150 => "fd-interest",
+            _ => throw new InvalidOperationException("Unsupported audit report.")
+        };
+        var url = $"api/ReportsAudit/print-audit-{action}";
+        return request.ReportId is 81 or 150
+            ? PrintReport($"{url}/{request.FromDate:yyyy-MM-dd}/{request.ToDate:yyyy-MM-dd}/{request.ReportId}/{request.BrCode}")
+            : PrintReport(url, request);
     }
-
-    private async Task HandlePrint()
-    {
-        _isFetchingData = true;
-        rptObject.FromDateString = rptObject.FromDate.ToString("yyyy-MM-dd");
-        rptObject.ToDateString = rptObject.ToDate.ToString("yyyy-MM-dd");
-        try
-        {
-            switch (rptObject.ReportId)
-            {
-                case 71:    /// Share capital
-                    rptObject.TrnType = 3;
-                    await Print_MemberTrn();
-                    // Print_MemberTrnFA(rptId, 3);
-                    break;
-                case 72:    /// Member due to
-                    rptObject.TrnType = 1;
-                    await Print_MemberTrn();
-                    // Print_MemberTrnFA(rptId, 1);
-                    break;
-                case 73:    /// Member due by
-                    rptObject.TrnType = 2;
-                    await Print_MemberTrn();
-                    // Print_MemberTrnFA(rptId, 2);
-                    break;
-                case 74:    /// Loan outstanding
-                    // if (TSISGlobalVariables.gSocietyType == 1)
-                    //     loanType = 1;
-                    // else
-                    //     loanType = 6;
-                    // Print_LoanOutstandingFA(rptId, loanType);
-                    break;
-                case 75:    ///Jewel Loan outstanding
-                    rptObject.LoanType = 2;
-                    await Print_JewelLoan_Outstanding();
-                    // Print_LoanOutstandingOthersFA(rptId, 2);
-                    break;
-                case 76:    /// FD loan outstanding
-                    rptObject.LoanType = 3;
-                    await Print_JewelLoan_Outstanding();
-                    // Print_LoanOutstandingOthersFA(rptId, 3);
-                    break;
-                case 77:    /// RD Loan outstanding
-                    rptObject.LoanType = 4;
-                    await Print_JewelLoan_Outstanding();
-                    // Print_LoanOutstandingOthersFA(rptId, 4);
-                    break;
-                case 78:    /// Staff loan outstanding
-                    rptObject.LoanType = 5;
-                    await Print_JewelLoan_Outstanding();
-                    // Print_LoanOutstandingOthersFA(rptId, 5);
-                    break;
-                case 79:    /// fixed deposit outstanding
-                    rptObject.TDType = "F";
-                    await Print_TermDeposit_Outstanding();
-                    // Print_TermDepositOutstandingFA(rptId, "F");
-                    break;
-                case 80:    /// Deposit outstanding
-                    // if (cboOrderBy.SelectedIndex == -1)
-                    // {
-                    //     MessageBox.Show("Order by not selected", "Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    //     return;
-                    // }
-                    // int orderBy = ExtensionMethods.GetValueFromComboBox(cboOrderBy);
-                    // Print_DepositOutstandingFA(rptId, orderBy);
-                    break;
-                case 81:    /// Dividend
-                    await Print_Dividend();
-                    break;
-                case 82:    /// Thrift Society audit report tsp
-                    break;
-                case 83:    /// All ledger statemets
-                    // if (cboFnlLedger.SelectedIndex == -1)
-                    // {
-                    //     MessageBox.Show("Ledger Name not selected", "Information", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    //     return;
-                    // }
-                    // int fnlId = ExtensionMethods.GetValueFromComboBox(cboFnlLedger);
-                    // Print_LedgerOutstandingFA(rptId, fnlId);
-                    await Print_Ledgger();
-                    break;
-                case 86:    /// Recurring deposit outstanding
-                    rptObject.TDType = "R";
-                    await Print_TermDeposit_Outstanding();
-                    break;
-                case 113:   /// employee due to outstanding
-                    rptObject.TrnType = 5;
-                    await Print_MemberTrn();
-                    break;
-                case 114:   /// employee due by outstanding
-                    rptObject.TrnType = 6;
-                    await Print_MemberTrn();
-                    break;
-                case 115:
-                    rptObject.LoanType = 1;
-                    await Print_JewelLoan_Outstanding();
-                    // if (TSISGlobalVariables.gSocietyType == 1)
-                    //     loanType = 1;
-                    // else
-                    //     loanType = 6;
-                    // Print_LoanOutstandingFA(rptId, loanType);
-                    break;
-                case 150:   /// Interest paid and payable on Fixed Deposit
-                    await Print_FDInterestPaidPayable();
-                    break;
-                case 158:   /// Loan outstanding HL-2 with last prl receipt date and last int receipt date
-                    // if (TSISGlobalVariables.gSocietyType == 1)
-                    //     loanType = 1;
-                    // else
-                    //     loanType = 6;
-                    // Print_LoanOutstandingFA_HL2(rptId, loanType);
-                    break;
-                case 159:   /// Member wise Fixed Deposit outstanding
-                    // Print_TermDepositOutstandingFA(rptId, "F");
-                    break;
-                case 160:   /// Member wise Recurring Deposit outstanding
-                    // Print_TermDepositOutstandingFA(rptId, "R");
-                    break;
-                case 161:   /// Share Capital and Dividend
-                    // Print_ShareCapital_DividendFA(rptId);
-                    break;
-                case 163:   /// SB Account
-                    // Print_SBAccountFA(rptId);
-                    break;
-                case 164:   /// Interest paid and payable on RD
-                    // Print_InterestPaidPayableOnRecurringDepositFA(rptId);
-                    break;
-            }
-        }
-        finally { _isFetchingData = false; }
-    }
-
-    private async Task Print_MemberTrn()
-    {
-        await PrintReport("api/ReportsAudit/print-audit-memtrn", rptObject);
-    }
-
-    private async Task Print_JewelLoan_Outstanding()
-    {
-        await PrintReport("api/ReportsAudit/print-audit-jewelloan", rptObject);
-    }
-
-    private async Task Print_TermDeposit_Outstanding()
-    {
-        await PrintReport("api/ReportsAudit/print-audit-termdeposit", rptObject);
-    }
-
-    private async Task Print_Ledgger()
-    {
-        await PrintReport("api/ReportsAudit/print-audit-ledger", rptObject);
-    }
-
-    private async Task Print_FDInterestPaidPayable()
-    {
-        await PrintReport($"api/ReportsAudit/print-audit-fd-interest/{rptObject.FromDate:yyyy-MM-dd}/{rptObject.ToDate:yyyy-MM-dd}/{rptObject.ReportId}/{rptObject.BrCode}");
-    }
-
-    private async Task Print_Dividend()
-    {
-        await PrintReport($"api/ReportsAudit/print-audit-dividend/{rptObject.FromDate.ToString("yyyy-MM-dd")}/{rptObject.ToDate.ToString("yyyy-MM-dd")}/{rptObject.ReportId}/{rptObject.BrCode}");
-    }
-
 }

@@ -22,6 +22,7 @@
         public double DepositReceiptAmount { get; set; }
         public double DepositPaidAmount { get; set; }
         public double InterestCalculatedAmount { get; set; }
+        public DateTime LastPostingDate { get; set; }
         public DateTime? InterestAppliedDate { get; set; }
         public double InterestPaidAmount { get; set; }
     }

@@ -115,6 +115,10 @@ The prior columns describe the original action on this menu. “RDLC” identifi
 | 115 | Loan Outstanding for F/A HL | `FALoanOutstandingHL.rdlc` | RDLC | No | Yes | Yes | 36 | 546 source rows, 3 subtotal/total rows checked |
 | 150 | Interest Paid and Payable on Fixed Deposit | `FAIntPaidPayableOnFD.rdlc` | RDLC | No | Yes | Yes | 1 | 10 source rows, 1 subtotal/total row checked |
 
+On 5 December 2026, all 15 enabled group-8 reports were rendered through the audit controller in the dividend A4 layout. The branch 1429 selection covers 1 April through 13 November 2026. Independent queries checked member and dividend balances, ledger receipts and payments, loan principal movements, and deposit principal and interest. The 986-loan schedule also reconciled interest and all six overdue ageing bands for every loan. The cash, asset, liability, income and expenditure selections together matched the all-ledgers selection for a mid-year period.
+
+Branch 1429 had no qualifying jewel loans, RD-backed loans, fixed deposits or FD interest payable for the current selection. Historical branch data from 1 April through 31 July 2019 provided populated FD-backed loan, FD outstanding and FD interest examples, including 156 deposit accounts. Two separately labelled, rollback-only test cases provided populated jewel and RD-backed loan schedules. All 20 selections produced both formats. All 206 PDF pages and the printed Excel workbooks were checked. Each of the 91 printed pages in the largest loan workbook repeated its section's column headings.
+
 ### Jewel loan
 
 | ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |
