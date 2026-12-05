@@ -1,378 +1,119 @@
-﻿@inherits ReportExportPage
+@inherits ReportExportPage
 @page "/report-staff"
-@using Infin8.Coapp.Dto
-@* @rendermode @(new InteractiveServerRenderMode(prerender: false)) *@
-@inject IJSRuntime JSRuntime
-@inject HttpClient _httpClient
-
 @rendermode InteractiveWebAssembly
+@using Infin8.Coapp.Dto
 @using Infin8.Coapp.Utility
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@attribute [Authorize(Roles = "Admin,Maker,Checker")]
 @inject AuthenticationStateProvider AuthenticationStateProvider
+@inject HttpClient Http
 
-<!-- loading spinner -->
-@if (_isLoading)
+@if (loading)
 {
-    <!-- Show a centered spinner while data is loading -->
-    <div class="d-flex justify-content-center align-items-center" style="height: 250px;">
-        <div class="spinner-border text-primary" role="status">
-            <span class="visually-hidden">Loading...</span>
-        </div>
-    </div>
+    <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading employee reports</span></div>
 }
 else
 {
-    <!-- Select Report -->
-    <div class="card mt-2">
-        <div class="card-body">
-            <div class="row">
-                <div class="col-md-2">
-                    <div class="form-group">
-                        <label>Select Report</label>
-                        <InputSelect class="form-select shadow-none"
-                                     @bind-Value="rptObject.ReportId"
-                                     @bind-Value:after="handlerSelectRportName">
-                            <option value="0">Select report</option>
-                            @foreach (var rpt in reportList)
-                            {
-                                <option value="@rpt.Value">@rpt.Text</option>
-                            }
-                        </InputSelect>
-                    </div>
-                </div>
-            </div>
+    <div class="card mt-2"><div class="card-body row g-3">
+        <div class="col-md-5">
+            <label class="form-label" for="staff-report">Select report</label>
+            <InputSelect id="staff-report" class="form-select" @bind-Value="request.ReportId" @bind-Value:after="LoadMonths">
+                <option value="0">Select report</option>
+                @foreach (var item in reports)
+                {
+                    <option value="@item.Value">@(item.Value == "87" ? "Employee Provident Fund Register" : item.Text)</option>
+                }
+            </InputSelect>
         </div>
-    </div>
-
-    <!-- Select Staff -->
-    <div class="card mt-2">
-        <div class="card-body">
-            <div class="row">
-                <div class="col-md-2">
-                    <div class="form-group">
-                        <label>Select Employee</label>
-                        <InputSelect class="form-select shadow-none"
-                                     @bind-Value="rptObject.Emp_Id">
-                            @foreach (var emp in employeeLastPayInfos)
-                            {
-                                <option value="@emp.Employee_Id">@emp.Employee_Name</option>
-                            }
-                        </InputSelect>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Select Salary Month -->
-    @if (isPayMonth)
-    {
-        <div class="card mt-2">
-            <div class="card-body">
-                <div class="row">
-                    <div class="col-md-2">
-                        <div class="form-group">
-                            <label>Select Salary Month</label>
-                            <InputSelect class="form-select shadow-none"
-                                         @bind-Value="rptObject.Pay_Id">
-                                @foreach (var pay in payIdList)
-                                {
-                                    <option value="@pay.Value">@pay.Text</option>
-                                }
-                            </InputSelect>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    }
-
-    <!-- Between two dates -->
-    @if (isBetweenDates)
-    {
-        <div class="card mt-2">
-            <div class="card-body">
-                <div class="row">
-                    <div class="col-md-2">
-                        <div class="form-group">
-                            <label>From date</label>
-                            <InputDate class="form-control shadow-none"
-                                       @bind-Value="rptObject.FromDate" />
-                        </div>
-                    </div>
-                    <div class="col-md-2">
-                        <div class="form-group">
-                            <label>To date</label>
-                            <InputDate class="form-control shadow-none"
-                                       @bind-Value="rptObject.ToDate" />
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    }
-
-    <!-- General Ledger List -->
-    @if (isLoanList)
-    {
-        @if (loanList != null && loanList.Any())
+        @if (Individual)
         {
-            <!-- Select All -->
-            <div class="card mt-2">
-                <div class="card-body">
-                    <div class="row">
-                        <div class="col-md-2">
-                            <!-- Select all -->
-                            <div class="form-check  ms-3">
-                                <input class="form-check-input" type="checkbox" id="selectAllCheckbox"
-                                       checked="@isAllSelected"
-                                       @onchange="SelectAllChanged" />
-                                <label class="form-check-label" for="selectAllCheckbox">
-                                    <strong>Select All</strong>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- List of ledgers -->
-            <div class="card mt-2">
-                <div class="card-body">
-                    <div class="row">
-                        <div class="col">
-                            <div style="height: 450px; overflow-x: hidden ; overflow-y: auto;">
-                                <div style="white-space: nowrap;">
-                                    @foreach (var led in loanList)
-                                    {
-                                        <div class="form-check ms-3">
-                                            <input class="form-check-input ps-2" type="checkbox" id="@($"ledger_{led.Value}")"
-                                                   checked="@(selectedLedgers.Contains(led))"
-                                                   @onchange="e => ToggleLedgerSelection(led, (bool)e.Value)" />
-                                            <label class="form-check-label" for="@($"ledger_{led.Text}")">
-                                                @led.Text
-                                            </label>
-                                        </div>
-                                    }
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+            <div class="col-md-4">
+                <label class="form-label" for="staff-employee">Employee</label>
+                <InputSelect id="staff-employee" class="form-select" @bind-Value="request.Emp_Id" @bind-Value:after="LoadMonths">
+                    <option value="0">Select employee</option>
+                    @foreach (var item in employees) { <option value="@item.Value">@item.Text</option> }
+                </InputSelect>
             </div>
         }
-    }
-
-    <!-- Button -->
-    <ReportExportButtons Disabled="@isPrintDisbled" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
+        @if (Monthly)
+        {
+            <div class="col-md-3">
+                <label class="form-label" for="staff-month">Salary month</label>
+                <InputSelect id="staff-month" class="form-select" @bind-Value="request.Pay_Id" disabled="@(months.Count == 0)">
+                    @if (months.Count == 0) { <option value="0">Select salary month</option> }
+                    @foreach (var item in months) { <option value="@item.Value">@item.Text</option> }
+                </InputSelect>
+            </div>
+        }
+        @if (Period)
+        {
+            <div class="col-md-3">
+                <label class="form-label" for="staff-from">From date</label>
+                <InputDate id="staff-from" class="form-control" @bind-Value="request.FromDate" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="staff-to">To date</label>
+                <InputDate id="staff-to" class="form-control" @bind-Value="request.ToDate" />
+            </div>
+        }
+    </div></div>
+    @if (message != null) { <div role="status" class="mt-2">@message</div> }
+    @if (InvalidDates) { <div role="status" class="mt-2">From date must be on or before to date.</div> }
+    <ReportExportButtons Disabled="@(!CanPrint)" Busy="ExportBusy" Error="ExportError" OnExport="format => RunReport(format, Print)" />
 }
-<!-- Show spinner while loading data -->
-@if (_isFetchingData)
-{
-    <div class="text-center">
-        <div class="spinner-border text-primary" role="status">
-            <span class="visually-hidden">Loading...</span>
-        </div>
-    </div>
-}
-
 
 @code {
-    private List<DropdownItem> reportList = new();
-    private List<DropdownItem> loanList = new();
-    private List<DropdownItem> payIdList = new();
-    private List<DropdownItem> selectedLedgers = new();
-
-    private List<DtoEmployeeLastPayInfo> employeeLastPayInfos = new();
-    rptReportEmployeeObject rptObject = new()
-    {
-        BrCode = "11001",
-        Yr_Id = 110010000023
-    };
-
-    private bool _isLoading = true;
-    private bool isPayMonth = false;
-    private bool isBetweenDates = false;
-    private bool isLoanList = false;
-    private bool isAllSelected = false;
-    private bool isPrintDisbled = true;
-    private bool _isFetchingData = false;
+    private readonly rptReportEmployeeObject request = new();
+    private List<DropdownItem> reports = [], employees = [], months = [];
+    private bool loading = true;
+    private string? message;
+    private int monthRequest;
+    private bool Monthly => request.ReportId is 66 or 67;
+    private bool Individual => Monthly || request.ReportId == 87;
+    private bool Period => request.ReportId is 87 or 131;
+    private bool InvalidDates => Period && request.FromDate > request.ToDate;
+    private bool CanPrint => (Monthly || Period) && (!Individual || request.Emp_Id > 0)
+        && (!Monthly || request.Pay_Id > 0) && !InvalidDates;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            try
-            {
-                var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-                rptObject.BrCode = userInfoDto.BrCode;
-                rptObject.Yr_Id = userInfoDto.YrId;
-                rptObject.FromDate = userInfoDto.YrBeginningDate;
-                rptObject.ToDate = userInfoDto.CurrentDate;
-
-                // rptObject.ToDate = userInfoDto.YrEndDate;
-
-                // rptObject.ToDate = userInfoDto.CurrentDate;
-                // rptObject.FromDate = new DateTime(2025, 4, 1);
-                var result = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Print/GetReportNameList/6/{rptObject.BrCode}");
-                if (result!.Count > 0)
-                {
-                    reportList = result.ToList();
-                    // StateHasChanged();
-                }
-                // var ledgers = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Transaction/GetAllLedgers/{rptObject.BrCode}");
-                // if (ledgers != null && ledgers.Any())
-                // {
-                //     ledgerList = ledgers.OrderBy(x => x.Text).ToList();
-                // }
-                await GetEmployeesLastPayInfo();
-                await GetPayIdInfo();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-            }
-            finally
-            {
-                _isLoading = false;
-                StateHasChanged();
-            }
-        }
-    }
-
-    private async Task GetEmployeesLastPayInfo()
-    {
-        var mem = await _httpClient.GetFromJsonAsync<List<DtoEmployeeLastPayInfo>>($"api/Pay/GetLastPayInfo/{rptObject.BrCode}");
-        if (mem != null && mem.Any())
-        {
-            employeeLastPayInfos = mem;
-        }
-        // StateHasChanged();
-    }
-
-    private async Task GetPayIdInfo()
-    {
-        var payIds = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Pay/GetPayIdList/{rptObject.Yr_Id}/P/{rptObject.BrCode}");
-        if (payIds != null && payIds.Any())
-        {
-            payIdList = payIds;
-        }
-        // StateHasChanged();
-    }
-
-    private void handlerSelectRportName()
-    {
-        isPayMonth = false;
-        isBetweenDates = false;
-        isLoanList = false;
-        isPrintDisbled = false;
+        if (!firstRender) return;
         try
         {
-            switch (rptObject.ReportId)
-            {
-                case 66:    /// Pay bill
-                    isPayMonth = true;
-                    break;
-                case 67:    /// Pay bill office note
-                    isPayMonth = true;
-                    break;
-                case 87:    /// Employee providend fund register
-                    isBetweenDates = true;
-                    break;
-                case 96:    /// Staff loan ledger
-                    isBetweenDates = true;
-                    isLoanList = true;
-                    break;
-                case 131:    /// Salary for the year
-                    isBetweenDates = true;
-                    break;
-            }
+            var user = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            request.BrCode = user.BrCode;
+            request.FromDate = user.YrBeginningDate;
+            request.ToDate = user.CurrentDate;
+            reports = await Http.GetFromJsonAsync<List<DropdownItem>>($"api/Print/GetReportNameList/6/{user.BrCode}") ?? [];
+            employees = await Http.GetFromJsonAsync<List<DropdownItem>>("api/ReportsEmployee/employees") ?? [];
+            if (reports.Count == 0) message = "No employee reports are enabled for this branch.";
         }
-        catch (Exception ex)
-        {
-            Console.WriteLine(ex.Message);
-        }
+        catch (HttpRequestException) { message = "Could not load employee report options."; }
+        finally { loading = false; StateHasChanged(); }
     }
 
-    private void ToggleLedgerSelection(DropdownItem led, bool isSelected)
+    private async Task LoadMonths()
     {
-        if (isSelected)
-        {
-            if (!selectedLedgers.Any(l => l.Value == led.Value))
-            {
-                selectedLedgers.Add(led);
-            }
-        }
-        else
-        {
-            selectedLedgers.RemoveAll(l => l.Value == led.Value);
-        }
-        isAllSelected = selectedLedgers.Count == loanList.Count;
-    }
-
-    private void SelectAllChanged(ChangeEventArgs e)
-    {
-        // Determine if "Select All" was checked or unchecked
-        isAllSelected = (bool)(e.Value ?? false);
-
-        if (isAllSelected)
-        {
-            // If checked, add all ledger values to the selected set
-            selectedLedgers.AddRange(loanList);
-        }
-        else
-        {
-            // If unchecked, clear the selected set
-            selectedLedgers.Clear();
-        }
-        StateHasChanged();
-    }
-
-    private async Task HandlePrint()
-    {
-        _isFetchingData = true;
-        // rptObject.FromDateString = rptObject.FromDate.ToString("yyyy-MM-dd");
-        // rptObject.ToDateString = rptObject.ToDate.ToString("yyyy-MM-dd");
+        int version = ++monthRequest;
+        request.Pay_Id = 0;
+        months = [];
+        message = null;
+        if (!Monthly || request.Emp_Id <= 0) return;
         try
         {
-            switch (rptObject.ReportId)
-            {
-                case 66:    /// Pay bill
-                    await PrintPayslip(66);
-                    break;
-                case 67:    /// Pay bill office note
-                    await PrintPayslip(67);
-                    break;
-                case 87:    /// Employee providend fund register
-                    await PrintPFRegister();
-                    break;
-                case 96:    /// Staff loan ledger
-
-                    break;
-                case 131:    /// Salary for the year
-                    await PrintOneYearPayBill();
-                    break;
-            }
+            var result = await Http.GetFromJsonAsync<List<DropdownItem>>($"api/ReportsEmployee/salary-months/{request.Emp_Id}");
+            if (version != monthRequest) return;
+            months = result ?? [];
+            if (months.Count > 0) request.Pay_Id = decimal.Parse(months[0].Value!);
+            else message = "No verified monthly payslip for this employee in the selected financial year.";
         }
-        finally { _isFetchingData = false; }
+        catch (HttpRequestException) { if (version == monthRequest) message = "Could not load salary months."; }
     }
 
-    private async Task PrintPayslip(int reportId)
+    private Task Print() => PrintReport("api/ReportsEmployee/" + (request.ReportId switch
     {
-        rptObject.ReportId = reportId;
-        await PrintReport("api/ReportsEmployee/Print_PayBillOfficeNote", rptObject);
-    }
-
-    private async Task PrintPFRegister()
-    {
-        rptObject.ReportId = 87;
-        await PrintReport("api/ReportsEmployee/Print_PFRegister", rptObject);
-    }
-
-    private async Task PrintOneYearPayBill()
-    {
-
-        await PrintReport("api/ReportsEmployee/Print_OneYearPayBill", rptObject);
-    }
+        66 or 67 => "Print_PayBillOfficeNote", 87 => "Print_PFRegister", 131 => "Print_OneYearPayBill",
+        _ => throw new InvalidOperationException()
+    }), request);
 }

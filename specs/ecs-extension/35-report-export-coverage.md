@@ -156,8 +156,12 @@ Reports 97 and 128 follow the TSISWF dividend-year cutoff. They include verified
 | ---: | --- | --- | --- | --- | --- | --- | ---: | --- |
 | 66 | Pay Bill | `EmployeePayBill.rdlc` | RDLC | No | Yes | Yes | 1 | 4 source rows |
 | 67 | Pay Bill Office Note | `EmployeePayOfficeNote.rdlc` | RDLC | No | Yes | Yes | 1 | 4 source rows |
-| 87 | Employee Provided Fund Register | `EmployeePFRegister.rdlc` | RDLC | No | Yes | Yes | 1 | 17 source rows, 1 subtotal/total row checked |
+| 87 | Employee Provident Fund Register | `EmployeePFRegister.rdlc` | RDLC | No | Yes | Yes | 1 | 17 source rows, 1 subtotal/total row checked |
 | 131 | Salary for the Year | `EmployeeSalaryForYear.rdlc` | RDLC | No | Yes | Yes | 2 | 29 source rows, 2 subtotal/total rows checked |
+
+On 5 December 2026, all four enabled group-6 reports were exported to PDF and Excel with the dividend statement layout. The pay bill and office note were reconciled to posted payroll for October 2026 in branch 1429 and September 2026 in branch 11005. Two historical partial-month slips were also checked for earned basic pay. The office note includes the society's PF contribution in the amount passed for payment.
+
+For 1 April through 13 November 2026, independent queries against `ecs_test` matched the selected employees' PF openings, postings and closing balances in both branches. The annual reports matched all 26 posted salary records in branch 1429 and all 11 in branch 11005, including employee subtotals and branch totals. Each employee starts on a new printed page in both export formats.
 
 ### Loan
 

@@ -1,6 +1,6 @@
-﻿namespace Infin8.Coapp.Dto
+namespace Infin8.Coapp.Dto
 {
-    public class rptEmpPayBill
+    public record rptEmpPayBill
     {
         public decimal Mem_Id { get; set; }
         public string? MemberName { get; set; }
@@ -14,6 +14,7 @@
         public double Pay_Basic_Earned { get; set; }
         public double Pay_DA_Earned { get; set; }
         public double Pay_GradePay_Earned { get; set; }
+        public double Pay_PP_Earned { get; set; }
         public double Pay_PF { get; set; }
         public double Pay_VPF { get; set; }
         public string? All_Name { get; set; }

@@ -1,7 +1,8 @@
-﻿namespace Infin8.Coapp.Dto
+namespace Infin8.Coapp.Dto
 {
     public class rptEmpPF
     {
+        public bool IsOpening { get; set; }
         public string? Emp_No { get; set; }
         public string? MemberName { get; set; }
         public DateTime Pf_Date { get; set; }

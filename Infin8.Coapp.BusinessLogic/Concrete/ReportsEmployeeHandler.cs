@@ -1,4 +1,4 @@
-﻿using Infin8.Coapp.Dto;
+using Infin8.Coapp.Dto;
 using Infin8.Coapp.Repository;
 using System;
 using System.Collections;
@@ -24,44 +24,20 @@ namespace Infin8.Coapp.BusinessLogic
             return await _unitOfWork.ReportsEmployee.GetEmployee12MonthsSalary(fromDate, toDate, brCode);
         }
 
-        public async Task<List<rptEmpPayBill>> GetEmpPayBill(decimal empId, decimal payId, string brCode)
-        {
-            List<rptEmpPayBill> payList= new List<rptEmpPayBill>(); 
-            var payListTmp =  await _unitOfWork.ReportsEmployee.GetEmpPayBill(empId, payId, brCode);
-            var schemeNames = payListTmp.Select(x => x.Scheme_Name).Distinct().ToList();
-            if(payListTmp != null && payListTmp.Any()) payList = payListTmp;
-            foreach (var schemes in payList.Where(x=> x.Pay_Component_Type == 3))
-            {
-                schemes.All_Name  = schemes.Scheme_Name;
-            }
-            foreach (var ledger in payList.Where(x => x.Pay_Component_Type == 5))
-            {
-                ledger.All_Name = ledger.Led_Name;
-            }
-            string rsInWords = "";
-            if (payListTmp != null)
-            {
-                if (payListTmp.Count > 0)
-                {
-                    var lastItem = payList.Last();
-                    rsInWords = _utilityHandler.RupeesInWords(lastItem.Pay_Net);
+        public Task<List<DropdownItem>> Employees(string branch) => _unitOfWork.ReportsEmployee.Employees(branch);
+        public Task<List<DropdownItem>> SalaryMonths(decimal employee, decimal year, string branch) =>
+            _unitOfWork.ReportsEmployee.SalaryMonths(employee, year, branch);
 
-                    foreach (var pay in payList)
-                    {
-                        pay.RsInWords = rsInWords;
-                    }
-                }
-                else
-                {
-                    rsInWords = "Zero";
-                }
-            }
-            else
+        public async Task<List<rptEmpPayBill>> GetEmpPayBill(decimal empId, decimal payId, string brCode, bool officeNote = false)
+        {
+            var rows = await _unitOfWork.ReportsEmployee.GetEmpPayBill(empId, payId, brCode);
+            if (rows.Count > 0)
             {
-                rsInWords = "Zero";
+                var slip = rows[0];
+                var words = _utilityHandler.RupeesInWords(officeNote ? slip.Pay_Tot_Allowance + slip.Pay_PF : slip.Pay_Net);
+                foreach (var row in rows) row.RsInWords = words;
             }
-            if (payListTmp != null) payList = payListTmp;
-            return payList;
+            return rows;
         }
 
         public async Task<(List<rptEmpPF> pfList, string rateList)> GetEmpPFLedger(decimal empId, DateTime fromDate, DateTime toDate,string brCode)

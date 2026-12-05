@@ -57,6 +57,10 @@
           <DataField>Pf_Balance</DataField>
           <rd:TypeName>System.Double</rd:TypeName>
         </Field>
+        <Field Name="IsOpening">
+          <DataField>IsOpening</DataField>
+          <rd:TypeName>System.Boolean</rd:TypeName>
+        </Field>
         <Field Name="Pf_Date">
           <DataField>Pf_Date</DataField>
           <rd:TypeName>System.DateTime</rd:TypeName>
@@ -924,7 +928,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Format(Fields!Pf_Date.Value,"dd-MM-yyyy")</Value>
+                                  <Value>=IIF(Fields!IsOpening.Value, "Opening", Format(Fields!Pf_Date.Value,"dd-MM-yyyy"))</Value>
                                   <Style>
                                     <Format>dd-MM-yyyy</Format>
                                   </Style>
