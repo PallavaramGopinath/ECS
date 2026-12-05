@@ -1,10 +1,10 @@
-﻿@inherits ReportExportPage
+@inherits ReportExportPage
 @page "/report-gb"
 @using Infin8.Coapp.Dto
 @using Infin8.Coapp.Models
 @using Infin8.Coapp.Utility
 
-@inject IJSRuntime JSRuntime
+@attribute [Authorize(Roles = "Admin,Maker,Checker")]
 @inject HttpClient _httpClient
 
 @rendermode InteractiveWebAssembly
@@ -30,55 +30,53 @@ else
                 <div class="col-md-6">
                     <div class="form-floating mb-3">
                         <InputSelect id="report" class="form-select shadow-none"
-                                     @bind-Value="rptObject.ReportId"
-                                     @bind-Value:after="handlerSelectRportName">
+                                     @bind-Value="rptObject.ReportId">
                             <option value="0">Select report</option>
                             @foreach (var rpt in reportList)
                             {
                                 <option value="@rpt.Value">@rpt.Text</option>
                             }
-                            <label for="report">Select Report</label>
                         </InputSelect>
+                        <label for="report">Select report</label>
                     </div>
                 </div>
             </div>
         </div>
     </div>
 
-    <!--Working sheet-->
-
-    @if(_isWorkingSheet )
+    @if (rptObject.ReportId == 56)
     {
         <div class="card mt-2">
-        <div class="card-body">
-            <div class="row">
-                <div class="col-md-6">
-                    <div id="yearId" class="form-floating mb-3">
-                        <InputSelect class="form-select shadow-none"
-                                     @bind-Value="rptObject.PbleMasterId">
-                            @foreach (var pble in pbleList)
-                            {
-                                <option value="@pble.PbleMaster_Id">From: @pble.FromDate.ToString("dd-MM-yyyy") to @pble.ToDate.ToString("dd-MM-yyyy") (Rate of interest: @pble.ROI_Pble)</option>
-                            }
-                        </InputSelect>
-                        <label for="yearId">Select Year</label>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-floating mb-3">
+                            <InputSelect id="yearId" class="form-select shadow-none"
+                                         @bind-Value="rptObject.PbleMasterId">
+                                @if (pbleList.Count == 0) { <option value="0">No dividend calculation years available</option> }
+                                @foreach (var pble in pbleList)
+                                {
+                                    <option value="@pble.PbleMaster_Id">From: @pble.FromDate.ToString("dd-MM-yyyy") to @pble.ToDate.ToString("dd-MM-yyyy") (Dividend rate: @pble.ROI_Pble)</option>
+                                }
+                            </InputSelect>
+                            <label for="yearId">Select Year</label>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
-    </div>
     }
 
     <!-- As on date -->
-    @if (_isAsonDate)
+    @if (rptObject.ReportId is 97 or 128)
     {
         <div class="card mt-2">
             <div class="card-body">
                 <div class="row">
                     <div class="col-md-2">
                         <div class="form-group">
-                            <label>As on date</label>
-                            <InputDate class="form-control shadow-none"
+                            <label for="asOnDate">As on date</label>
+                            <InputDate id="asOnDate" class="form-control shadow-none"
                                        @bind-Value="rptObject.AsOnDate" />
                         </div>
                     </div>
@@ -88,22 +86,22 @@ else
     }
 
     <!-- Between two dates -->
-    @if (_isBetweenDates)
+    @if (rptObject.ReportId is 124 or 146)
     {
         <div class="card mt-2">
             <div class="card-body">
                 <div class="row">
                     <div class="col-md-2">
                         <div class="form-group">
-                            <label>From date</label>
-                            <InputDate class="form-control shadow-none"
+                            <label for="fromDate">From date</label>
+                            <InputDate id="fromDate" class="form-control shadow-none"
                                        @bind-Value="rptObject.FromDate" />
                         </div>
                     </div>
                     <div class="col-md-2">
                         <div class="form-group">
-                            <label>To date</label>
-                            <InputDate class="form-control shadow-none"
+                            <label for="toDate">To date</label>
+                            <InputDate id="toDate" class="form-control shadow-none"
                                        @bind-Value="rptObject.ToDate" />
                         </div>
                     </div>
@@ -112,145 +110,60 @@ else
         </div>
     }
 
-    <!-- Button -->
-    @if (UsesCatalogue)
+    @if (loadMessage != null) { <div class="alert alert-warning" role="status">@loadMessage</div> }
+    @if (rptObject.ReportId == 146)
     {
         <CatalogueReportOptions @key="rptObject.ReportId" @ref="catalogueOptions" ReportId="rptObject.ReportId"
             From="rptObject.FromDate" To="rptObject.ToDate" />
     }
-    <ReportExportButtons Disabled="@_isPrintDisbled" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
+    @if (InvalidPeriod)
+    {
+        <div role="status">From date must be on or before to date.</div>
+    }
+    <ReportExportButtons Disabled="@(rptObject.ReportId == 0 || (rptObject.ReportId == 56 && rptObject.PbleMasterId == 0) || InvalidPeriod)"
+                         Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
 }
-
-
 
 @code {
     private CatalogueReportOptions? catalogueOptions;
-    private bool UsesCatalogue => rptObject.ReportId == 146;
     private bool _isLoading = true;
-    private bool _isWorkingSheet = false;
-    private bool _isAsonDate = false;
-    private bool _isBetweenDates = false;
-
-    private bool _isPrintDisbled = true;
-    private bool _isFetchingData = false;
-
-    private List<DropdownItem> reportList = new();
-    private List<Mem_Payable_Master> pbleList = new();
-
-    public rtpReportGBObject rptObject = new();
-
+    private string? loadMessage;
+    private bool InvalidPeriod => rptObject.ReportId is 124 or 146 && rptObject.FromDate > rptObject.ToDate;
+    private List<DropdownItem> reportList = [];
+    private List<Mem_Payable_Master> pbleList = [];
+    private readonly rtpReportGBObject rptObject = new();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if(firstRender )
-        {
-            var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-            rptObject.BrCode = userInfoDto.BrCode;
-            rptObject.FromDate = userInfoDto.YrBeginningDate;
-            rptObject.ToDate = userInfoDto.YrEndDate;
-            rptObject.AsOnDate = userInfoDto.CurrentDate;
-            rptObject.YrId = userInfoDto.YrId;
-
-            var result = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Print/GetReportNameList/5/{rptObject.BrCode}");
-            if (result != null && result.Any())
-            {
-                reportList = result.ToList();
-            }
-            var result1 = await _httpClient.GetFromJsonAsync<List<Mem_Payable_Master>>($"api/Dividend/GetPbleMasterData/{1}/{"C"}/{rptObject.BrCode}");
-            if (result1 != null && result1.Any())
-            {
-                pbleList = result1.ToList();
-            }
-            _isLoading = false;
-            StateHasChanged();
-        }
-
-    }
-
-    private void handlerSelectRportName()
-    {
-        _isAsonDate = false;
-        _isBetweenDates = false;
-        _isWorkingSheet = false;
-        _isPrintDisbled = false;
-        _isFetchingData = false;
+        if (!firstRender) return;
         try
         {
-            switch (rptObject.ReportId)
-            {
-                case 56:    /// Dividend working sheet    
-                    _isWorkingSheet = true; 
-                    break;
-                case 97:    /// Dividend pending list year-wise
-                    _isAsonDate = true;
-                    break;
-                case 124:    /// Dividend Paid Statement
-                    _isBetweenDates  = true;
-                    break;
-                case 128:    /// Dividend pending list member-wise
-                    _isAsonDate = true;
-                    break;
-                case 146:
-                    _isBetweenDates = true;
-                    break;
-            }
+            var user = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            rptObject.BrCode = user.BrCode;
+            rptObject.FromDate = user.YrBeginningDate;
+            rptObject.ToDate = user.CurrentDate;
+            rptObject.AsOnDate = user.CurrentDate;
+            reportList = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Print/GetReportNameList/5/{user.BrCode}") ?? [];
+            var periods = await _httpClient.GetFromJsonAsync<List<Mem_Payable_Master>>($"api/Dividend/GetPbleMasterData/1/C/{user.BrCode}");
+            pbleList = periods?.OrderByDescending(p => p.ToDate).ThenByDescending(p => p.PbleMaster_Id).ToList() ?? [];
+            rptObject.PbleMasterId = pbleList.FirstOrDefault()?.PbleMaster_Id ?? 0;
+            if (reportList.Count == 0) loadMessage = "No dividend reports are enabled for this branch.";
         }
-        catch (Exception ex)
+        catch (HttpRequestException) { loadMessage = "Could not load dividend report options. Refresh the page to try again."; }
+        _isLoading = false;
+        StateHasChanged();
+    }
+
+    private Task HandlePrint()
+    {
+        var r = rptObject;
+        return r.ReportId switch
         {
-            Console.WriteLine(ex.Message);
-        }
-    }
-
-    private async Task HandlePrint()
-    {
-        if (UsesCatalogue && catalogueOptions != null)
-        {
-            await PrintReport("api/catalogue-reports", catalogueOptions.Request());
-            return;
-        }
-        _isFetchingData = true;
-        rptObject.FromDateString = rptObject.FromDate.ToString("yyyy-MM-dd");
-        rptObject.ToDateString = rptObject.ToDate.ToString("yyyy-MM-dd");
-        try
-        {
-            switch (rptObject.ReportId)
-            {
-                case 56:    /// Dividend Calculation working sheet
-                    await Print_WorkingSheet();
-                    break;
-                case 97:    /// Dividend Pending list year-wise
-                    await Print_DividednPendingListYear_Wise();
-                    break;
-                case 124:    /// Dividend Paid Statement
-                    await Print_DividendPaid();
-                    break;
-                case 128:    /// Jewel Loan Overdue
-                    await Print_DividendPendingListMem_Wise();
-                    break;
-                case 146:    //Dividend Payment List
-
-                    break;
-            }
-        }
-        finally { _isFetchingData = false; }
-    }
-
-    private async Task Print_WorkingSheet()
-    {
-        await PrintReport($"api/ReportsGB/print-Dividend-WorkingSheet/{rptObject.ReportId}/{rptObject.PbleMasterId}/{rptObject.BrCode}");
-    }
-    private async Task Print_DividednPendingListYear_Wise()
-    {
-        await PrintReport($"api/ReportsGB/print-dividnd-pendinglist/{rptObject.ReportId}/{rptObject.AsOnDate.ToString("yyyy-MM-dd")}/{rptObject.BrCode}");
-    }
-    
-    private async Task Print_DividendPendingListMem_Wise()
-    {
-        await PrintReport($"api/ReportsGB/print-dividnd-pendinglist/{rptObject.ReportId}/{rptObject.AsOnDate.ToString("yyyy-MM-dd")}/{rptObject.BrCode}");
-    }
-
-    private async Task Print_DividendPaid()
-    {
-        await PrintReport($"api/ReportsGB/print-dividnd-paidlist/{rptObject.ReportId}/{rptObject.FromDate.ToString("yyyy-MM-dd")}/{rptObject.ToDate.ToString("yyyy-MM-dd")}/{rptObject.BrCode}");
+            56 => PrintReport($"api/ReportsGB/print-dividend-workingsheet/56/{r.PbleMasterId}/{r.BrCode}"),
+            97 or 128 => PrintReport($"api/ReportsGB/print-dividnd-pendinglist/{r.ReportId}/{r.AsOnDate:yyyy-MM-dd}/{r.BrCode}"),
+            124 => PrintReport($"api/ReportsGB/print-dividnd-paidlist/124/{r.FromDate:yyyy-MM-dd}/{r.ToDate:yyyy-MM-dd}/{r.BrCode}"),
+            146 when catalogueOptions != null => PrintReport("api/catalogue-reports", catalogueOptions.Request()),
+            _ => Task.CompletedTask
+        };
     }
 }

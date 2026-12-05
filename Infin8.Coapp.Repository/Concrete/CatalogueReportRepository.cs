@@ -158,9 +158,15 @@ public sealed class CatalogueReportRepository(CSISContext db) : ICatalogueReport
                     .OrderByDescending(p => p.ToDate).Select(p => new { p.PbleMaster_Id, p.FromDate, p.ToDate }).ToListAsync();
                 return periods.Select(p => new DropdownItem { Value = p.PbleMaster_Id.ToString(), Text = $"{p.FromDate:dd-MM-yyyy} to {p.ToDate:dd-MM-yyyy}" }).ToList();
             case 146:
+                if (fromDate == default || fromDate.Date > to.Date || to.Date == DateTime.MaxValue.Date) return [];
+                var end = to.Date.AddDays(1);
                 var vouchers = await (from t in db.Mem_Trn join v in db.Fin_Voucher on t.Voc_Id equals v.Voc_Id
-                    where t.BrCode == branch && v.BrCode == branch && !t.MemTrn_Delete && t.Voc_Status == "V" && t.IntPaid_Amt > 0
-                        && v.Voc_Date >= fromDate && v.Voc_Date <= to && v.Voc_Status == "V" && !v.Voc_Delete
+                    join p in db.Mem_Payable_Master on t.PbleMaster_Id equals p.PbleMaster_Id
+                    join m in db.mem_master on t.Mem_Id equals m.mem_id
+                    where t.BrCode == branch && v.BrCode == branch && p.BrCode == branch && m.brcode == branch
+                        && p.PbleType == 1 && !p.Master_Delete && t.Trn_Type == 3
+                        && !t.MemTrn_Delete && t.Voc_Status == "V" && t.IntPaid_Amt > 0
+                        && v.Voc_Date >= fromDate.Date && v.Voc_Date < end && v.Voc_Status == "V" && !v.Voc_Delete
                     select new { v.Voc_Id, v.Voc_No, v.Voc_Date }).Distinct().OrderBy(v => v.Voc_Date).ThenBy(v => v.Voc_Id).ToListAsync();
                 return vouchers.Select(v => new DropdownItem { Value = v.Voc_Id.ToString(), Text = $"{v.Voc_Date:dd-MM-yyyy} · {v.Voc_No}" }).ToList();
             default: return [];

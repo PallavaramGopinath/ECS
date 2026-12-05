@@ -1,4 +1,4 @@
-﻿namespace Infin8.Coapp.Dto
+namespace Infin8.Coapp.Dto
 {
     public class rptDividendTDFWDWorking
     {
@@ -9,7 +9,7 @@
         public string? PerNo { get; set; }
         public string? MemberName { get; set; }
         public string? TokenNo { get; set; }
-        public DateTime Trn_Date { get; set; }
+        public DateTime? Trn_Date { get; set; }
         public int Receipt_Amount { get; set; }
         public double Payment_Amount { get; set; }
         public double Closing_Balance { get; set; }

@@ -138,6 +138,18 @@ The prior columns describe the original action on this menu. “RDLC” identifi
 | 128 | Dividend Pending List Mem-wise & Year-wise | `DividendPendingMemWise.rdlc` | RDLC | No | Yes | Yes | 66 | 1,299 source rows, 909 subtotal/total rows checked |
 | 146 | Dividend Payment List | `DividendPaymentList.rdlc` | No action | No | Yes | Yes | 1 | 1 source row, 2 subtotal/total rows checked |
 
+On 5 December 2026, all five enabled group-5 options were checked again with the A4 dividend statement layout and the same rows in Excel. The checks used branch 1429 in `ecs_test`. Each Excel detail row, subtotal and grand total matched an independent SQL query. Every PDF page opened with its branch and page number, and each printed grand total matched Excel.
+
+| ID | Selection | Detail rows | PDF pages | Verified amount |
+| ---: | --- | ---: | ---: | ---: |
+| 56 | Calculation year 1 April 2024 to 31 March 2025, 14% | 2,775 | 116 | Dividend ₹34,56,680 |
+| 97 | Pending by year on 13 November 2026 | 142 | 5 | ₹1,36,352 across 4 years |
+| 124 | Paid from 1 April to 13 November 2026 | 1,159 | 69 | ₹34,56,680 |
+| 128 | Pending by member on 13 November 2026 | 142 | 8 | ₹1,36,352 across 110 members |
+| 146 | Voucher VR/115-AR/94 of 11 May 2026 | 1 | 1 | ₹2,394 |
+
+Reports 97 and 128 follow the TSISWF dividend-year cutoff. They include verified calculations for dividend years ending by the as-on date and deduct verified payments through that day. They show positive balances per member and dividend year. A separate check as of 31 March 2025 matched ₹69,38,075 across 2,487 balances. The worksheet defaults to the latest available calculation year. The payment list restricts voucher choices and rows to the selected branch's posted dividends.
+
 ### Staff
 
 | ID | Report option | Layout or catalogue reference | Prior PDF | Prior Excel | Print PDF | Download Excel | Pages | Development result |

@@ -12,10 +12,10 @@ internal static class StatementTableExport
     private sealed record Cell(SheetCell Source, int Column, string[] Text, bool Numeric);
     private sealed record Row(SheetRow Source, List<Cell> Cells, float Height);
 
-    internal static byte[] Write(string format, Heading heading, ReportTable table, string sheetName = "Loan report", bool sectionHeaders = false)
+    internal static byte[] Write(string format, Heading heading, ReportTable table, string sheetName = "Loan report", bool sectionHeaders = false, bool landscapePaper = false)
     {
         var count = Math.Max(1, Math.Max(table.Widths.Count, table.Rows.Select(r => r.Cells.Sum(c => c.Span)).DefaultIfEmpty().Max()));
-        var landscape = count > 8 || table.PageWidth > table.PageHeight;
+        var landscape = landscapePaper || count > 8 || table.PageWidth > table.PageHeight;
         var weights = Enumerable.Range(0, count).Select(i => Math.Max(.5, table.Widths.ElementAtOrDefault(i))).ToArray();
         var total = weights.Sum();
         var widths = weights.Select(w => (float)(w / total * (landscape ? LandscapeTableWidth : TableWidth))).ToArray();

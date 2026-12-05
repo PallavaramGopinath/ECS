@@ -1,4 +1,4 @@
-﻿using Infin8.Coapp.Dto;
+using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Utility.Enums;
 using Microsoft.AspNetCore.Routing.Constraints;
@@ -1073,7 +1073,10 @@ namespace Infin8.Coapp.Repository
             var rows = await (from mt in CSISContext.Mem_Trn
                               join mm in CSISContext.mem_master on mt.Mem_Id equals mm.mem_id
                               join pm in CSISContext.Mem_Payable_Master on mt.PbleMaster_Id equals pm.PbleMaster_Id
-                              where mt.Voc_Id == vocId && mt.IntPaid_Amt > 0 && !mt.MemTrn_Delete && mt.Voc_Status == "V"
+                              join v in CSISContext.Fin_Voucher on mt.Voc_Id equals v.Voc_Id
+                              where v.BrCode == brCode && v.Voc_Status == "V" && !v.Voc_Delete
+                                    && mt.Trn_Type == 3 && pm.PbleType == 1 && !pm.Master_Delete
+                                    && mt.Voc_Id == vocId && mt.IntPaid_Amt > 0 && !mt.MemTrn_Delete && mt.Voc_Status == "V"
                                     && mt.BrCode == brCode && mm.brcode == brCode && pm.BrCode == brCode
                               orderby mm.memberno, pm.FromDate
                               select new { mm.memberno, mm.perno, mm.membername, pm.FromDate, pm.ToDate, mt.IntPaid_Amt }).AsNoTracking().ToListAsync();

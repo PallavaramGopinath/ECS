@@ -1,16 +1,10 @@
-﻿using Infin8.Coapp.Dto;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using Infin8.Coapp.Dto;
 
-namespace Infin8.Coapp.BusinessLogic.Interface
+namespace Infin8.Coapp.BusinessLogic.Interface;
+
+public interface IReportsGBHandler
 {
-    public  interface IReportsGBHandler
-    {
-        Task<byte[]> GetDividendWorkingSheet(string datasetName, decimal pbleMasterId, string brCode, FileStream reportStream, Dictionary<string, string> parameters);
-        Task<byte[]> GetDividendPendingList(string datasetName, DateTime asOnDate, string brCode, FileStream reportStream, Dictionary<string, string> parameters);
-        Task<byte[]> GetDividendPaidList(string datasetName, DateTime fromDate, DateTime toDate, string brCode, FileStream reportStream, Dictionary<string, string> parameters);
-    }
+    Task<List<rptDividendTDFWDWorking>> GetDividendWorkingSheet(decimal periodId, string branch);
+    Task<List<rptDividendIntOnTDPendingList>> GetDividendPendingList(DateTime asOf, string branch);
+    Task<List<rptDividendPaid>> GetDividendPaidList(DateTime from, DateTime to, string branch);
 }

@@ -155,10 +155,19 @@ public sealed class CatalogueReportsController(CatalogueReportHandler catalogue,
                 }
                 rows.Add(Row(true, "Grand total", null, null, null, balances.Sum(b => b.Loan_OS)));
                 return Download(output.WriteTable([society, asOf], [2, 1, 1, 2, 1.5], rows));
+            case 146:
+                var vouchers = await catalogue.Choices(id, request.From, request.To, 0, branch);
+                var voucher = vouchers.Find(v => v.Value == request.SelectionId.ToString());
+                if (voucher == null) return BadRequest("Select a dividend payment voucher for this period.");
+                var voucherLabel = $"Voucher {voucher.Text}";
+                var payments = await reports.GetDividendPaymentListAsync(request.SelectionId, branch);
+                if (export != null)
+                    return Download(new DividendStatement(export, society, ReportsMemberController.SocietyAddress(bank),
+                        title, voucherLabel, branch).PaymentVoucher(payments));
+                parameters[1] = new("paramReportHeader", $"{title} · {voucherLabel}");
+                return Render("DividendPaymentList.rdlc", "Ds_DividendPaymentList", payments);
             default:
-                if (request.SelectionId <= 0) return BadRequest("Select a dividend payment voucher.");
-                parameters[1] = new("paramReportHeader", $"{title} · voucher {request.SelectionId}");
-                return Render("DividendPaymentList.rdlc", "Ds_DividendPaymentList", await reports.GetDividendPaymentListAsync(request.SelectionId, branch));
+                return BadRequest();
         }
     }
 }
