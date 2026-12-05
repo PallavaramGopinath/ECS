@@ -515,6 +515,10 @@ namespace Infin8.Coapp.API.Controllers
         {
             if (_output.Format == null || request.ReportId is not (116 or 147) || request.TDList?.Count is not > 0)
                 return BadRequest("Select at least one fixed deposit.");
+            if (request.FromDate == default || request.ToDate.Date == DateTime.MaxValue.Date || request.FromDate.Date > request.ToDate.Date)
+                return BadRequest("Choose a valid date range.");
+            var report = await _reportHandler.GetGroupReport(4, request.ReportId, request.BrCode!);
+            if (report == null) return NotFound();
             var choices = await _reportHandler.GetFDBondVouchersAsync(request.FromDate, request.ToDate, request.BrCode!, useDepositId: true);
             var allowed = choices.Select(c => decimal.Parse(c.Value!)).ToHashSet();
             var bonds = new List<rptFDBond>();
@@ -526,8 +530,14 @@ namespace Infin8.Coapp.API.Controllers
                 bonds.Add(bond);
             }
             var society = await _generalHandler.GetSocietyData(request.BrCode!);
-            var report = await _reportHandler.GetReportNameWithSignature(request.ReportId);
             var layout = _output.Layout(request.ReportId, report.ReportName, report.ReportFileName);
+            if (_output.Format == "xlsx" || request.ReportId == 147)
+            {
+                var statement = new TermDepositStatement(_output.Format, society.Bank_Name ?? "", ReportsMemberController.SocietyAddress(society),
+                    report.ReportName!.Trim(), $"For the period {request.FromDate:dd-MM-yyyy} to {request.ToDate:dd-MM-yyyy}", request.BrCode!);
+                return File(statement.Bonds(bonds, report.FirstSignature, report.SecondSignature, report.ThirdSignature),
+                    _output.Format == "xlsx" ? Infin8.Coapp.Utility.SingleSheetWorkbook.ContentType : "application/pdf");
+            }
             string address = string.Join(", ", new[] { society?.Bank_Name, society?.Bank_Address, society?.Bank_Address2,
                 society?.Bank_City, society?.Bank_Pincode }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
             var parameters = new[] { new ReportParameter("paramSocietyName", society?.Bank_Name ?? ""),

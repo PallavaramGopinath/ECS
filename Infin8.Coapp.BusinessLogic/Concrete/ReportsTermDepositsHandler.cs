@@ -79,12 +79,5 @@ namespace Infin8.Coapp.BusinessLogic
         {
             return await _unitOfWork.ReportsTermDeposits.GetTermDepositReceivedDuringPeriod(fromDate, toDate, TDSchemeType, brCode);
         }
-
-        public async Task<List<rptTDNewBetweenDates>> GetTermDepositrReceivedDuringPeriod(DateTime fromDate, DateTime toDate, string TDSchemeType, string brCode)
-        {
-            return await _unitOfWork.ReportsTermDeposits.GetTermDepositReceivedDuringPeriod(fromDate,toDate, TDSchemeType, brCode);
-        }
-
-        
     }
 }

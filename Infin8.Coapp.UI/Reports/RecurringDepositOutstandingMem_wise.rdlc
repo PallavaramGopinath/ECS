@@ -17,6 +17,10 @@
         <CommandText>/* Local Query */</CommandText>
       </Query>
       <Fields>
+        <Field Name="PrincipalOutstanding">
+          <DataField>PrincipalOutstanding</DataField>
+          <rd:TypeName>System.Double</rd:TypeName>
+        </Field>
         <Field Name="DepositAmount">
           <DataField>DepositAmount</DataField>
           <rd:TypeName>System.Double</rd:TypeName>
@@ -403,7 +407,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>RD Amount</Value>
+                                  <Value>Principal OS</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                   </Style>
@@ -1273,7 +1277,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Fields!DepositReceiptAmount.Value</Value>
+                                  <Value>=Fields!PrincipalOutstanding.Value</Value>
                                   <Style />
                                 </TextRun>
                               </TextRuns>
@@ -1712,7 +1716,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Sum(Fields!DepositReceiptAmount.Value)</Value>
+                                  <Value>=Sum(Fields!PrincipalOutstanding.Value)</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                   </Style>
@@ -2165,7 +2169,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Sum(Fields!DepositReceiptAmount.Value)</Value>
+                                  <Value>=Sum(Fields!PrincipalOutstanding.Value)</Value>
                                   <Style>
                                     <FontWeight>Bold</FontWeight>
                                   </Style>

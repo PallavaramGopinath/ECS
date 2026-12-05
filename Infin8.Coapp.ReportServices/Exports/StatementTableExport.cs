@@ -7,42 +7,43 @@ namespace Infin8.Coapp.Reporting;
 
 // Draw the TSIS table (including its grouped columns, subtotals and form particulars)
 // on the same A4 stationery as the member statements. Both formats use the same cells.
-internal static class LoanStatementExport
+internal static class StatementTableExport
 {
     private sealed record Cell(SheetCell Source, int Column, string[] Text, bool Numeric);
     private sealed record Row(SheetRow Source, List<Cell> Cells, float Height);
 
-    internal static byte[] Write(string format, Heading heading, ReportTable table)
+    internal static byte[] Write(string format, Heading heading, ReportTable table, string sheetName = "Loan report", bool sectionHeaders = false)
     {
         var count = Math.Max(1, Math.Max(table.Widths.Count, table.Rows.Select(r => r.Cells.Sum(c => c.Span)).DefaultIfEmpty().Max()));
         var landscape = count > 8 || table.PageWidth > table.PageHeight;
         var weights = Enumerable.Range(0, count).Select(i => Math.Max(.5, table.Widths.ElementAtOrDefault(i))).ToArray();
         var total = weights.Sum();
         var widths = weights.Select(w => (float)(w / total * (landscape ? LandscapeTableWidth : TableWidth))).ToArray();
-        var layout = new Layout("Loan report", widths, widths.Select(w => Math.Max(10d, w / 4.2)).ToArray(), [], [], 0, [],
+        var layout = new Layout(sheetName, widths, widths.Select(w => Math.Max(10d, w / 4.2)).ToArray(), [], [], 0, [],
             (Math.Max(0, count - 3), Math.Min(count, 3)), [], Landscape: landscape);
         using var pdf = new Pdf(heading, layout);
         var rows = table.Rows.Select(Measure).ToList();
         var headers = rows.Where(r => r.Source.Header).ToList();
+        List<Row> currentHeaders = sectionHeaders ? [] : headers;
         if (rows.Count == headers.Count)
             rows.Add(Measure(new([new("No records for this selection.", count)])));
         if (format == "xlsx")
         {
-            int repeat = rows.TakeWhile(r => r.Source.Header).Count();
+            int repeat = sectionHeaders ? 0 : rows.TakeWhile(r => r.Source.Header).Count();
             var sheet = new Sheet(heading, layout, repeat);
             foreach (var row in rows)
             {
                 var line = sheet.Row(Math.Max(15, row.Height * 1.2));
                 foreach (var cell in row.Cells)
                 {
-                    var v = cell.Source.Value;
+                    var v = cell.Source.Value is string text ? text.Trim() : cell.Source.Value;
                     var style = row.Source.Header ? X.HeadText : v is DateTime ? X.Date :
                         cell.Numeric && v is not (int or long or short) ? (row.Source.Emphasis ? X.TotalAmount : X.Amount) :
                         row.Source.Emphasis ? X.TotalLabel : cell.Numeric ? X.Serial : X.Text;
                     sheet.Put(line, cell.Column, v is DateTime d && d.Year < 1900 ? null : v, style, cell.Source.Span);
                 }
             }
-            return sheet.Build();
+            return sheet.Build(sectionHeaders ? table.PageBreaks : null);
         }
 
         float bodyTop = pdf.DrawHeading(null, false);
@@ -55,9 +56,11 @@ internal static class LoanStatementExport
             {
                 pages.Add([]);
                 y = bodyTop;
-                if (!row.Source.Header)
-                    foreach (var header in headers) { pages[^1].Add(header); y += header.Height; }
+                if (!row.Source.Header && !table.PageBreaks.Contains(i))
+                    foreach (var header in currentHeaders) { pages[^1].Add(header); y += header.Height; }
             }
+            if (sectionHeaders && table.PageBreaks.Contains(i)) currentHeaders.Clear();
+            if (sectionHeaders && row.Source.Header) currentHeaders.Add(row);
             pages[^1].Add(row);
             y += row.Height;
         }
@@ -79,6 +82,15 @@ internal static class LoanStatementExport
                     var x = pdf.X[cell.Column];
                     var w = pdf.X[cell.Column + cell.Source.Span] - x;
                     canvas.DrawRect(SKRect.Create(x, y, w, row.Height), row.Source.Header ? pdf.Ink.Medium : pdf.Ink.Light);
+                    if (cell.Source.Image != null)
+                    {
+                        using var photo = SKBitmap.Decode(cell.Source.Image);
+                        if (photo != null)
+                        {
+                            float scale = Math.Min((row.Height - 4) / photo.Height, (w - 4) / photo.Width);
+                            canvas.DrawBitmap(photo, SKRect.Create(x + 2, y + 2, photo.Width * scale, photo.Height * scale));
+                        }
+                    }
                     for (var j = 0; j < cell.Text.Length; j++)
                         Text(canvas, cell.Text[j], x, w, y + 10 + j * Leading,
                             cell.Numeric ? SKTextAlign.Right : SKTextAlign.Left, font, pdf.Ink.Text, 2);
@@ -114,7 +126,8 @@ internal static class LoanStatementExport
                 lines = Math.Max(lines, text.Length);
                 col += cell.Span;
             }
-            return new(row, cells, (row.Header ? 16 : 13) + (lines - 1) * Leading);
+            var height = (row.Header ? 16 : 13) + (lines - 1) * Leading;
+            return new(row, cells, cells.Any(c => c.Source.Image != null) ? Math.Max(60, height) : height);
         }
     }
 }

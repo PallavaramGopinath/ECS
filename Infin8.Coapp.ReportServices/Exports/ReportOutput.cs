@@ -13,7 +13,7 @@ public sealed class ReportOutput(Microsoft.AspNetCore.Hosting.IWebHostEnvironmen
         loanHeading = MemberRegister.Heading.Create(society, address, title, period, branch, null, null, null);
 
     private byte[] Write(ReportTable table) => loanHeading != null
-        ? LoanStatementExport.Write(Format!, loanHeading, table)
+        ? StatementTableExport.Write(Format!, loanHeading, table)
         : Format == "xlsx" ? ReportFiles.Workbook(table) : ReportFiles.Pdf(table);
 
     public byte[] WriteTable(string[] headings, double[] widths, List<Infin8.Coapp.Utility.SheetRow> rows)
@@ -25,11 +25,11 @@ public sealed class ReportOutput(Microsoft.AspNetCore.Hosting.IWebHostEnvironmen
     public string Layout(int reportId, string? title, string? file)
     {
         Title = title?.Trim();
+        if (reportId == 39) return "RecurringDepositRegister.rdlc";
         if (Format == null) return file ?? "";
         return reportId switch
         {
             142 when file?.Trim() == "MemberTransaction.rdlc" => "MemberNewAdmission.rdlc",
-            39 => "RecurringDepositRegister.rdlc",
             _ => file?.Trim() ?? ""
         };
     }

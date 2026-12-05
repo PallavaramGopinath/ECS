@@ -603,7 +603,7 @@ internal static class MemberRegister
             }
         }
 
-        public byte[] Build()
+        public byte[] Build(IEnumerable<int>? pageBreaks = null)
         {
             var sheet = new XElement(ns + "worksheet",
                 new XElement(ns + "sheetPr", new XElement(ns + "pageSetUpPr", new XAttribute("fitToPage", 1))),
@@ -625,7 +625,15 @@ internal static class MemberRegister
                 new XElement(ns + "pageSetup", new XAttribute("paperSize", 9), new XAttribute("orientation", layout.Landscape ? "landscape" : "portrait"),
                     new XAttribute("fitToWidth", 1), new XAttribute("fitToHeight", 0)),
                 new XElement(ns + "headerFooter", new XElement(ns + "oddFooter",
-                    $"&L&8Generated &D &T&C&8{heading.Title.Replace("&", "&&")}&R&8Page &P of &N")));
+                    $"&L&8Generated &D &T · Branch {heading.Branch}&C&8{heading.Title.Replace("&", "&&")}&R&8Page &P of &N")));
+            if (pageBreaks != null)
+            {
+                var breaks = pageBreaks.Where(i => i > 0).Order().ToList();
+                if (breaks.Count > 0)
+                    sheet.Add(new XElement(ns + "rowBreaks", new XAttribute("count", breaks.Count),
+                        new XAttribute("manualBreakCount", breaks.Count), breaks.Select(i => new XElement(ns + "brk",
+                            new XAttribute("id", 5 + i), new XAttribute("max", 16383), new XAttribute("man", 1)))));
+            }
             return SingleSheetWorkbook.CreateStyled(layout.Sheet, sheet.ToString(SaveOptions.DisableFormatting), Styles(), $"$1:${frozenRows}");
         }
 

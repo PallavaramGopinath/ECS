@@ -1,395 +1,107 @@
-﻿using Infin8.Coapp.Reporting;
+using System.Collections;
 using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
-using Infin8.Coapp.Models;
-using Microsoft.AspNetCore.Http;
+using Infin8.Coapp.Reporting;
+using Infin8.Coapp.Utility;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Reporting.NETCore;
-using System.Data;
 
-namespace Infin8.Coapp.UI.Controllers
+namespace Infin8.Coapp.UI.Controllers;
+
+[Route("api/[controller]"), ApiController, ReportExport, Authorize(Roles = "Admin,Maker,Checker")]
+public class ReportsTDController(ReportOutput output, IWebHostEnvironment environment, IReportsHandler reports,
+    IReportsTermDepositsHandler deposits, IGeneralHandler general) : ControllerBase
 {
-    [Route("api/[controller]")]
-    [ApiController]
-    [ReportExport]
-    public class ReportsTDController : ControllerBase
+    [HttpGet("GetTDNos/{fromDate}/{toDate}/{tdSchemeType}/{brCode}")]
+    [HttpGet("GetTDNosByMemId/{memId:decimal}/{fromDate}/{toDate}/{tdSchemeType}/{brCode}")]
+    public async Task<ActionResult<List<DropdownItem>>> GetTDNos(DateTime fromDate, DateTime toDate, string tdSchemeType, string brCode, decimal? memId = null)
     {
-        private readonly IReportsHandler _reportHandler;
-        private readonly IWebHostEnvironment _webHostEnvironment;
-        private readonly IReportsTermDepositsHandler _reportsTermDepositsHandler;
-        private readonly IGeneralHandler _generalHandler;
-        string societyName = "";
-        private readonly ReportOutput _output;
-        public ReportsTDController(ReportOutput output, IWebHostEnvironment webHostEnvironment, IReportsHandler reportsHandler,
-            IReportsTermDepositsHandler reportsTermDepositsHandler, IGeneralHandler generalHandler)
+        if (User.FindFirst("BrCode")?.Value != brCode) return Forbid();
+        if (!ValidPeriod(fromDate, toDate) || tdSchemeType is not ("F" or "R")) return BadRequest("Choose a valid deposit type and date range.");
+        return memId.HasValue ? await deposits.GetTDNos(memId.Value, tdSchemeType, fromDate, toDate, brCode)
+                              : await deposits.GetTDNos(tdSchemeType, fromDate, toDate, brCode);
+    }
+
+    [HttpPost("print-termdeposit-register")]
+    public Task<IActionResult> Register(rptReportTDObject request) => Print(request, 39, 40);
+
+    [HttpPost("print-termdeposit-outstanding")]
+    public Task<IActionResult> Outstanding(rptReportTDObject request) => Print(request, 41, 42, 51, 52);
+
+    [HttpPost("print-termdeposit-outstanding-byMemId")]
+    public Task<IActionResult> Individual(rptReportTDObject request) => Print(request, 123);
+
+    [HttpPost("print-termdeposit-InterestPayable")]
+    public Task<IActionResult> InterestPayable(rptReportTDObject request) => Print(request, 49);
+
+    [HttpPost("print-termdeposit-maturityamount-payable")]
+    public Task<IActionResult> MaturityPayable(rptReportTDObject request) => Print(request, 54, 122);
+
+    [HttpPost("print-termdeposit-received-duringperiod")]
+    public Task<IActionResult> Received(rptReportTDObject request) => Print(request, 120, 149);
+
+    [HttpPost("print-termdeposit-refund-duringperiod")]
+    public Task<IActionResult> Refunds(rptReportTDObject request) => Print(request, 148);
+
+    private static bool ValidPeriod(DateTime start, DateTime to) =>
+        start != default && to.Date < DateTime.MaxValue.Date && start.Date <= to.Date;
+
+    private async Task<IActionResult> Print(rptReportTDObject r, params int[] allowed)
+    {
+        var id = r.ReportId;
+        var branch = User.FindFirst("BrCode")?.Value;
+        if (branch == null || branch != r.BrCode) return Forbid();
+        if (!allowed.Contains(id)) return BadRequest("Choose a report for this action.");
+        var report = await reports.GetGroupReport(4, id, branch);
+        if (report == null) return NotFound();
+        bool period = id is 39 or 40 or 120 or 148 or 149;
+        if (period ? !ValidPeriod(r.FromDate, r.ToDate) : !ValidPeriod(r.AsOnDate, r.AsOnDate))
+            return BadRequest("Choose a valid reporting date or period.");
+        if (id is 39 or 40 && r.TDList?.Count is not > 0) return BadRequest("Select at least one deposit.");
+        if (id == 123 && r.MemId <= 0) return BadRequest("Find a member before printing.");
+        var bank = await general.GetSocietyData(branch);
+        var title = report.ReportName!.Trim();
+        var type = id is 39 or 51 or 52 or 54 ? "R" : "F";
+        var dates = period ? $"For the period {r.FromDate:dd-MM-yyyy} to {r.ToDate:dd-MM-yyyy}" : $"As on {r.AsOnDate:dd-MM-yyyy}";
+        var layout = output.Layout(id, title, report.ReportFileName);
+        if (id == 54) layout = "TermDepositPayable.rdlc";
+        var parameters = new List<ReportParameter> { new("paramSocietyName", bank.Bank_Name ?? "") };
+        TermDepositStatement Statement() => new(output.Format!, bank.Bank_Name ?? "", ReportsMemberController.SocietyAddress(bank), title, dates, branch);
+        byte[] Legacy(string dataset, IEnumerable rows) => output.Render(Path.Combine(environment.ContentRootPath, "Reports", layout),
+            parameters, new ReportDataSource(dataset, rows));
+        byte[] file;
+        switch (id)
         {
-            _output = output;
-            _reportHandler = reportsHandler;
-            _webHostEnvironment = webHostEnvironment;
-            _reportsTermDepositsHandler = reportsTermDepositsHandler;
-            _generalHandler = generalHandler;
+            case 39 or 40:
+                var register = await deposits.GetTermDepositRegister(r.TDList!, r.FromDate, r.ToDate, type, branch);
+                file = output.Format != null ? Statement().Register(register, r.FromDate, type == "R", output.ReadPhoto) : Legacy("Ds_FixedDepositRegister", register);
+                break;
+            case 41 or 42 or 51 or 52 or 123:
+                var balances = id == 123 ? await deposits.GetTermDepositOutstandingIndividual(r.MemId, r.AsOnDate, type, branch)
+                                         : await deposits.GetTermDepositOutstanding(r.AsOnDate, type, branch);
+                if (id == 123) dates += $" · Member {balances.FirstOrDefault()?.MemberNo ?? r.MemberNo}";
+                parameters.Add(new("paramReportHeader", $"{title} · {dates}"));
+                if (id is 41 or 51) balances = balances.OrderBy(d => d.MemberNo).ThenBy(d => d.TD_No).ToList();
+                file = output.Format != null ? Statement().Outstanding(balances, id is 41 or 51) : Legacy("Ds_FixedDepositOutstanding", balances);
+                break;
+            case 49 or 54 or 122:
+                var payable = id == 49 ? await deposits.GetTermDepositPayable(r.AsOnDate, type, branch)
+                                       : await deposits.GetTermDepositMaturityPayable(r.AsOnDate, type, branch);
+                parameters.Add(new("paramReportHeader", $"{title} · {dates}"));
+                file = output.Format != null ? Statement().Payable(payable) : Legacy("Ds_TermDepositPayable", payable);
+                break;
+            case 120 or 149:
+                var received = await deposits.GetTermDepositReceivedDuringPeriod(r.FromDate, r.ToDate, type, branch);
+                parameters.Add(new("paramReportHeader", $"{title} · {dates}"));
+                file = output.Format != null ? Statement().Received(received) : Legacy("Ds_NewTDBetweenDates", received);
+                break;
+            default:
+                var refunds = await deposits.GetFDRefundBetweenDated(r.FromDate, r.ToDate, type, branch);
+                parameters.Add(new("paramReportHeader", $"{title} · {dates}"));
+                file = output.Format != null ? Statement().Refunds(refunds) : Legacy("Ds_TDRefundBetweenDates", refunds);
+                break;
         }
-
-        [HttpGet]
-        [Route("GetTDNos/{fromDate}/{toDate}/{tdSchemeType}/{brCode}")]
-        public async Task<ActionResult<List<DropdownItem>>> GetTDNos(long tdSchemeId, string fromDate, string toDate, string tdSchemeType, string brCode)
-        {
-            List<DropdownItem> loanlist = new();
-            DateTime.TryParse(fromDate, out DateTime fromDateParse);
-            DateTime.TryParse(toDate, out DateTime toDateParse);
-
-            var result = await _reportsTermDepositsHandler.GetTDNos(tdSchemeType, fromDateParse, toDateParse, brCode);
-            if (result != null && result.Any())
-            {
-                loanlist = result.ToList();
-                return Ok(loanlist);
-            }
-            else
-                return NotFound();
-        }
-        [HttpGet]
-        [Route("GetTDNosByMemId/{memId:decimal}/{fromDate}/{toDate}/{tdSchemeType}/{brCode}")]
-        public async Task<ActionResult<List<DropdownItem>>> GetTDNos(decimal memId, long tdSchemeId, string fromDate, string toDate, string tdSchemeType, string brCode)
-        {
-            List<DropdownItem> loanlist = new();
-            DateTime.TryParse(fromDate, out DateTime fromDateParse);
-            DateTime.TryParse(toDate, out DateTime toDateParse);
-
-            var result = await _reportsTermDepositsHandler.GetTDNos(memId, tdSchemeType, fromDateParse, toDateParse, brCode);
-            if (result != null && result.Any())
-            {
-                loanlist = result.ToList();
-                return Ok(loanlist);
-            }
-            else
-                return NotFound();
-        }
-
-        [HttpPost]
-        [Route("print-termdeposit-register")]
-        public async Task<FileContentResult> Print_TermDeposit_Register(rptReportTDObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            try
-            {
-                List<rptTermDepositRegister> tdRegisterList = new();
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-                var tdList = await _reportsTermDepositsHandler.GetTermDepositRegister(rptObject.TDList!, rptObject.FromDate, rptObject.ToDate, rptObject.TDSchemeType!, rptObject.BrCode!);
-                if (tdList != null && tdList.Any())
-                {
-                    tdRegisterList = tdList.ToList();
-                }
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_FixedDepositRegister", tdRegisterList));
-            }
-            catch (Exception)
-            {
-
-                throw;
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-termdeposit-outstanding")]
-        public async Task<FileContentResult> Print_TermDeposit_Outstanding(rptReportTDObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            string reportHeader = "";
-            try
-            {
-                List<rptFDOutstanding> tdOutstandingList = new();
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-                var tdList = await _reportsTermDepositsHandler.GetTermDepositOutstanding(rptObject.AsOnDate, rptObject.TDSchemeType!, rptObject.BrCode!);
-                if (tdList != null && tdList.Any())
-                {
-                    tdOutstandingList = tdList.ToList();
-                }
-
-                if (rptObject.TDSchemeType == "F")
-                {
-                    if (rptObject.ReportId == 42)
-                        reportHeader = "Fixed Deposit Outstanding as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy") + " FD No-Wise";
-                    if (rptObject.ReportId == 41)
-                    {
-                        reportHeader = "Fixed Deposit Outstanding as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy") + " Mem No-Wise";
-                        tdOutstandingList = tdOutstandingList.OrderBy(x => x.MemberNo).ThenBy(x => x.TD_No).ToList();
-                    }
-                    if (rptObject.ReportId == 123)
-                    {
-                        reportHeader = "Fixed Deposit Outstanding";
-                    }
-                }
-
-                if (rptObject.TDSchemeType == "R")
-                {
-                    if (rptObject.ReportId == 52)
-                        reportHeader = "Recurring Deposit Outstanding as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy") + " RD No-wise";
-                    if (rptObject.ReportId == 51)
-                    {
-                        reportHeader = "Recurring Deposit Outstanding as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy") + " Mem No-wise";
-                        tdOutstandingList = tdOutstandingList.OrderBy(x => x.MemberNo).ThenBy(x => x.TD_No).ToList();
-                    }
-                }
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ),
-                     new ReportParameter("paramReportHeader", reportHeader )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_FixedDepositOutstanding", tdOutstandingList));
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-termdeposit-outstanding-byMemId")]
-        public async Task<FileContentResult> Print_TermDeposit_Outstanding_ByMemId(rptReportTDObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            string reportHeader = "";
-            try
-            {
-                List<rptFDOutstanding> tdOutstandingList = new();
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-                var tdList = await _reportsTermDepositsHandler.GetTermDepositOutstandingIndividual(rptObject.MemId, rptObject.AsOnDate, rptObject.TDSchemeType!, rptObject.BrCode!);
-                if (tdList != null && tdList.Any())
-                {
-                    tdOutstandingList = tdList.ToList();
-                }
-
-                if (rptObject.TDSchemeType == "F")
-                {
-                    if (rptObject.ReportId == 42)
-                        reportHeader = "Fixed Deposit Outstanding as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy") + " FD No-Wise";
-                    if (rptObject.ReportId == 41)
-                    {
-                        reportHeader = "Fixed Deposit Outstanding as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy") + " Mem No-Wise";
-                        tdOutstandingList = tdOutstandingList.OrderBy(x => x.MemberNo).ThenBy(x => x.TD_No).ToList();
-                    }
-                    if (rptObject.ReportId == 123)
-                    {
-                        reportHeader = "Fixed Deposit Outstanding for the Member " + rptObject.MemberNo + " as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy");
-                    }
-                }
-
-                if (rptObject.TDSchemeType == "R")
-                {
-                    if (rptObject.ReportId == 52)
-                        reportHeader = "Recurring Deposit Outstanding as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy") + " RD No-wise";
-                    if (rptObject.ReportId == 51)
-                    {
-                        reportHeader = "Recurring Deposit Outstanding as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy") + " Mem No-wise";
-                        tdOutstandingList = tdOutstandingList.OrderBy(x => x.MemberNo).ThenBy(x => x.TD_No).ToList();
-                    }
-                }
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ),
-                     new ReportParameter("paramReportHeader", reportHeader )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_FixedDepositOutstanding", tdOutstandingList));
-            }
-            catch (Exception)
-            {
-
-                throw;
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-termdeposit-InterestPayable")]
-        public async Task<FileContentResult> Print_TermDeposit_InterestPayable(rptReportTDObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            string reportHeader = "";
-            try
-            {
-                List<rptTermDepositPayable> tdPayableList = new();
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-                var tdList = await _reportsTermDepositsHandler.GetTermDepositPayable(rptObject.AsOnDate, rptObject.TDSchemeType!, rptObject.BrCode!);
-                if (tdList != null && tdList.Any())
-                {
-                    tdPayableList = tdList.ToList();
-                }
-                reportHeader = "Term Deposit Payable as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy");
-
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ),
-                     new ReportParameter("paramReportHeader", reportHeader )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_TermDepositPayable", tdPayableList));
-            }
-            catch (Exception)
-            {
-
-                throw;
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-termdeposit-maturityamount-payable")]
-        public async Task<FileContentResult> Print_TermDeposit_MaturityAmount_Payable(rptReportTDObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            string reportHeader = "";
-            try
-            {
-                List<rptTermDepositPayable> tdPayableList = new();
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-                var tdList = await _reportsTermDepositsHandler.GetTermDepositMaturityPayable(rptObject.AsOnDate, rptObject.TDSchemeType!, rptObject.BrCode!);
-                if (tdList != null && tdList.Any())
-                {
-                    tdPayableList = tdList.ToList();
-                }
-                reportHeader = "Term Deposit Payable as on " + rptObject.AsOnDate.ToString("dd-MM-yyyy");
-
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ),
-                     new ReportParameter("paramReportHeader", reportHeader )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_TermDepositPayable", tdPayableList));
-            }
-            catch (Exception)
-            {
-
-                throw;
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-termdeposit-received-duringperiod")]
-        public async Task<FileContentResult> Print_TermDeposit_Received_DuringPeriod(rptReportTDObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            string reportHeader = "";
-            try
-            {
-                List<rptTDNewBetweenDates> tdReceivedList = new();
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-                var tdList = await _reportsTermDepositsHandler.GetTermDepositrReceivedDuringPeriod(rptObject.FromDate, rptObject.ToDate, rptObject.TDSchemeType!, rptObject.BrCode!);
-                if (tdList != null && tdList.Any())
-                {
-                    tdReceivedList = tdList.ToList();
-                }
-                if (rptObject.TDSchemeType == "F")
-                {
-                    if (rptObject.ReportId == 120)
-                        reportHeader = "New Fixed Deposit for the period from  " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-                }
-
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ),
-                     new ReportParameter("paramReportHeader", reportHeader )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_NewTDBetweenDates", tdReceivedList));
-            }
-            catch (Exception)
-            {
-
-                throw;
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        [HttpPost]
-        [Route("print-termdeposit-refund-duringperiod")]
-        public async Task<FileContentResult> Print_TermDeposit_Refund_DuringPeriod(rptReportTDObject rptObject)
-        {
-            Reports_Master report = new Reports_Master();
-            byte[] pdfAsBytes = Array.Empty<byte>();
-            string reportHeader = "";
-            try
-            {
-                List<rptTDRefundBetweenDates> tdRefundList = new();
-                societyName = await _generalHandler.GetSocietyName(rptObject.BrCode!);
-                report = await _reportHandler.GetReportNameWithSignature(rptObject.ReportId);
-                var path = Path.Combine(this._webHostEnvironment.ContentRootPath, "Reports", _output.Layout(report.Report_Id, report.ReportName, report.ReportFileName));
-
-                var tdList = await _reportsTermDepositsHandler.GetFDRefundBetweenDated(rptObject.FromDate, rptObject.ToDate, rptObject.TDSchemeType!, rptObject.BrCode!);
-                if (tdList != null && tdList.Any())
-                {
-                    tdRefundList = tdList.ToList();
-                }
-                reportHeader = "Fixed Deposit Refund between  " + rptObject.FromDate.ToString("dd-MM-yyyy") + " to " + rptObject.ToDate.ToString("dd-MM-yyyy");
-
-                var parameters = new[]
-                {
-                    new ReportParameter("paramSocietyName", societyName ),
-                     new ReportParameter("paramReportHeader", reportHeader )
-                };
-
-                pdfAsBytes = _output.Render(path, parameters,
-                    new ReportDataSource("Ds_TDRefundBetweenDates", tdRefundList));
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine (ex.Message );
-            }
-            return CreatePDFAsBytes(pdfAsBytes);
-        }
-
-        #region Create PDF AS Bytes
-        private FileContentResult CreatePDFAsBytes(byte[] pdfAsBytes)
-        {
-            try
-            {
-                //var PDFDoc = File(pdfAsBytes, "application/pdf", "report.pdf");
-                return File(pdfAsBytes, "application/pdf");
-            }
-            catch (Exception)
-            {
-                return File(Array.Empty<byte>(), "application/pdf");
-            }
-        }
-        #endregion 
+        return File(file, output.Format == "xlsx" ? SingleSheetWorkbook.ContentType : "application/pdf");
     }
 }

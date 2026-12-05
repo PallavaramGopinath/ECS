@@ -18,7 +18,7 @@ namespace Infin8.Coapp.BusinessLogic
         Task<List<rptTermDepositPayable>> GetTermDepositMaturityPayable(DateTime asOnDate, string tdSchemeType, string brCode);
 
         //Task<rptFDBond> GetFDBondPreprinted(decimal vocId);
-        Task<List<rptTDNewBetweenDates>> GetTermDepositrReceivedDuringPeriod(DateTime fromDate, DateTime toDate, string TDSchemeType, string brCode);
+        Task<List<rptTDNewBetweenDates>> GetTermDepositReceivedDuringPeriod(DateTime fromDate, DateTime toDate, string TDSchemeType, string brCode);
         Task<List<rptTDRefundBetweenDates>> GetFDRefundBetweenDated(DateTime fromDate, DateTime toDate, string TDSchemeType, string brCode);
     }
 }

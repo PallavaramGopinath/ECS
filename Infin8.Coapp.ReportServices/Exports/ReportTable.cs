@@ -86,9 +86,12 @@ internal sealed class ReportTable
                     var size = Points(style, "FontSize");
                     var value = item.Name == "Textbox" ? Content(item, scope) : Photo(item, scope);
                     if (value == null) continue;
+                    var format = style?.Element("Format")?.Value;
+                    var text = value is IFormattable number && !string.IsNullOrEmpty(format)
+                        ? number.ToString(format, CultureInfo.InvariantCulture) : Display(value);
                     form.Add(new(Points(page, "LeftMargin") + Position("Left"), Points(page, "TopMargin") + Position("Top"),
                         Points(item,"Width"), Points(item,"Height"), size > 0 ? size : 10, style?.Element("FontWeight")?.Value == "Bold",
-                        item.Descendants("TextAlign").FirstOrDefault()?.Value, value is byte[] ? "" : Display(value), value as byte[]));
+                        item.Descendants("TextAlign").FirstOrDefault()?.Value, value is byte[] ? "" : text, value as byte[]));
                 }
                 Forms.Add(form);
                 foreach (var item in items.Elements().OrderBy(e => Length(e.Element("Top")))) AddFormItems(item, scope);

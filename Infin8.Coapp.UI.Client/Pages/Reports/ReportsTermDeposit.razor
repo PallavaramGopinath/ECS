@@ -1,8 +1,8 @@
-﻿@inherits ReportExportPage
+@inherits ReportExportPage
 @page "/report-termdeposit"
 @using Infin8.Coapp.Dto
-@* @rendermode @(new InteractiveServerRenderMode(prerender: false)) *@
-@inject IJSRuntime JSRuntime
+@attribute [Authorize(Roles = "Admin,Maker,Checker")]
+
 @inject HttpClient _httpClient
 
 @rendermode InteractiveWebAssembly
@@ -22,16 +22,16 @@
 }
 else
 {
-    <!-- Select Report -->
+    <fieldset disabled="@(ExportBusy || loadingChoices || isSearching)">
     <div class="card mt-2">
         <div class="card-body">
             <div class="row">
-                <div class="col-md-2">
+                <div class="col-md-6">
                     <div class="form-group">
                         <label>Select Report</label>
                         <InputSelect class="form-select shadow-none"
                                      @bind-Value="rptObject.ReportId"
-                                     @bind-Value:after="handlerSelectRportName">
+                                     @bind-Value:after="ResetSelection">
                             <option value="0">Select report</option>
                             @foreach (var rpt in reportList)
                             {
@@ -72,14 +72,14 @@ else
                         <div class="form-group">
                             <label>From date</label>
                             <InputDate class="form-control shadow-none"
-                                       @bind-Value="rptObject.FromDate" />
+                                       @bind-Value="rptObject.FromDate" @bind-Value:after="ResetSelection" />
                         </div>
                     </div>
                     <div class="col-md-2">
                         <div class="form-group">
                             <label>To date</label>
                             <InputDate class="form-control shadow-none"
-                                       @bind-Value="rptObject.ToDate" />
+                                       @bind-Value="rptObject.ToDate" @bind-Value:after="ResetSelection" />
                         </div>
                     </div>
                 </div>
@@ -90,25 +90,25 @@ else
     <!-- Member No -->
     @if (isMemberNo)
     {
-        <div class-card mt-2>
+        <div class="card mt-2">
             <div class="card-body">
                 <div class="row">
                     <div class="col-md-2">
                         <label>Member No</label>
                         <InputText class="form-control shadow-none"
-                                   @bind-Value="rptObject.MemberNo" />
+                                   @bind-Value="rptObject.MemberNo" @bind-Value:after="ClearMember" />
                     </div>
                     <div class="col-md-2">
                         <label>Member Name</label>
                         <InputText class="form-control shadow-none"
                                    disabled="true"
-                                   @bind-Value="memDetails.FatherName" />
+                                   @bind-Value="memDetails.MemberName" />
                     </div>
                     <div class="col-md-2">
                         <button type="button" class="btn btn-primary mt-3" @onclick="HandleMemberNo">
                             @if (isSearching)
                             {
-                                <span class="spinner-border spinner-border-sm" role="status" area-hidden="true"></span>
+                                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
                                 <span class="ps-2">Searching....</span>
                             }
                             else
@@ -123,7 +123,7 @@ else
         </div>
     }
 
-    <!-- Loan List -->
+
     @if (isTDList)
     {
         <div class="card mb-2">
@@ -157,7 +157,7 @@ else
                 </div>
             </div>
 
-            <!-- List of ledgers -->
+
             <div class="card mt-2">
                 <div class="card-body">
                     <div class="row">
@@ -168,9 +168,9 @@ else
                                     {
                                         <div class="form-check ms-3">
                                             <input class="form-check-input ps-2" type="checkbox" id="@($"ledger_{led.Value}")"
-                                                   checked="@(selectedLedgers.Contains(led))"
-                                                   @onchange="e => ToggleLedgerSelection(led, (bool)e.Value)" />
-                                            <label class="form-check-label" for="@($"ledger_{led.Text}")">
+                                                   checked="@selected.Contains(led.Value!)"
+                                                   @onchange="e => ToggleLedgerSelection(led, e.Value is true)" />
+                                            <label class="form-check-label" for="@($"ledger_{led.Value}")">
                                                 @led.Text
                                             </label>
                                         </div>
@@ -185,359 +185,137 @@ else
         }
 
     }
-    <!-- Button -->
-    <ReportExportButtons Disabled="@isPrintDisbled" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
+
+    @if (isBetweenDates && rptObject.FromDate.Date > rptObject.ToDate.Date)
+    {
+        <div class="alert alert-warning">From date must be on or before to date.</div>
+    }
+    @if (!string.IsNullOrEmpty(message))
+    {
+        <div class="alert alert-warning" role="status">@message</div>
+    }
+    <ReportExportButtons Disabled="@PrintDisabled" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
+    </fieldset>
 }
-
-
-<!-- Show spinner while loading data -->
-@if (_isFetchingData)
-{
-    <div class="text-center">
-        <div class="spinner-border text-primary" role="status">
-            <span class="visually-hidden">Loading...</span>
-        </div>
-    </div>
-}
-
 
 @code {
-    private List<DropdownItem> reportList = new();
-    private List<DropdownItem> tdList = new();
-    private List<DropdownItem> selectedLedgers = new();
-    private double loanOSLimit = 0;
-    private string memberNo = "";
-
+    private List<DropdownItem> reportList = [];
+    private List<DropdownItem> tdList = [];
+    private readonly HashSet<string> selected = [];
+    private MemberDetailsVM memDetails = new();
+    private readonly rptReportTDObject rptObject = new();
     private bool _isLoading = true;
-    private bool isAsonDate = false;
-    private bool isBetweenDates = false;
-    private bool isMemberNo = false;
-    private bool isTDList = false;
-    private bool isAllSelected = false;
-    private bool isPrintDisbled = true;
-    private bool isSearching = false;
-    private bool _isFetchingData = false;
+    private bool loadingChoices;
+    private bool isSearching;
+    private string? message;
 
-    MemberDetailsVM memDetails = new();
-    rptReportTDObject rptObject = new()
-    {
-        AsOnDate = DateTime.UtcNow,
-        FromDate = new DateTime(2025, 4, 1),
-        ToDate = DateTime.UtcNow,
-        MemberNo = "",
-        YrId = 110010000023,
-        BrCode = "11001"
-    };
+    private int Id => rptObject.ReportId;
+    private bool isAsonDate => Id is 41 or 42 or 49 or 51 or 52 or 54 or 122 or 123;
+    private bool isBetweenDates => Id is 39 or 40 or 116 or 120 or 147 or 148 or 149;
+    private bool isMemberNo => Id == 123;
+    private bool isTDList => Id is 39 or 40 or 116 or 147;
+    private bool isAllSelected => tdList.Count > 0 && selected.Count == tdList.Count;
+    private bool PrintDisabled => (!isBetweenDates && !isAsonDate) || (isBetweenDates && rptObject.FromDate.Date > rptObject.ToDate.Date)
+        || (isMemberNo && memDetails.Mem_Id <= 0) || (isTDList && selected.Count == 0);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
-        {
-            try
-            {
-                var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-                rptObject.BrCode = userInfoDto.BrCode;
-                rptObject.YrId = userInfoDto.YrId;
-                rptObject.FromDate = userInfoDto.YrBeginningDate;
-                rptObject.ToDate = userInfoDto.YrEndDate;
-                rptObject.AsOnDate = userInfoDto.CurrentDate;
-
-                var result = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Print/GetReportNameList/4/{rptObject.BrCode}");
-                if (result!.Count > 0)
-                {
-                    reportList = result.ToList();
-                    StateHasChanged();
-                }
-            }
-            catch (Exception ex)
-            {
-                // Optionally handle the error, e.g., log it or show an error message.
-                Console.WriteLine($"Error loading data: {ex.Message}");
-            }
-            finally
-            {
-                _isLoading = false;
-                StateHasChanged();
-            }
-        }
-    }
-
-    private void handlerSelectRportName()
-    {
-        tdList.Clear();
-        selectedLedgers.Clear();
-        rptObject.TDList = [];
-        isAllSelected = false;
-        memDetails = new();
-        isAsonDate = false;
-        isBetweenDates = false;
-        isMemberNo = false;
-        isTDList = false;
-        isPrintDisbled = false;
+        if (!firstRender) return;
         try
         {
-            switch (rptObject.ReportId)
-            {
-                case 39:    /// Recurring Deposit Register
-                    isBetweenDates = true;
-                    isTDList = true;
-                    break;
-                case 40:    /// Fixed Deposit Register
-                    isBetweenDates = true;
-                    isTDList = true;
-                    break;
-                case 41:    /// Fixed Deposit outstanding mem-wise
-                case 42:    /// Fixed Deposit outstanding FD-wise
-                    isAsonDate = true;
-                    break;
-                case 49:    /// Term Deposit Payable
-                    isAsonDate = true;
-                    break;
-                case 51:    /// Recurring Deposit Outstanding Mem-wise
-                case 52:    /// Recurring Deposit outstanding RD-wise
-                    isAsonDate = true;
-                    break;
-                case 54: // RD Marurity Amount Payable
-
-                    break;
-                case 116:   /// FD Bond
-                    isBetweenDates = true;
-                    isTDList = true;
-                    break;
-                case 120:   /// New FD received during the period
-                    isBetweenDates = true;
-                    break;
-                case 122: // FD Marurity Amount Payable
-                    isAsonDate = true;
-                    break;
-                case 123:   /// FD outstanding individual
-                    isAsonDate = true;
-                    isMemberNo = true;
-
-                    break;
-                case 147:   /// FD Bond on Plain Paper
-                    isBetweenDates = true;
-                    isTDList = true;
-                    break;
-                case 148:   /// FD Refund between dates
-                    isBetweenDates = true;
-                    break;
-                case 149:   /// FD Refund between dates
-                    isBetweenDates = true;
-                    break;
-            }
+            var user = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            rptObject.BrCode = user.BrCode;
+            rptObject.YrId = user.YrId;
+            rptObject.FromDate = user.YrBeginningDate;
+            rptObject.ToDate = user.CurrentDate;
+            rptObject.AsOnDate = user.CurrentDate;
+            reportList = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Print/GetReportNameList/4/{user.BrCode}") ?? [];
+            if (reportList.Count == 0) message = "No term deposit reports are enabled for this branch.";
         }
-        catch (Exception ex)
-        {
-            Console.WriteLine(ex.Message);
-        }
+        catch (HttpRequestException) { message = "The report list could not be loaded."; }
+        finally { _isLoading = false; StateHasChanged(); }
+    }
+
+    private void ClearMember()
+    {
+        memDetails = new();
+        message = null;
+    }
+
+    private void ResetSelection()
+    {
+        ClearMember();
+        rptObject.MemberNo = "";
+        tdList.Clear();
+        selected.Clear();
     }
 
     private async Task HandleMemberNo()
     {
-        var mem = await _httpClient.GetFromJsonAsync<MemberDetailsVM>($"api/Member/GetMemberDetails/{rptObject.MemberNo}/{rptObject.BrCode}");
-        if (mem != null)
+        ClearMember();
+        if (string.IsNullOrWhiteSpace(rptObject.MemberNo)) { message = "Enter a member number."; return; }
+        isSearching = true;
+        try
         {
-            memDetails.Mem_Id = mem.Mem_Id;
-            memDetails.MemberName = mem.MemberName;
-            memDetails.FatherName = mem.FatherName;
-            memDetails.Address = mem.Address;
-            memDetails.Dob = mem.Dob;
-            memDetails.Age = mem.Age;
+            var number = Uri.EscapeDataString(rptObject.MemberNo.Trim());
+            memDetails = await _httpClient.GetFromJsonAsync<MemberDetailsVM>($"api/Member/GetMemberDetails/{number}/{rptObject.BrCode}") ?? new();
+            if (memDetails.Mem_Id <= 0) message = "Member not found.";
         }
-        else
-        {
-            await JSRuntime.InvokeVoidAsync("alert", "Member Data not available");
-            memDetails = new();
-            return;
-        }
+        catch (HttpRequestException e) { message = e.StatusCode == System.Net.HttpStatusCode.NotFound ? "Member not found." : "The member could not be loaded."; }
+        finally { isSearching = false; }
     }
 
     private async Task HandleGetTDNos()
     {
-        rptObject.FromDateString = rptObject.FromDate.ToString("yyyy-MM-dd");
-        rptObject.ToDateString = rptObject.ToDate.ToString("yyyy-MM-dd");
-        switch(rptObject.ReportId)
+        tdList.Clear();
+        selected.Clear();
+        message = null;
+        if (rptObject.FromDate.Date > rptObject.ToDate.Date) return;
+        loadingChoices = true;
+        try
         {
-            case 39: /// RD register
-                rptObject.TDSchemeType = "R";
-                break;
-            case 40: /// FD register
-                rptObject.TDSchemeType = "F";
-                break;
+            string period = $"{rptObject.FromDate:yyyy-MM-dd}/{rptObject.ToDate:yyyy-MM-dd}";
+            var url = Id is 116 or 147 ? $"api/Print/FDBondVouchers/{period}/{rptObject.BrCode}?useDepositId=true" :
+                $"api/ReportsTD/GetTDNos/{period}/{(Id == 39 ? "R" : "F")}/{rptObject.BrCode}";
+            tdList = await _httpClient.GetFromJsonAsync<List<DropdownItem>>(url) ?? [];
+            if (tdList.Count == 0) message = "No deposits match this period.";
         }
-        // Keep deposits distinct even if their opening voucher is shared.
-        var url = rptObject.ReportId is 116 or 147
-            ? $"api/Print/FDBondVouchers/{rptObject.FromDateString}/{rptObject.ToDateString}/{rptObject.BrCode}?useDepositId=true"
-            : $"api/ReportsTD/GetTDNos/{rptObject.FromDateString}/{rptObject.ToDateString}/{rptObject.TDSchemeType}/{rptObject.BrCode}";
-        selectedLedgers.Clear();
-        isAllSelected = false;
-        var result = await _httpClient.GetFromJsonAsync<List<DropdownItem>>(url);
-        tdList = result ?? [];
-        rptObject.TDList = [];
+        catch (HttpRequestException) { message = "The deposit list could not be loaded."; }
+        finally { loadingChoices = false; }
     }
 
     private void SelectAllChanged(ChangeEventArgs e)
     {
-        // Determine if "Select All" was checked or unchecked
-        isAllSelected = (bool)(e.Value ?? false);
-
-        if (isAllSelected)
-        {
-            // If checked, add all ledger values to the selected set
-            selectedLedgers = tdList.ToList();
-        }
-        else
-        {
-            // If unchecked, clear the selected set
-            selectedLedgers.Clear();
-        }
-        List<decimal> tdIdList = new();
-        foreach (var td in selectedLedgers)
-        {
-            var tdId = Convert.ToDecimal(td.Value);
-            tdIdList.Add(tdId);
-        }
-        rptObject.TDList = tdIdList;
-        StateHasChanged();
+        selected.Clear();
+        if (e.Value is true) selected.UnionWith(tdList.Select(d => d.Value!));
     }
 
-    private void ToggleLedgerSelection(DropdownItem led, bool isSelected)
+    private void ToggleLedgerSelection(DropdownItem item, bool include)
     {
-        if (isSelected)
-        {
-            if (!selectedLedgers.Any(l => l.Value == led.Value))
-            {
-                selectedLedgers.Add(led);
-            }
-        }
-        else
-        {
-            selectedLedgers.RemoveAll(l => l.Value == led.Value);
-        }
-        isAllSelected = selectedLedgers.Count == tdList.Count;
-        List<decimal> loanIdList = new();
-        foreach (var loan in selectedLedgers)
-        {
-            var loanId = Convert.ToDecimal(loan.Value);
-            loanIdList.Add(loanId);
-        }
-        rptObject.TDList = loanIdList;
+        if (include) selected.Add(item.Value!);
+        else selected.Remove(item.Value!);
     }
 
     private async Task HandlePrint()
     {
-        _isFetchingData = true;
-        rptObject.FromDateString = rptObject.FromDate.ToString("yyyy-MM-dd");
-        rptObject.ToDateString = rptObject.ToDate.ToString("yyyy-MM-dd");
-        try
+        rptObject.MemId = memDetails.Mem_Id;
+        rptObject.TDSchemeType = Id is 39 or 51 or 52 or 54 ? "R" : "F";
+        rptObject.TDList = selected.Select(s => decimal.Parse(s)).ToList();
+        if (Id is 116 or 147)
         {
-            switch (rptObject.ReportId)
-            {
-                case 39:    /// Recurring Deposit Register
-                    rptObject.TDSchemeType = "R";
-                    await Print_TD_Register();
-                    break;
-                case 40:    /// Fixed Deposit Register
-                    rptObject.TDSchemeType = "F";
-                    await Print_TD_Register();
-                    break;
-                case 41:    /// Fixed Deposit outstanding mem-wise
-                case 42:    /// Fixed Deposit outstanding FD-wise
-                    rptObject.TDSchemeType = "F";
-                    await Print_TD_Outstanding();
-                    break;
-                case 49:    /// Term Deposit Payable
-                    rptObject.TDSchemeType = "F";
-                    await Print_TD_Interest_Payable();
-                    break;
-                case 51:    /// Recurring Deposit Outstanding Mem-wise
-                case 52:    /// Recurring Deposit outstanding RD-wise
-                    rptObject.TDSchemeType = "R";
-                    await Print_TD_Outstanding();
-                    break;
-                case 54: // RD Marurity Amount Payable
-
-                    break;
-                case 116:   /// FD Bond
-                    await Print_FDBonds("api/Print/print-fdbond");
-                    break;
-                case 120:   /// New FD received during the period
-                    rptObject.TDSchemeType = "F";
-                    await Print_TD_Received_DuringPeriod();
-                    break;
-                case 122: // FD Marurity Amount Payable
-                    rptObject.TDSchemeType = "F";
-                    await Print_TD_Matured_Payable();
-                    break;
-                case 123:   /// FD outstanding individual
-                    rptObject.TDSchemeType = "F";
-                    rptObject.MemId = memDetails.Mem_Id;
-                    await Print_TD_Outstanding_ByMemId();
-                    break;
-                case 147:   /// FD Bond on Plain Paper
-                    await Print_FDBonds("api/Print/print-fdbond-plain");
-                    break;
-                case 148:   /// FD Refund between dates
-                    rptObject.TDSchemeType = "F";
-                    await Print_FD_Refund_DuringPeriod();
-                    break;
-                case 149:   /// FD Refund between dates
-                    rptObject.TDSchemeType = "F";
-                    await Print_TD_Received_DuringPeriod();
-                    break;
-            }
-        }
-        finally { _isFetchingData = false; }
-    }
-
-    private async Task Print_TD_Register()
-    {
-        await PrintReport("api/ReportsTD/print-termdeposit-register", rptObject);
-    }
-
-    private async Task Print_TD_Outstanding()
-    {
-        await PrintReport("api/ReportsTD/print-termdeposit-outstanding", rptObject);
-    }
-
-    private async Task Print_TD_Outstanding_ByMemId()
-    {
-        await PrintReport("api/ReportsTD/print-termdeposit-outstanding-byMemId", rptObject);
-    }
-
-    private async Task Print_TD_Interest_Payable()
-    {
-        await PrintReport("api/ReportsTD/print-termdeposit-InterestPayable", rptObject);
-    }
-
-    private async Task Print_TD_Matured_Payable()
-    {
-        await PrintReport("api/ReportsTD/print-termdeposit-maturityamount-payable", rptObject);
-    }
-
-    private async Task Print_TD_Received_DuringPeriod()
-    {
-        await PrintReport("api/ReportsTD/print-termdeposit-received-duringperiod", rptObject);
-    }
-
-    private async Task Print_FD_Refund_DuringPeriod()
-    {
-        await PrintReport("api/ReportsTD/print-termdeposit-refund-duringperiod", rptObject);
-    }
-
-    /// <summary>Prints the selected deposits in selection order.</summary>
-    private async Task Print_FDBonds(string url)
-    {
-        if (PortableExport)
-        {
-            await PrintReport("api/Print/export-fd-bonds", rptObject);
+            if (PortableExport) await PrintReport("api/Print/export-fd-bonds", rptObject);
+            else
+                foreach (var deposit in rptObject.TDList)
+                    await PrintReport(Id == 116 ? "api/Print/print-fdbond" : "api/Print/print-fdbond-plain",
+                        new rptReceiptObject { DepositId = deposit, brCode = rptObject.BrCode });
             return;
         }
-        foreach (var bond in selectedLedgers.ToList())
-        {
-            if (!decimal.TryParse(bond.Value, out var depositId)) continue;
-            await PrintReport(url, new rptReceiptObject { DepositId = depositId, brCode = rptObject.BrCode });
-        }
+
+        var action = Id switch {
+            39 or 40 => "register", 41 or 42 or 51 or 52 => "outstanding", 123 => "outstanding-byMemId",
+            49 => "InterestPayable", 54 or 122 => "maturityamount-payable", 120 or 149 => "received-duringperiod",
+            148 => "refund-duringperiod", _ => throw new InvalidOperationException()
+        };
+        await PrintReport($"api/ReportsTD/print-termdeposit-{action}", rptObject);
     }
 }
