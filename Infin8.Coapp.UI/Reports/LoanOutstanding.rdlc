@@ -2525,7 +2525,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Sum(Fields!Prl_OD.Value, "Ds_LoanOutstanding")+Sum(Fields!Int_Bal.Value, "Ds_LoanOutstanding")+Sum(Fields!IOD_Bal.Value, "Ds_LoanOutstanding")+Sum(Fields!PI_Bal.Value, "Ds_LoanOutstanding")</Value>
+                                  <Value>=Sum(Fields!Prl_OD.Value)+Sum(Fields!Int_Bal.Value)+Sum(Fields!IOD_Bal.Value)+Sum(Fields!PI_Bal.Value)</Value>
                                   <Style>
                                     <FontSize>9pt</FontSize>
                                     <FontWeight>Bold</FontWeight>

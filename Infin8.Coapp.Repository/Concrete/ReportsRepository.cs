@@ -44,6 +44,10 @@ namespace Infin8.Coapp.Repository
                  CSISContext.Gen_Bank_Name.Any(b => b.BrCode == branch && b.Bank_Type == (int)InstitutionType.ECS))));
         }
 
+        public Task<List<Reports_Master>> GetLoanReportCatalogue(string branch) =>
+            EnabledReportDefinitions(2, branch).Concat(EnabledReportDefinitions(7, branch))
+                .Concat(EnabledReportDefinitions(16, branch)).OrderBy(r => r.Report_Id).ToListAsync();
+
         public Task<List<DropdownItem>> GetReportNameList(int grpId, string brCode)
         {
             return EnabledReportDefinitions(grpId, brCode).OrderBy(r => r.Report_Id)

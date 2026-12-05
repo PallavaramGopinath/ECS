@@ -46,7 +46,7 @@
           <rd:TypeName>System.Double</rd:TypeName>
         </Field>
         <Field Name="IFCCode">
-          <DataField>IFCCode</DataField>
+          <DataField>IFSCCode</DataField>
           <rd:TypeName>System.String</rd:TypeName>
         </Field>
         <Field Name="LoanOS">

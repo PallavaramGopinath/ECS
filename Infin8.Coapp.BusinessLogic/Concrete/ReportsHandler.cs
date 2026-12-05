@@ -23,6 +23,9 @@ namespace Infin8.Coapp.BusinessLogic
             _utilityHandler = utilityHandler;
         }
 
+        public Task<List<Reports_Master>> GetLoanReportCatalogue(string branch) =>
+            _unitOfWork.ReportsMaster.GetLoanReportCatalogue(branch);
+
         public async Task<List<DropdownItem>> GetReportNameList(int grpId,string brCode)
         {
             return await _unitOfWork.ReportsMaster.GetReportNameList(grpId, brCode);

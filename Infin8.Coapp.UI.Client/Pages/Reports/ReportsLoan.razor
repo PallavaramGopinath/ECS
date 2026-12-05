@@ -3,7 +3,7 @@
 
 
 @using Infin8.Coapp.Dto
-@inject IJSRuntime JSRuntime
+@attribute [Authorize(Roles = "Admin,Maker,Checker")]
 @inject HttpClient _httpClient
 
 @rendermode InteractiveWebAssembly
@@ -33,10 +33,10 @@ else
             <div class="row">
                 <div class="col-md-2">
                     <div class="form-group">
-                        <label>Select Loan Type</label>
-                        <select class="form-select shadow-none"
-                                     value="@rptObject.LoanType"
-                                @onchange="handlerSelectRport">
+                        <label for="report-loan-type">Select Loan Type</label>
+                        <select id="report-loan-type" class="form-select shadow-none"
+                                value="@rptObject.LoanType"
+                                @onchange="SelectLoanType">
                             <option value="0">Select loan type</option>
                             @foreach (var rpt in loanTypeList)
                             {
@@ -54,16 +54,16 @@ else
         <div class="card mt-2">
             <div class="card-body">
                 <div class="row">
-                    <div class="col-md-2">
+                    <div class="col-md-6">
                         <div class="form-group">
-                            <label>Select Report</label>
-                            <select class="form-select shadow-none"
+                            <label for="loan-report">Select Report</label>
+                            <select id="loan-report" class="form-select shadow-none"
                                          value="@rptObject.ReportId"
-                                         @onchange="handlerCreteria">
+                                         @onchange="SelectReport">
                             <option value="0">--Select Report--</option>
                                 @foreach (var rpt in filteredReportList)
                                 {
-                                    <option value="@rpt.Report_Id ">@rpt.ReportName</option>
+                                    <option value="@rpt.Report_Id">@Caption(rpt)</option>
                                 }
                             </select>
                         </div>
@@ -121,7 +121,7 @@ else
             <div class="card-body">
                 <label class="form-label">Member No</label>
                 <div class="input-group" style="max-width: 360px;">
-                    <input class="form-control shadow-none" @bind="ledgerMemberNo" @bind:event="oninput" />
+                    <input class="form-control shadow-none" @bind="ledgerMemberNo" @bind:event="oninput" @bind:after="ResetMember" />
                     <button type="button" class="btn btn-outline-secondary" @onclick="LoadLedgerLoans">Find loans</button>
                 </div>
                 @if (!string.IsNullOrEmpty(ledgerMessage))
@@ -143,8 +143,8 @@ else
                             @foreach (var loan in LoanNoList)
                             {
                                 <div class="form-check">
-                                    <input class="form-check-input" type="checkbox" id="@($"loan_{loan.Loan_Id}")"
-                                           @onchange="e => ToggleLoanSelection(loan, (bool)e.Value)" />
+                                    <input class="form-check-input" type="checkbox" @key="loan.Loan_Id" id="@($"loan_{loan.Loan_Id}")"
+                                           @onchange="e => ToggleLoanSelection(loan, e.Value is true)" />
                                     <label class="form-check-label" for="@($"loan_{loan.Loan_Id}")">
                                         @loan.Loan_No
                                     </label>
@@ -157,364 +157,119 @@ else
         </div>
     }
 
-    <!-- Button -->
-    @if (UsesCatalogue)
+    @if (rptObject.ReportId > 0)
     {
         <CatalogueReportOptions @key="rptObject.ReportId" @ref="catalogueOptions" ReportId="rptObject.ReportId"
             From="rptObject.FromDate" To="@(isAsonDate ? rptObject.AsOnDate : rptObject.ToDate)" LoanType="rptObject.LoanType" />
     }
-    <ReportExportButtons ShowRdlc="@(!(UsesCatalogue && (rptObject.ReportId is 68 or 70 or 132)))" Disabled="@isPrintDisbled" Busy="@ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
+    <ReportExportButtons ShowRdlc="ShowRdlc" Disabled="@(Selected == null || (isLedgerMember && selectedLoans.Count == 0) || InvalidPeriod)"
+        Busy="ExportBusy" Error="@ExportError" OnExport="format => RunReport(format, HandlePrint)" />
+    @if (InvalidPeriod) { <div class="text-danger">From date must be on or before to date.</div> }
+    @if (loadError != null) { <div class="alert alert-warning" role="alert">@loadError</div> }
 }
-
 
 @code {
     private CatalogueReportOptions? catalogueOptions;
-    private bool UsesCatalogue => rptObject.ReportId is 15 or 18 or 20 or 107 or 108 or 132 || (rptObject.ReportId is 68 or 69 or 70 && filteredReportList.Any(r => r.Report_Id == rptObject.ReportId && r.ReportFileName?.Trim().EndsWith(".rpt", StringComparison.OrdinalIgnoreCase) == true));
     private bool _isLoading = true;
-    private bool isAsonDate = false;
-    private bool isBetweenDates = false;
-    private bool isPrintDisbled = true;
-    private bool _isFetchingData = false;
-
-    private List<Reports_Master> reportList = new();
-    private List<Reports_Master> filteredReportList = new();
-    private List<DropdownItem> loanTypeList = new()
-    {
-        new DropdownItem{Value ="3",Text="Fixed Deposit Loans"},
-        new DropdownItem{Value ="4",Text="Recurring Deposit Loans"},
-        new DropdownItem{Value ="5",Text="Staff Loans"},
-        new DropdownItem{Value ="6",Text="Farm Sector Loans"},
-        new DropdownItem{Value ="7",Text="Non-Farm Sector Loans"},
-        new DropdownItem{Value ="8",Text="Rural Housing Loans"},
-        new DropdownItem{Value ="9",Text="SRTO Loans"}
-    };
-    private List<DtoLoanNo> LoanNoList = new();
-    private bool isLedgerMember;
+    private string? loadError;
+    private List<Reports_Master> reportList = [];
+    private List<DropdownItem> loanTypeList = [];
+    private List<DtoLoanNo> LoanNoList = [];
+    private readonly List<DtoLoanNo> selectedLoans = [];
+    private readonly rptReportLoanObject rptObject = new();
     private string ledgerMemberNo = "";
     private string? ledgerMessage;
-
-    private List<DtoLoanNo> selectedLoans = new List<DtoLoanNo>();
-
-    rptReportLoanObject rptObject = new();
+    private int memberLookup;
+    private static int Group(int type) => type switch { 1 => 2, 3 => 7, 5 => 16, _ => -1 };
+    private IEnumerable<Reports_Master> filteredReportList => reportList.Where(r => r.ReportGrp_Id == Group(rptObject.LoanType));
+    private Reports_Master? Selected => filteredReportList.FirstOrDefault(r => r.Report_Id == rptObject.ReportId);
+    private static string? Caption(Reports_Master report) => report.Report_Id switch
+    {
+        17 => "Loan Disbursement Register",
+        133 => "Loan Outstanding by Factory — Active Members",
+        134 => "Loan Outstanding by Scheme — Active Members",
+        _ => report.ReportName?.Trim()
+    };
+    private bool isLedgerMember => rptObject.ReportId == 16;
+    private bool isBetweenDates => rptObject.ReportId is 15 or 16 or 17 or 21 or 107 or 141;
+    private bool InvalidPeriod => isBetweenDates && rptObject.FromDate > rptObject.ToDate;
+    private bool isAsonDate => Selected != null && !isBetweenDates;
+    private bool Crystal => Selected?.ReportFileName?.Trim().EndsWith(".rpt", StringComparison.OrdinalIgnoreCase) == true;
+    private bool ShowRdlc => Selected != null && rptObject.ReportId is not (17 or 21 or 132 or 133 or 134) &&
+        (!Crystal || rptObject.ReportId == 69);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
+        if (!firstRender) return;
+        try
         {
-            var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-            rptObject.BrCode = userInfoDto.BrCode;
-            rptObject.FromDate = userInfoDto.YrBeginningDate;
-            rptObject.ToDate = userInfoDto.CurrentDate;      // the business day, not the clock
-            rptObject.AsOnDate = userInfoDto.CurrentDate;
-            // Loan_Type 1 (ECS loans live here) was missing from the list; show it where the society allows it.
-            var institution = userInfoDto.SocietyType.ToInstitutionType();
-            if (LoanCategoryPolicy.IsAllowed(LoanCategory.ThriftCreditLoans, institution) && !loanTypeList.Any(x => x.Value == "1"))
-                loanTypeList.Insert(0, new DropdownItem { Value = "1", Text = LoanCategoryPolicy.GetDisplayName(LoanCategory.ThriftCreditLoans, institution) });
-            var result = await _httpClient.GetFromJsonAsync<List<Reports_Master>>($"api/Reports/GetReportsList");
-            if (result != null && result.Any())
-            {
-                reportList = result.Where(r => r.BrCode?.Trim() == rptObject.BrCode).ToList();
-            }
-            _isLoading = false;
-            StateHasChanged();
+            var user = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            rptObject.BrCode = user.BrCode;
+            rptObject.FromDate = user.YrBeginningDate;
+            rptObject.ToDate = rptObject.AsOnDate = user.CurrentDate;
+            reportList = await _httpClient.GetFromJsonAsync<List<Reports_Master>>("api/catalogue-reports/loan-options") ?? [];
+            var institution = user.SocietyType.ToInstitutionType();
+            foreach (var (type, label) in new[] { (1, "ECS Loans"), (3, "Fixed Deposit Loans"), (5, "Staff Loans") })
+                if (reportList.Any(r => r.ReportGrp_Id == Group(type)) && LoanCategoryPolicy.IsAllowed((LoanCategory)type, institution))
+                    loanTypeList.Add(new DropdownItem { Value = type.ToString(), Text = label });
+            if (loanTypeList.Count > 0) rptObject.LoanType = int.Parse(loanTypeList[0].Value!);
+            else loadError = "No loan reports are enabled for this branch.";
         }
+        catch (HttpRequestException) { loadError = "The loan report catalogue could not be loaded."; }
+        finally { _isLoading = false; StateHasChanged(); }
     }
 
-    private void handlerSelectRport(ChangeEventArgs e)
+    private void SelectLoanType(ChangeEventArgs e)
     {
-        isBetweenDates = false;
-        isPrintDisbled = false;
+        rptObject.LoanType = int.TryParse(e.Value?.ToString(), out var type) ? type : 0;
         rptObject.ReportId = 0;
-        isLedgerMember = false;
-        isAsonDate = false;
-        int loanType = 0;
-        try
-        {
-            if (int.TryParse(e.Value?.ToString(), out int loanTypeId))
-            {
-                loanType = loanTypeId;
-                rptObject.LoanType = loanTypeId;
-            }
-            filteredReportList = new();
-            switch (loanType)
-            {
-                case 1:    /// Employee society loan: the general loan reports (group 2)
-                    filteredReportList = reportList.Where(x => x.ReportGrp_Id == 2).ToList();
-                    break;
-                case 2:    /// Jewel loan
-                    // isBetweenDates = true;
-                    filteredReportList = reportList.Where(x => x.ReportGrp_Id == 13).ToList();
-                    break;
-                case 3:    /// Fixed Deposit loan 
-                    // isAsonDate = true;
-                    filteredReportList = reportList.Where(x => x.ReportGrp_Id == 7).ToList();
-                    break;
-                case 4:    /// Recurring Deposit loan
-                    // isAsonDate = true;
-                    filteredReportList = reportList.Where(x => x.ReportGrp_Id == 0).ToList();
-                    break;
-                case 5:    /// Staff loan
-                    // isAsonDate = true;
-                    filteredReportList = reportList.Where(x => x.ReportGrp_Id == 16).ToList();
-                    break;
-                case 6:    /// Farm  sector loan
-                    // isAsonDate = true;
-                    filteredReportList = reportList.Where(x => x.ReportGrp_Id == 0).ToList();
-                    break;
-                case 7:    /// Non-fram sector loan
-                    // isAsonDate = true;
-                    filteredReportList = reportList.Where(x => x.ReportGrp_Id == 0).ToList();
-                    break;
-                case 9:    /// SRTO Loan
-                    // isBetweenDates = true;
-                    filteredReportList = reportList.Where(x => x.ReportGrp_Id == 0).ToList();
-                    break;
-            }
-            StateHasChanged();
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine(ex.Message);
-        }
+        ResetMember();
+        ledgerMemberNo = "";
     }
 
-    private void handlerCreteria(ChangeEventArgs e)
+    private void SelectReport(ChangeEventArgs e)
     {
-        try
-        {
-            if (int.TryParse(e.Value?.ToString(), out int reportId))
-            {
-                rptObject.ReportId = reportId;
-            }
-            // filteredReportList = new();
-
-            isAsonDate = false;
-            isBetweenDates = false;
-            isLedgerMember = reportId == 16;
-            LoanNoList = new();
-            selectedLoans.Clear();
-            ledgerMemberNo = "";
-            ledgerMessage = null;
-            switch (reportId)
-            {
-                case 15:    /// Loan Sanction Office Note
-                    isBetweenDates = true;
-
-                    break;
-                case 16:    /// Loan Ledger
-                    isBetweenDates = true;
-                    isAsonDate = false;
-                    break;
-                case 17:    /// Loan Ledger
-                    isBetweenDates = true;
-                    isAsonDate = false;
-                    break;
-                case 18:
-                    isAsonDate = true;
-                    break;
-                case 19:    /// Loan Outstanding Member-wise
-                    isAsonDate = true;
-                    break;
-                case 20:    /// Loan Outstanding Member-wise
-                    isAsonDate = true;
-                    isBetweenDates = false;
-                    break;
-                case 21:    /// Loan Reimbursement for TSIS
-                    isAsonDate = true;
-                    isBetweenDates = false;
-                    break;
-                case 107:    /// Demand Collection And Balance
-                    isBetweenDates = true;
-                    isAsonDate = false;
-                    break;
-                case 108:
-                    isAsonDate = true;
-                    break;
-                case 132:
-                    isAsonDate = true;
-                    break;
-                case 133:    /// Loan Outstanding Factory-Wise- Active Members in Notepad
-                    isBetweenDates = true;
-                    isAsonDate = false;
-                    break;
-                case 134:    /// Loan Outstanding Scheme-Wise-Active Members in Notepad
-                    isBetweenDates = true;
-                    isAsonDate = false;
-                    break;
-                case 141:    /// Loan Disbursement (HSIS)
-                    isBetweenDates = true;
-                    isAsonDate = false;
-                    break;
-                case 70:
-                    isAsonDate = true;
-                    break;
-                case 68:    /// Fixed Loan Outstanding Loan No-wise
-                    isAsonDate  = true;
-                    isBetweenDates = false;
-                    break;
-                case 69:    /// Fixed Deposit Loan Outstanding Member-wise
-                    isAsonDate  = true;
-                    break;
-                case 157:   /// Staff loan outstanding
-                    isAsonDate = true;
-                    break;
-            }
-            StateHasChanged();
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine(ex.Message);
-        }
+        rptObject.ReportId = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+        ResetMember();
+        ledgerMemberNo = "";
     }
 
-    private void ToggleLoanSelection(DtoLoanNo loan, bool isSelected)
+    private void ResetMember()
     {
-        if (isSelected)
-        {
-            if (!selectedLoans.Any(l => l.Loan_Id == loan.Loan_Id))
-            {
-                selectedLoans.Add(loan);
-            }
-        }
-        else
-        {
-            selectedLoans.RemoveAll(l => l.Loan_Id == loan.Loan_Id);
-        }
-    }
-
-    private async Task HandlePrint()
-    {
-        if (UsesCatalogue && catalogueOptions != null)
-        {
-            await PrintReport("api/catalogue-reports", catalogueOptions.Request());
-            return;
-        }
-        _isFetchingData = true;
-        try
-        {
-            switch (rptObject.ReportId )
-            {
-                case 15:    /// Loan Sanction Office Note
-                    isBetweenDates = true;
-
-                    break;
-                case 16:    /// Loan Ledger
-                    await Print_LoanLedger();
-                    break;
-                case 17:    /// Loan Ledger
-                    isBetweenDates = true;
-
-                    break;
-                case 18:    /// Recurring Deposit loan
-                    isBetweenDates = true;
-
-                    break;
-                case 19:    /// Loan Outstanding Member-wise
-                    await Print_LoanOutstandingAgewise();
-                    break;
-                case 20:    /// Loan Outstanding Member-wise
-                    isAsonDate = true;
-
-                    break;
-                case 21:    /// Loan Reimbursement for TSIS
-                    isAsonDate = true;
-
-                    break;
-                case 107:    /// Demand Collection And Balance
-                    isBetweenDates = true;
-
-                    break;
-                case 108:    /// Loan Reimbursement Application (TSIS)
-                    isBetweenDates = true;
-
-                    break;
-                case 132:    /// Loan Reimbursement Application (TSIS)
-                    isBetweenDates = true;
-
-                    break;
-                case 133:    /// Loan Outstanding Factory-Wise- Active Members in Notepad
-                    isBetweenDates = true;
-
-                    break;
-                case 134:    /// Loan Outstanding Scheme-Wise-Active Members in Notepad
-                    isBetweenDates = true;
-
-                    break;
-                case 141:    /// Loan Disbursement (HSIS)
-                    await Print_LoanDisbursement();
-                    break;
-                case 68:    /// Fixed Loan Outstanding Loan No-wise
-                    isAsonDate = true;
-                    await Print_LoanOutstandingOthers();
-                    break;
-                case 69:    /// Fixed Deposit Loan Outstanding Member-wise
-                    isAsonDate = true;
-                    await Print_LoanOutstandingOthers();
-                    break;
-                case 157:   /// staff loan outstanding
-                    await Print_LoanOutstandingOthers();
-                    break;
-            }
-            _isFetchingData = false;
-        }
-        finally { _isFetchingData = false; }
-    }
-
-    // private async Task Print_FDLoanOutstandingLoanWise()
-    // {
-    //     try
-    //     {
-    //         var fileBytes = await _httpClient.GetFromJsonAsync<byte[]>($"api/ReportsLoan/print-FD-LoanOustanding/{rptObject.ReportId}/{rptObject.AsOnDate.ToString("yyyy-MM-dd")}/{rptObject.BrCode}");
-    //         1. Convert byte array to a Base64 string
-    //         var base64String = Convert.ToBase64String(fileBytes!);
-    //         2. Call the new JavaScript function to open the PDF in a new tab
-    //         await JSRuntime.InvokeVoidAsync("openPdfInNewTab", base64String);
-    //     }
-    //     catch (Exception ex)
-    //     {
-    //         Console.WriteLine(ex.Message);
-    //     }
-    // }
-
-    private async Task Print_LoanOutstandingOthers()
-    {
-        await PrintReport($"api/ReportsLoan/print-LoanOustanding-Others/{rptObject.ReportId}/{rptObject.LoanType}/{rptObject.AsOnDate.ToString("yyyy-MM-dd")}/{rptObject.BrCode}");
-    }
-
-    private async Task Print_LoanDisbursement()
-    {
-        await PrintReport($"api/ReportsLoan/print-LoanDisbursement/{rptObject.ReportId}/{rptObject.LoanType}/{rptObject.FromDate:yyyy-MM-dd}/{rptObject.ToDate:yyyy-MM-dd}/{rptObject.BrCode}");
-    }
-
-    private async Task Print_LoanOutstandingAgewise()
-    {
-        await PrintReport($"api/ReportsLoan/print-LoanOutstanding-Agewise/{rptObject.ReportId}/{rptObject.LoanType}/{rptObject.AsOnDate:yyyy-MM-dd}/{rptObject.BrCode}");
-    }
-
-    /// <summary>Loads the member's loans of the chosen loan type into the checkbox list (report 16).</summary>
-    private async Task LoadLedgerLoans()
-    {
-        LoanNoList = new();
+        memberLookup++;
+        LoanNoList.Clear();
         selectedLoans.Clear();
         ledgerMessage = null;
-        if (string.IsNullOrWhiteSpace(ledgerMemberNo) || rptObject.LoanType <= 0) { ledgerMessage = "Choose the loan type and enter a member number."; return; }
+    }
+
+    private void ToggleLoanSelection(DtoLoanNo loan, bool selected)
+    {
+        selectedLoans.RemoveAll(l => l.Loan_Id == loan.Loan_Id);
+        if (selected) selectedLoans.Add(loan);
+    }
+
+    private async Task LoadLedgerLoans()
+    {
+        ResetMember();
+        var lookup = memberLookup;
+        if (string.IsNullOrWhiteSpace(ledgerMemberNo)) { ledgerMessage = "Enter a member number."; return; }
         try
         {
             var member = await _httpClient.GetFromJsonAsync<MemberDetailsVM>($"api/Member/GetMemberDetails/{Uri.EscapeDataString(ledgerMemberNo.Trim())}/{rptObject.BrCode}");
+            if (lookup != memberLookup) return;
             if (member == null || member.Mem_Id <= 0) { ledgerMessage = "Member not found."; return; }
-            LoanNoList = await _httpClient.GetFromJsonAsync<List<DtoLoanNo>>($"api/ReportsLoan/LedgerLoans/{member.Mem_Id}/{rptObject.LoanType}/{rptObject.BrCode}") ?? new();
+            var loans = await _httpClient.GetFromJsonAsync<List<DtoLoanNo>>($"api/ReportsLoan/LedgerLoans/{member.Mem_Id}/{rptObject.LoanType}/{rptObject.BrCode}");
+            if (lookup != memberLookup) return;
+            LoanNoList = loans ?? [];
             ledgerMessage = LoanNoList.Count == 0 ? $"{member.MemberName} has no loans of this type." : member.MemberName;
         }
-        catch (HttpRequestException)
-        {
-            ledgerMessage = "Member not found.";
-        }
+        catch (HttpRequestException) { if (lookup == memberLookup) ledgerMessage = "Could not find loans for this member."; }
     }
 
-    private async Task Print_LoanLedger()
+    private Task HandlePrint()
     {
-        rptObject.LoanNoList = selectedLoans.Select(l => l.Loan_Id).ToList();
-        if (rptObject.LoanNoList.Count == 0) { ledgerMessage = "Tick at least one loan."; return; }
-        await PrintReport("api/ReportsLoan/print-LoanLedger", rptObject);
+        var request = catalogueOptions!.Request();
+        request.LoanIds = selectedLoans.Select(l => l.Loan_Id).ToList();
+        return PrintReport("api/catalogue-reports", request);
     }
 }

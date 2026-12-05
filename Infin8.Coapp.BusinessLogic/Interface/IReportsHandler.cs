@@ -11,6 +11,7 @@ namespace Infin8.Coapp.BusinessLogic
 {
     public interface IReportsHandler
     {
+        Task<List<Reports_Master>> GetLoanReportCatalogue(string branch);
         Task<List<DropdownItem>> GetReportNameList(int grpId,string brCode);
 
         Task<Reports_Master?> GetAccountReport(int reportId, string branch);

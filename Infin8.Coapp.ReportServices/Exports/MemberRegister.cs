@@ -189,7 +189,7 @@ internal static class MemberRegister
             X[0] = Left;
             for (var i = 0; i < layout.Widths.Length; i++) X[i + 1] = X[i] + layout.Widths[i];
             societyLines = ReportFiles.Wrap(heading.Society, TableWidth, Fonts.Society);
-            nameWidth = layout.Widths[NameColumn] - 6;
+            nameWidth = layout.Widths[Math.Min(NameColumn, layout.Widths.Length - 1)] - 6;
         }
 
         public void Dispose()
@@ -220,7 +220,7 @@ internal static class MemberRegister
 
         // Header: society, address, title, period, rule, then the column heading row. Same on every page,
         // except that a page holding only the closing block (abstract, note, signatures) has no column row.
-        private float DrawHeading(SKCanvas? canvas, bool columns = true)
+        internal float DrawHeading(SKCanvas? canvas, bool columns = true)
         {
             float baseline = Top + 11;
             foreach (var line in societyLines)
@@ -481,7 +481,9 @@ internal static class MemberRegister
         private readonly int last;
         private int rowNumber;
 
-        public Sheet(Heading heading, Layout layout)
+        private readonly int frozenRows;
+
+        public Sheet(Heading heading, Layout layout, int? customHeaderRows = null)
         {
             this.heading = heading;
             this.layout = layout;
@@ -491,6 +493,8 @@ internal static class MemberRegister
             Put(Row(18), 0, heading.Title.ToUpperInvariant(), X.Title, last + 1);
             Put(Row(14), 0, heading.Period, X.Period, last + 1);
             Put(Row(14), layout.NoteCell.Column, layout.Note, X.Note, layout.NoteCell.Span);
+            frozenRows = 5 + (customHeaderRows ?? 1);
+            if (customHeaderRows.HasValue) return;
             var columns = Row(30);
             for (var i = 0; i < layout.Labels.Length; i++)
                 Put(columns, i, layout.Labels[i].Replace('\n', ' '), layout.Align[i] == SKTextAlign.Right ? X.HeadAmount : X.HeadText);
@@ -514,7 +518,7 @@ internal static class MemberRegister
             switch (value)
             {
                 case null: break;
-                case double or int: cell.Add(new XElement(ns + "v", Convert.ToString(value, CultureInfo.InvariantCulture))); break;
+                case double or decimal or float or long or short or int: cell.Add(new XElement(ns + "v", Convert.ToString(value, CultureInfo.InvariantCulture))); break;
                 case DateTime date: cell.Add(new XElement(ns + "v", date.ToOADate().ToString(CultureInfo.InvariantCulture))); break;
                 default:
                     cell.Add(new XAttribute("t", "inlineStr"), new XElement(ns + "is", new XElement(ns + "t",
@@ -604,9 +608,9 @@ internal static class MemberRegister
             var sheet = new XElement(ns + "worksheet",
                 new XElement(ns + "sheetPr", new XElement(ns + "pageSetUpPr", new XAttribute("fitToPage", 1))),
                 new XElement(ns + "sheetViews", new XElement(ns + "sheetView", new XAttribute("showGridLines", 0), new XAttribute("workbookViewId", 0),
-                    new XElement(ns + "pane", new XAttribute("ySplit", 6), new XAttribute("topLeftCell", "A7"),
+                    new XElement(ns + "pane", new XAttribute("ySplit", frozenRows), new XAttribute("topLeftCell", $"A{frozenRows + 1}"),
                         new XAttribute("activePane", "bottomLeft"), new XAttribute("state", "frozen")),
-                    new XElement(ns + "selection", new XAttribute("pane", "bottomLeft"), new XAttribute("activeCell", "A7"), new XAttribute("sqref", "A7")))),
+                    new XElement(ns + "selection", new XAttribute("pane", "bottomLeft"), new XAttribute("activeCell", $"A{frozenRows + 1}"), new XAttribute("sqref", $"A{frozenRows + 1}")))),
                 new XElement(ns + "sheetFormatPr", new XAttribute("defaultRowHeight", 15)),
                 new XElement(ns + "cols", layout.SheetWidths.Select((w, i) => new XElement(ns + "col", new XAttribute("min", i + 1), new XAttribute("max", i + 1),
                     new XAttribute("width", w), new XAttribute("customWidth", 1)))),
@@ -622,7 +626,7 @@ internal static class MemberRegister
                     new XAttribute("fitToWidth", 1), new XAttribute("fitToHeight", 0)),
                 new XElement(ns + "headerFooter", new XElement(ns + "oddFooter",
                     $"&L&8Generated &D &T&C&8{heading.Title.Replace("&", "&&")}&R&8Page &P of &N")));
-            return SingleSheetWorkbook.CreateStyled(layout.Sheet, sheet.ToString(SaveOptions.DisableFormatting), Styles(), "$1:$6");
+            return SingleSheetWorkbook.CreateStyled(layout.Sheet, sheet.ToString(SaveOptions.DisableFormatting), Styles(), $"$1:${frozenRows}");
         }
 
         private static string Styles()
