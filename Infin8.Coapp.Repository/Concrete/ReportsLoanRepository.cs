@@ -43,7 +43,7 @@ namespace Infin8.Coapp.Repository
                                  join mm in CSISContext.mem_master on lm.Mem_Id equals mm.mem_id
                                  join sro in CSISContext.Refer_Data.Where(r => r.BrCode == brCode) on lm.Mort_Sro equals sro.ReferId into sroJoin
                                  from sro in sroJoin.DefaultIfEmpty()
-                                 where ids.Contains(lm.Loan_Id) && lm.BrCode == brCode && ls.BrCode == brCode && mm.brcode == brCode
+                                 where ids.Contains(lm.Loan_Id) && !lm.Loan_Delete && lm.Voc_Status == "V" && lm.BrCode == brCode && ls.BrCode == brCode && mm.brcode == brCode
                                  select new rptLoanLedger
                                  {
                                      Loan_Id = lm.Loan_Id,
@@ -143,7 +143,7 @@ namespace Infin8.Coapp.Repository
                                join lm in CSISContext.Loan_Master on t.Loan_Id equals lm.Loan_Id
                                join ls in CSISContext.Loan_Schemes on lm.Scheme_Id equals ls.Scheme_Id
                                join mm in CSISContext.mem_master on lm.Mem_Id equals mm.mem_id
-                               where lm.Loan_Type == loanType && !lm.Loan_Delete && !t.TrnTr_Delete && t.Voc_Status == "V"
+                               where lm.Loan_Type == loanType && !lm.Loan_Delete && lm.Voc_Status == "V" && !t.TrnTr_Delete && t.Voc_Status == "V"
                                      && t.Trn_Date < periodEnd
                                      && t.BrCode == brCode && lm.BrCode == brCode && ls.BrCode == brCode && mm.brcode == brCode
                                group t by new { lm.Loan_Id, lm.Loan_No, lm.Mem_Id, mm.memberno, mm.perno, mm.membername, lm.Scheme_Id, ls.Scheme_Name, lm.Roi, lm.Prl_Prd, lm.San_Date } into g
@@ -159,7 +159,7 @@ namespace Infin8.Coapp.Repository
                                    Scheme_Name = g.Key.Scheme_Name,
                                    Roi = g.Key.Roi,
                                    Prl_Prd = g.Key.Prl_Prd,
-                                   Disb_Date = g.Key.San_Date,
+                                   Disb_Date = g.Min(x => x.Disb_Amt > 0 ? x.Disb_Date ?? (DateTime?)x.Trn_Date : null) ?? g.Key.San_Date,
                                    Trn_Date = g.Max(x => x.Trn_Date),
                                    Disb_Amt = g.Sum(x => x.Disb_Amt),
                                    PrlColl_Amt = g.Sum(x => x.PrlColl_Amt),
@@ -175,14 +175,24 @@ namespace Infin8.Coapp.Repository
                                    PIColl_Amt = g.Sum(x => x.PIColl_Amt)
                                }).AsNoTracking().ToListAsync();
 
-            loans = loans.Where(l => l.Disb_Amt - l.PrlColl_Amt > 0 || l.IntCalc_Amt - l.IntColl_Amt > 0
-                                     || l.IODCalc_Amt - l.IODColl_Amt > 0 || l.PICalc_Amt - l.PIColl_Amt > 0)
-                         .OrderBy(l => l.Scheme_Id).ThenBy(l => l.Loan_No).ToList();
+            // Ignore floating-point residue from migrated accounts at the currency precision.
+            static double Balance(double debit, double credit) =>
+                Math.Max(0, Math.Round(debit - credit, 2, MidpointRounding.AwayFromZero));
+            foreach (var os in loans)
+            {
+                os.Prl_OS = Balance(os.Disb_Amt, os.PrlColl_Amt);
+                os.Prl_OD = Math.Min(os.Prl_OS, Balance(os.Prl_Dem, os.PrlColl_Amt));
+                os.Int_Bal = Balance(os.IntCalc_Amt, os.IntColl_Amt);
+                os.IOD_Bal = Balance(os.IODCalc_Amt, os.IODColl_Amt);
+                os.PI_Bal = Balance(os.PICalc_Amt, os.PIColl_Amt);
+            }
+            loans = loans.Where(l => l.Prl_OS > 0 || l.Int_Bal > 0 || l.IOD_Bal > 0 || l.PI_Bal > 0)
+                         .OrderBy(l => l.Scheme_Id).ThenBy(l => l.Loan_No).ThenBy(l => l.Loan_Id).ToList();
 
             // every principal demand up to the date, oldest first, for the age buckets
             var demands = (await (from t in CSISContext.Loan_Trn
                                   join lm in CSISContext.Loan_Master on t.Loan_Id equals lm.Loan_Id
-                                  where lm.Loan_Type == loanType && !lm.Loan_Delete && !t.TrnTr_Delete && t.Voc_Status == "V"
+                                  where lm.Loan_Type == loanType && !lm.Loan_Delete && lm.Voc_Status == "V" && !t.TrnTr_Delete && t.Voc_Status == "V"
                                         && t.Prl_Dem > 0 && t.Trn_Date < periodEnd
                                         && t.BrCode == brCode && lm.BrCode == brCode
                                   select new { t.Loan_Id, DueDate = t.Due_Date ?? t.Trn_Date, t.Prl_Dem }).AsNoTracking().ToListAsync())
@@ -191,11 +201,6 @@ namespace Infin8.Coapp.Repository
 
             foreach (var os in loans)
             {
-                os.Prl_OS = os.Disb_Amt - os.PrlColl_Amt;
-                os.Prl_OD = Math.Max(0, os.Prl_Dem - os.PrlColl_Amt);
-                os.Int_Bal = Math.Max(0, os.IntCalc_Amt - os.IntColl_Amt);
-                os.IOD_Bal = Math.Max(0, os.IODCalc_Amt - os.IODColl_Amt);
-                os.PI_Bal = Math.Max(0, os.PICalc_Amt - os.PIColl_Amt);
                 if (os.Prl_OD <= 0 || !demands.TryGetValue(os.Loan_Id, out var dueList)) continue;
 
                 // collections clear the oldest demands first; the oldest one left unpaid dates the overdue
@@ -203,7 +208,7 @@ namespace Infin8.Coapp.Repository
                 DateTime? oldestUnpaid = null;
                 foreach (var d in dueList)
                 {
-                    if (collected >= d.Prl_Dem) { collected -= d.Prl_Dem; continue; }
+                    if (Math.Round(collected - d.Prl_Dem, 2, MidpointRounding.AwayFromZero) >= 0) { collected -= d.Prl_Dem; continue; }
                     oldestUnpaid = d.DueDate;
                     break;
                 }
@@ -220,9 +225,72 @@ namespace Infin8.Coapp.Repository
             return loans;
         }
 
+        // ECS Final Demand posts the principal, interest and penal demand on the loan ledger.
+        // A historical DCB uses those posted amounts and the collections through the selected day.
+        private async Task<List<rptLoanDCB>> GetEcsLoanDCB(DateTime start, DateTime to, string branch)
+        {
+            var end = to.Date.AddDays(1);
+            var rows = await (from t in CSISContext.Loan_Trn
+                              join l in CSISContext.Loan_Master on t.Loan_Id equals l.Loan_Id
+                              join s in CSISContext.Loan_Schemes on l.Scheme_Id equals s.Scheme_Id
+                              join m in CSISContext.mem_master on l.Mem_Id equals m.mem_id
+                              where t.BrCode == branch && l.BrCode == branch && s.BrCode == branch && m.brcode == branch &&
+                                  !t.TrnTr_Delete && !l.Loan_Delete && t.Voc_Status == "V" && l.Voc_Status == "V" &&
+                                  l.Loan_Type == 1 && t.Trn_Date < end
+                              group t by new { l.Loan_Id, l.Loan_No, l.Scheme_Id, s.Scheme_Name, l.Mem_Id, m.memberno, m.membername } into g
+                              where g.Max(t => t.Trn_Date) >= start || g.Sum(t => t.Disb_Amt - t.PrlColl_Amt) > 0 ||
+                                  g.Sum(t => t.IntCalc_Amt - t.IntColl_Amt) > 0 || g.Sum(t => t.PICalc_Amt - t.PIColl_Amt) > 0 ||
+                                  g.Sum(t => t.IODCalc_Amt - t.IODColl_Amt) > 0
+                              orderby g.Key.Scheme_Id, g.Key.Loan_No, g.Key.Loan_Id
+                              select new rptLoanDCB {
+                                  Loan_Id = g.Key.Loan_Id, Loan_No = g.Key.Loan_No, Scheme_Id = g.Key.Scheme_Id, Scheme_Name = g.Key.Scheme_Name,
+                                  Mem_Id = g.Key.Mem_Id, MemberNo = g.Key.memberno, MemberName = g.Key.membername,
+                                  Loan_OS = g.Sum(t => t.Disb_Amt - t.PrlColl_Amt),
+                                  ArrPrlDem = g.Sum(t => t.Trn_Date < start ? t.Prl_Dem - t.PrlColl_Amt : 0),
+                                  ArrIntDem = g.Sum(t => t.Trn_Date < start ? t.IntCalc_Amt - t.IntColl_Amt : 0),
+                                  ArrPIDem = g.Sum(t => t.Trn_Date < start ? t.PICalc_Amt - t.PIColl_Amt : 0),
+                                  ArrIODDem = g.Sum(t => t.Trn_Date < start ? t.IODCalc_Amt - t.IODColl_Amt : 0),
+                                  CurrPrlDem = g.Sum(t => t.Trn_Date >= start ? t.Prl_Dem : 0),
+                                  CurrIntDem = g.Sum(t => t.Trn_Date >= start ? t.IntCalc_Amt : 0),
+                                  CurrPIDem = g.Sum(t => t.Trn_Date >= start ? t.PICalc_Amt : 0),
+                                  CurrIODDem = g.Sum(t => t.Trn_Date >= start ? t.IODCalc_Amt : 0),
+                                  PrlColl_Amt = g.Sum(t => t.Trn_Date >= start ? t.PrlColl_Amt : 0),
+                                  IntColl_Amt = g.Sum(t => t.Trn_Date >= start ? t.IntColl_Amt : 0),
+                                  PIColl_Amt = g.Sum(t => t.Trn_Date >= start ? t.PIColl_Amt : 0),
+                                  IODColl_Amt = g.Sum(t => t.Trn_Date >= start ? t.IODColl_Amt : 0)
+                              }).ToListAsync();
+            var suspense = await CSISContext.Mem_Trn.Where(t => t.BrCode == branch && !t.MemTrn_Delete &&
+                    t.Voc_Status == "V" && t.Trn_Type == 1 && t.Trn_Date < end)
+                .GroupBy(t => t.Mem_Id).Select(g => new { g.Key, Balance = g.Sum(t => t.Pmt_Amt - t.Rpt_Amt) })
+                .ToDictionaryAsync(x => x.Key, x => x.Balance);
+            foreach (var r in rows)
+            {
+                r.TotalPrlDem = Math.Max(0, r.ArrPrlDem) + r.CurrPrlDem;
+                r.TotalIntDem = Math.Max(0, r.ArrIntDem) + r.CurrIntDem;
+                r.TotalPIDem = Math.Max(0, r.ArrPIDem) + r.CurrPIDem;
+                r.TotalIODDem = Math.Max(0, r.ArrIODDem) + r.CurrIODDem;
+                var openingAdvance = Math.Max(0, -r.ArrPrlDem);
+                r.AdvPrlDuring = Math.Max(0, r.PrlColl_Amt - r.TotalPrlDem);
+                r.PrlColl_Amt -= r.AdvPrlDuring;
+                r.AdvPrlBefore = Math.Min(openingAdvance, Math.Max(0, r.TotalPrlDem - r.PrlColl_Amt));
+                r.AdvPrl = openingAdvance - r.AdvPrlBefore;
+                r.PrlBal = r.TotalPrlDem - r.PrlColl_Amt - r.AdvPrlBefore;
+                r.IntBal = r.TotalIntDem - r.IntColl_Amt;
+                r.PIBal = r.TotalPIDem - r.PIColl_Amt;
+                r.IODBal = r.TotalIODDem - r.IODColl_Amt;
+                var demand = r.TotalPrlDem + r.TotalIntDem + r.TotalPIDem + r.TotalIODDem;
+                var collected = r.PrlColl_Amt + r.IntColl_Amt + r.PIColl_Amt + r.IODColl_Amt + r.AdvPrlBefore;
+                r.Recper = demand > 0 ? 100 * collected / demand : 0;
+                // Member suspense appears once even when several of the member's loans are in the report.
+                if (suspense.Remove(r.Mem_Id, out var due)) r.Due_To = due;
+            }
+            return rows;
+        }
+
         public  async Task<List<rptLoanDCB>> GetLoanDCB(DateTime fromDate, DateTime toDate,string brCode, int loanType)
         {
             
+            if (loanType == 1) return await GetEcsLoanDCB(fromDate.Date, toDate, brCode);
             List<rptLoanDCB> dcbList = new List<rptLoanDCB>();
             double _advPrl = 0, _advPrlDuring = 0, _advPrlBefore = 0;
             double _prlBal = 0, _intBal = 0, _iodBal = 0, _piBal = 0;
@@ -425,14 +493,14 @@ namespace Infin8.Coapp.Repository
                                 join ls in CSISContext.Loan_Schemes // Replace YourLoanSchemesEntity
                                     on lm.Scheme_Id equals ls.Scheme_Id
                                 join fv in CSISContext.Fin_Voucher // Replace YourFinVoucherEntity
-                                    on lm.Voc_Id equals fv.Voc_Id
+                                    on lt.Voc_Id equals fv.Voc_Id
                                 join mm in CSISContext.mem_master // Replace YourMemMasterEntity
                                     on lm.Mem_Id equals mm.mem_id
                                 // optional bank row: filter inside the join so cash disbursements are kept. A batch
                                 // disbursement voucher carries one bank row per member, so match the member as well.
-                                join fvb in CSISContext.Fin_Voucher_Bank.Where(b => b.BrCode == brCode && b.Voc_Status == "V")
+                                join fvb in CSISContext.Fin_Voucher_Bank.Where(b => b.BrCode == brCode && b.Voc_Status == "V" && !b.Fvb_Delete)
                                     on new { fv.Voc_Id, lm.Mem_Id } equals new { fvb.Voc_Id, fvb.Mem_Id } into fvbLeft
-                                from fvb in fvbLeft.DefaultIfEmpty()
+                                from fvb in fvbLeft.OrderBy(b => b.Fvb_Id).Take(1).DefaultIfEmpty()
                                 where lm.Loan_Type == loanType &&
                                       lm.Loan_Delete == false &&
                                       lt.TrnTr_Delete == false && lt.Disb_Amt > 0 &&
@@ -440,7 +508,7 @@ namespace Infin8.Coapp.Repository
                                       lt.Disb_Date < toDate.Date.AddDays(1) &&
                                       lm.BrCode == brCode && lm.Voc_Status == "V" &&
                                       lt.BrCode == brCode && lt.Voc_Status == "V" &&
-                                      fv.BrCode == brCode && fv.Voc_Status == "V" &&
+                                      fv.BrCode == brCode && fv.Voc_Status == "V" && !fv.Voc_Delete &&
                                       mm.brcode == brCode && ls.BrCode == brCode
                                 orderby ls.Scheme_Name, lm.Loan_No
                                 select new rptLoanDisbursementHSIS
@@ -484,14 +552,15 @@ namespace Infin8.Coapp.Repository
                 var loanListTmp = await (from t in CSISContext.Loan_Trn
                                          join l in CSISContext.Loan_Master on t.Loan_Id equals l.Loan_Id
                                          join m in CSISContext.mem_master on l.Mem_Id equals m.mem_id
-                                         join s in CSISContext.Loan_Schemes on l.Scheme_Id equals s.Scheme_Id
+                                         join scheme in CSISContext.Loan_Schemes.Where(s => s.BrCode == brCode) on l.Scheme_Id equals scheme.Scheme_Id into schemes
+                                         from s in schemes.DefaultIfEmpty()
                                          where t.Trn_Date.Date <= toDate.Date &&
                                                t.TrnTr_Delete == false &&
                                                l.Loan_Delete == false &&
                                                l.Loan_Type == loanType &&
                                                t.BrCode == brCode && t.Voc_Status =="V" &&
                                                l.BrCode == brCode && l.Voc_Status =="V" &&
-                                               m.brcode == brCode 
+                                               m.brcode == brCode
                                          group new { t, l, m, s } by new
                                          {
                                              t.Loan_Id,
@@ -520,7 +589,7 @@ namespace Infin8.Coapp.Repository
                                              PerNo = g.Key.perno,
                                              MemberName = g.Key.membername,
                                              Scheme_Id = g.Key.Scheme_Id,
-                                             Scheme_Name = g.Key.Scheme_Name,
+                                             Scheme_Name = g.Key.Scheme_Name ?? ("Scheme " + g.Key.Scheme_Id),
                                              Roi = g.Key.Roi,
                                              Prl_Prd = g.Key.Prl_Prd,
                                              Disb_Date = g.Key.Disb_Date,
@@ -547,6 +616,7 @@ namespace Infin8.Coapp.Repository
                 foreach (var item in loanListTmp)
                 {
                     item.Prl_OS = item.Disb_Amt - item.PrlColl_Amt;
+                    item.Prl_OD = Math.Max(0, item.Prl_Dem - item.PrlColl_Amt);
                     item.Int_Bal = item.IntCalc_Amt - item.IntColl_Amt;
                     item.IOD_Bal = item.IODCalc_Amt - item.IODColl_Amt;
                     item.PI_Bal = item.PICalc_Amt - item.PIColl_Amt;

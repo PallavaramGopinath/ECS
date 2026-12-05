@@ -88,74 +88,37 @@ namespace Infin8.Coapp.Repository
             return verificationList;
         }
 
-        public async Task<List<rptJewelLoanVerificationList>> GetJewelLoanVerificationList(DateTime asOnDate, string brCode)
+        public Task<List<rptJewelLoanVerificationList>> GetJewelLoanVerificationList(DateTime asOnDate, string brCode)
         {
-            List<rptJewelLoanVerificationList> verificationList = new List<rptJewelLoanVerificationList>();
-            try
-            {
-                // Equivalent of the LoanTrnAgg CTE
-                var loanTrnAgg = CSISContext.Loan_Trn
-                    .Where(trn => trn.BrCode == brCode && trn.Voc_Status == "V" && !trn.TrnTr_Delete && trn.Trn_Date <= asOnDate)
-                    .GroupBy(trn => trn.Loan_Id)
-                    .Select(g => new
-                    {
-                        LoanId = g.Key,
-                        TotalDisb_Amt = g.Sum(t => t.Disb_Amt),
-                        TotalPrlColl_Amt = g.Sum(t => t.PrlColl_Amt)
-                    });
+            var positions = from t in CSISContext.Loan_Trn
+                            where t.BrCode == brCode && t.Voc_Status == "V" && !t.TrnTr_Delete && t.Trn_Date <= asOnDate.Date
+                            group t by t.Loan_Id into g
+                            select new { LoanId = g.Key, Principal = Math.Round(g.Sum(t => (decimal)t.Disb_Amt - (decimal)t.PrlColl_Amt), 2), Disbursed = g.Sum(t => t.Disb_Amt) };
 
-                // Equivalent of the JloAgg CTE
-                var jloAgg = CSISContext.JL_Ornments.Where(o => o.BrCode == brCode && !o.JLO_Delete)
-                    .GroupBy(orn => orn.Loan_Id)
-                    .Select(g => new
-                    {
-                        LoanId = g.Key,
-                        Total_JLO_Nos = g.Sum(o => o.JLO_Nos)
-                    });
+            var ornaments = from o in CSISContext.JL_Ornments
+                            where o.BrCode == brCode && !o.JLO_Delete && o.Voc_Status == "V"
+                            group o by o.Loan_Id into g
+                            select new {
+                                LoanId = g.Key, Pieces = g.Sum(o => o.JLO_Nos),
+                                Description = string.Join(", ", g.OrderBy(o => o.JLO_Id).Select(o => o.JLO_Name + "-" + o.JLO_Nos))
+                            };
 
-                // Final query joining all data sources
-                var finalQuery = from lm in CSISContext.Loan_Master
-                                 join mm in CSISContext.mem_master on lm.Mem_Id equals mm.mem_id
-                                 join lt in loanTrnAgg on lm.Loan_Id equals lt.LoanId
-                                 join ja in jloAgg on lm.Loan_Id equals ja.LoanId
-                                 join jd in CSISContext.JL_Details on lm.Loan_Id equals jd.Loan_Id
-                                 where lm.BrCode == brCode && mm.brcode == brCode && jd.BrCode == brCode && lm.Voc_Status == "V" && lm.Loan_Type == 2 && lm.Loan_Delete == false
-                                 let loanOs = lt.TotalDisb_Amt - lt.TotalPrlColl_Amt
-                                 where loanOs > 0
-                                 orderby lm.Loan_No
-                                 select new rptJewelLoanVerificationList
-                                 {
-                                     Loan_Id =  lm.Loan_Id,
-                                     MemberNo =  mm.memberno,
-                                     PerNo =  mm.perno,
-                                     MemberName =  mm.membername,
-                                     Loan_No =  lm.Loan_No,
-                                     San_Date = lm.San_Date,
-                                     Disb_Amt = lt.TotalDisb_Amt,
-                                     Loan_OS = loanOs,
-                                     GrossWeight = jd.GrossWeight,
-                                     Wastage = jd.Wastage,
-                                     NetWeight = jd.NetWeight,
-                                     NetValue = jd.NetValue,
-                                     RatePerGram = jd.RatePerGram,
-                                     JLO_Name = string.Join(", ", CSISContext.JL_Ornments.Where(o => o.BrCode == brCode && !o.JLO_Delete)
-                                                                     .Where(orn => orn.Loan_Id == lm.Loan_Id)
-                                                                     .Select(orn => orn.JLO_Name + "-" + orn.JLO_Nos)),
-                                     JLO_Nos = ja.Total_JLO_Nos
-                                 };
-
-                // To see the results, you would execute the query
-                var results = await  finalQuery.ToListAsync();
-
-                // Execute the query
-                //var results = query.ToList();
-                if (results != null && results.Any()) verificationList = results.ToList() ;
-            }
-            catch (Exception)
-            {
-                verificationList = new();
-            }
-            return verificationList;
+            return (from p in positions.Where(p => p.Principal > 0)
+                    join l in CSISContext.Loan_Master on p.LoanId equals l.Loan_Id
+                    join m in CSISContext.mem_master on l.Mem_Id equals m.mem_id
+                    join d in CSISContext.JL_Details on l.Loan_Id equals d.Loan_Id
+                    join o in ornaments on l.Loan_Id equals o.LoanId into inventory
+                    from o in inventory.DefaultIfEmpty()
+                    where l.BrCode == brCode && m.brcode == brCode && d.BrCode == brCode && l.Loan_Type == 2
+                        && !l.Loan_Delete && l.Voc_Status == "V" && !d.JL_Delete && d.Voc_Status == "V"
+                    orderby l.Loan_No, l.Loan_Id
+                    select new rptJewelLoanVerificationList {
+                        Loan_Id = l.Loan_Id, Loan_No = l.Loan_No, San_Date = l.San_Date,
+                        MemberNo = m.memberno, PerNo = m.perno, MemberName = m.membername,
+                        Disb_Amt = p.Disbursed, Loan_OS = (double)p.Principal, GrossWeight = d.GrossWeight,
+                        Wastage = d.Wastage, NetWeight = d.NetWeight, NetValue = d.NetValue, RatePerGram = d.RatePerGram,
+                        JLO_Name = o.Description, JLO_Nos = (int?)o.Pieces ?? 0
+                    }).ToListAsync();
         }
         public async Task<List<rptJewelLoanStockRegisterList>> GetJewelLoanStockRegisteList(DateTime fromDate, DateTime toDate, int loanType,string brCode)
         {

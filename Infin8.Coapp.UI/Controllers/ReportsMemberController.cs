@@ -365,7 +365,7 @@ namespace Infin8.Coapp.UI.Controllers
             return pdfReport;
         }
         // "THIRUVATRIYUR, CHENNAI - 641000": address parts once each, then the pincode.
-        private static string? SocietyAddress(Gen_Bank_Name bank)
+        internal static string? SocietyAddress(Gen_Bank_Name bank)
         {
             var parts = new[] { bank.Bank_Address, bank.Bank_Address2, bank.Bank_City }
                 .Select(p => p?.Trim()).Where(p => !string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase);

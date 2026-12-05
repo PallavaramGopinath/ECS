@@ -30,7 +30,7 @@
     [Parameter] public int LoanType { get; set; }
     [Parameter] public DateTime From { get; set; }
     [Parameter] public DateTime To { get; set; }
-    private string? ChoiceLabel => ReportId switch { 13 => "Fund-sharing period", 15 => "Sanction", 108 => "Loan scheme", 146 => "Dividend payment voucher", _ => null };
+    private string? ChoiceLabel => ReportId switch { 13 => "Fund-sharing period", 15 => "Sanction", 21 or 108 or 134 => "Loan scheme", 133 => "Factory", 146 => "Dividend payment voucher", _ => null };
     private string? loadedUrl, message;
     private List<DropdownItem> choices = [];
     private List<ReimbursementPay> applicants = [new()];

@@ -59,6 +59,7 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 dcbList = await _unitOfWork.ReportsLoan.GetLoanDCB(fromDate, toDate,brCode, loanType);
+                if (loanType == 1) return dcbList;
                 foreach (var dcb in dcbList) 
                 {
                     _dueToAmt = 0;

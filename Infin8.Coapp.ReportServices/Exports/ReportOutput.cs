@@ -8,10 +8,18 @@ public sealed class ReportOutput(Microsoft.AspNetCore.Hosting.IWebHostEnvironmen
     public string? Format { get; set; }
     public string? Title { get; set; }
 
+    private MemberRegister.Heading? loanHeading;
+    public void SetLoanStatement(string society, string? address, string title, string period, string branch) =>
+        loanHeading = MemberRegister.Heading.Create(society, address, title, period, branch, null, null, null);
+
+    private byte[] Write(ReportTable table) => loanHeading != null
+        ? LoanStatementExport.Write(Format!, loanHeading, table)
+        : Format == "xlsx" ? ReportFiles.Workbook(table) : ReportFiles.Pdf(table);
+
     public byte[] WriteTable(string[] headings, double[] widths, List<Infin8.Coapp.Utility.SheetRow> rows)
     {
         var table = new ReportTable(headings, widths, rows);
-        return Format == "xlsx" ? ReportFiles.Workbook(table) : ReportFiles.Pdf(table);
+        return Write(table);
     }
 
     public string Layout(int reportId, string? title, string? file)
@@ -41,7 +49,7 @@ public sealed class ReportOutput(Microsoft.AspNetCore.Hosting.IWebHostEnvironmen
     {
         var title = Title ?? parameters.GetValueOrDefault("paramReportHeader") ?? "Report";
         var sheet = new ReportTable(stream, title, parameters, sources.ToDictionary(s => s.Name, s => s.Value), ReadPhoto);
-        return Format == "xlsx" ? ReportFiles.Workbook(sheet) : ReportFiles.Pdf(sheet);
+        return Write(sheet);
     }
 
     /// <summary>A member photo's bytes from its stored /uploads/member-photos/ path (or the bytes themselves); null otherwise.</summary>

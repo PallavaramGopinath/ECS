@@ -2,6 +2,8 @@
 {
     public class rptLoanDisbursementRegister
     {
+        public decimal SanctionId { get; set; }
+        public DateTime VoucherDate { get; set; }
         public int Mem_Id { get; set; }
         public string? MemberNo { get; set; }
         public string? PerNo { get; set; }

@@ -10,6 +10,7 @@ namespace Infin8.Coapp.Repository
 {
     public  interface IReportsRepository
     {
+        Task<List<Reports_Master>> GetLoanReportCatalogue(string branch);
         Task<List<DropdownItem>> GetReportNameList(int grpId,string brCode);
 
         Task<Reports_Master?> GetAccountReport(int reportId, string branch);

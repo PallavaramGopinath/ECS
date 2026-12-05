@@ -856,7 +856,7 @@ namespace Infin8.Coapp.BusinessLogic
             return new OfficeNoteVM
             {
                 ReportHeader = "OFFICE NOTE - " + (scheme?.Scheme_Name ?? ""),
-                Notes = $"Received Loan of Rs.{first.LoanAmount:0.00}/- {_utilityHandler.RupeesInWords(byCheque)} " +
+                Notes = $"Received Loan of Rs.{first.LoanAmount:0.00}/- {_utilityHandler.RupeesInWords(first.LoanAmount)} " +
                         $"by way of cheque Rs.{byCheque:0.00}/- and by adjustment Rs.{first.TotalReceiptAmount:0.00}/-",
                 Lines = rows
             };
