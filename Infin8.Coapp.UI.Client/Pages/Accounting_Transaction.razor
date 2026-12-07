@@ -413,13 +413,10 @@ else
             transaction.Ledger_Id = ledgerId;
             await GetLedgerBalance();
             var result = await _httpClient.GetFromJsonAsync<bool>($"api/Accounts/IsBankLedger/{ledgerId}/{brCode}");
-            if (result) 
-            {
-                isBankAccount = true;
-                transaction.Is_Bank_Ledger = true;
-            }
-            else 
-                isBankAccount = false;
+            // Cheque details are required only for a bank ledger: set both flags either way, so a bank ledger
+            // picked earlier doesn't make a later non-bank ledger ask for them.
+            isBankAccount = result;
+            transaction.Is_Bank_Ledger = result;
             StateHasChanged(); // Tell Blazor to update the UI
         }
     }
@@ -480,9 +477,9 @@ else
                 AccountName =  ledgerNameItems.Where(x=> Convert.ToDecimal( x.Value) == transaction.Ledger_Id ).Select(x=> x.Text).FirstOrDefault(),
                 ReceiptAmount =receipt ,
                 PaymentAmount = payment,
-                ChequeNo = transaction.Cheque_No ,
-                ChequeDate = transaction.Cheque_Date ,
-                IssueBankName = transaction.Issue_Bank ,
+                ChequeNo = transaction.Is_Bank_Ledger ? transaction.Cheque_No : null,
+                ChequeDate = transaction.Is_Bank_Ledger ? transaction.Cheque_Date : null,
+                IssueBankName = transaction.Is_Bank_Ledger ? transaction.Issue_Bank : null,
                 Status ="G",
                 Member_Id = 0,
                 Member_No = null,
@@ -516,6 +513,8 @@ else
         transaction.Ledger_Entry = 0;
         transaction.Cheque_No = "";
         transaction.Cheque_Date = null;
+        transaction.Is_Bank_Ledger = false;
+        isBankAccount = false;
     }
 
     private void ResetForm()
