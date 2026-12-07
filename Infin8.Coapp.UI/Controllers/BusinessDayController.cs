@@ -64,8 +64,9 @@ namespace Infin8.Coapp.API.Controllers
             var result = await _calendarHandler.DayEndProcess(dayProcess);
             if(result )
                 return Ok(result);
-            else 
-               return StatusCode(500, new { errorMessage = "error in day end process" });
+            // The handler records why it stopped on dayProcess.Message; show that rather than a generic error.
+            return StatusCode(500, new { errorMessage = string.IsNullOrWhiteSpace(dayProcess.Message)
+                ? "error in day end process" : dayProcess.Message });
         }
 
         [HttpPut]

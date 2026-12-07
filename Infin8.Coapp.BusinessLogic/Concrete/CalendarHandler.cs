@@ -68,18 +68,15 @@ namespace Infin8.Coapp.BusinessLogic
             {
                 _unitOfWork.BeginTransaction();
 
+                // A day with no Maker/Checker (staging) transactions must still close: ECS demand, recovery and
+                // migrated vouchers post without staging rows. Empty lists just skip steps 3-4 and 10-11.
                 #region Step 1: Get staging master list
                 var masterResult = await _stagingMasterHandler.GetStagingMasterListByDate(dayProcess.ProcessDate, dayProcess.BrCode!);
                 if (masterResult != null && masterResult.Any())
                 {
                     masterList = masterResult.ToList();
                 }
-                else
-                {
-                    dayProcess.Message = "Pending staging data not available to day end process";
-                    goto ErrorDayEndProcess;
-                }
-                #endregion 
+                #endregion
 
                 #region Step 2: Get staging_details list
                 var detailsResult = await _stagingDetailsHandler.GetStagingDetailsByDate(dayProcess.ProcessDate, dayProcess.BrCode!);
@@ -87,54 +84,52 @@ namespace Infin8.Coapp.BusinessLogic
                 {
                     stagingDetailsList = detailsResult.ToList();
                 }
-                else
-                {
-                    dayProcess.Message = "Pending staging data not available to day end process";
-                    goto ErrorDayEndProcess;
-                }
                 #endregion
 
-                #region  Step 3: Create new staging_history records with new IDs
-                //Id = maxId + index + 1, // Generate new unique ID update in staging history repository
-                var stagingHistories = stagingDetailsList.Select((sd, index) => new Staging_History
+                if (stagingDetailsList.Any())
                 {
-                    Id =0,
-                    Staging_Id = sd.Staging_Id,
-                    Member_Id = sd.Member_Id,
-                    Ledger_Id = sd.Ledger_Id,
-                    Related_Account_Id = sd.Related_Account_Id,
-                    Receipt_Amount = sd.Receipt_Amount,
-                    Payment_Amount = sd.Payment_Amount,
-                    Module_Name = sd.Module_Name,
-                    Cash_Or_Adjustment = sd.Cash_Or_Adjustment,
-                    Related_Account_Data = sd.Related_Account_Data,
-                    Created_By = sd.Created_By,
-                    Created_Date = sd.Created_Date,
-                    Checked_By = sd.Checked_By,
-                    Checked_Date = sd.Checked_Date,
-                    Staging_Status = sd.Staging_Status,
-                    BrCode = sd.BrCode,
-                    Cheque_No = sd.Cheque_No,
-                    Cheque_Date = sd.Cheque_Date,
-                    Issue_Bank_Name = sd.Issue_Bank_Name,
-                    Voc_Id = sd.Voc_Id,
-                    CashReceipt_Amount = sd.CashReceipt_Amount,
-                    CashPayment_Amount = sd.CashPayment_Amount,
-                    AdjustmentReceipt_Amount = sd.AdjustmentReceipt_Amount,
-                    AdjustmentPayment_Amount = sd.AdjustmentPayment_Amount,
-                    Security_Type = sd.Security_Type,
-                }).ToList();
+                    #region  Step 3: Create new staging_history records with new IDs
+                    //Id = maxId + index + 1, // Generate new unique ID update in staging history repository
+                    var stagingHistories = stagingDetailsList.Select((sd, index) => new Staging_History
+                    {
+                        Id =0,
+                        Staging_Id = sd.Staging_Id,
+                        Member_Id = sd.Member_Id,
+                        Ledger_Id = sd.Ledger_Id,
+                        Related_Account_Id = sd.Related_Account_Id,
+                        Receipt_Amount = sd.Receipt_Amount,
+                        Payment_Amount = sd.Payment_Amount,
+                        Module_Name = sd.Module_Name,
+                        Cash_Or_Adjustment = sd.Cash_Or_Adjustment,
+                        Related_Account_Data = sd.Related_Account_Data,
+                        Created_By = sd.Created_By,
+                        Created_Date = sd.Created_Date,
+                        Checked_By = sd.Checked_By,
+                        Checked_Date = sd.Checked_Date,
+                        Staging_Status = sd.Staging_Status,
+                        BrCode = sd.BrCode,
+                        Cheque_No = sd.Cheque_No,
+                        Cheque_Date = sd.Cheque_Date,
+                        Issue_Bank_Name = sd.Issue_Bank_Name,
+                        Voc_Id = sd.Voc_Id,
+                        CashReceipt_Amount = sd.CashReceipt_Amount,
+                        CashPayment_Amount = sd.CashPayment_Amount,
+                        AdjustmentReceipt_Amount = sd.AdjustmentReceipt_Amount,
+                        AdjustmentPayment_Amount = sd.AdjustmentPayment_Amount,
+                        Security_Type = sd.Security_Type,
+                    }).ToList();
 
-                #endregion
+                    #endregion
 
-                #region Step 4: Insert staging history
-                var addHistoryResult = await  _stagingHistoryHandler.AddStagingHistoryList(stagingHistories);
-                if(addHistoryResult == false )
-                {
-                    dayProcess.Message = "Push staging data to staging history failed";
-                    goto ErrorDayEndProcess;
+                    #region Step 4: Insert staging history
+                    var addHistoryResult = await  _stagingHistoryHandler.AddStagingHistoryList(stagingHistories);
+                    if(addHistoryResult == false )
+                    {
+                        dayProcess.Message = "Push staging data to staging history failed";
+                        goto ErrorDayEndProcess;
+                    }
+                    #endregion
                 }
-                #endregion 
 
                 #region Step 5:  Calculate interest on fixed deposits
                 fdIdList = await _TermDepositTrnHandler.GetFDIdListForDayEndCalculation(dayProcess.ProcessDate.Day, dayProcess.BrCode!);
@@ -225,6 +220,7 @@ namespace Infin8.Coapp.BusinessLogic
             catch (Exception ex)
             {
                 Console.WriteLine(ex.ToString());
+                dayProcess.Message = "Day end failed: " + ex.GetBaseException().Message;
                 _unitOfWork.RollBack();
                 result = false;
             }
