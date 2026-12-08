@@ -1,0 +1,151 @@
+@page "/onboarding"
+@layout Infin8.Coapp.UI.Client.Components.Layout.OnboardingLayout
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.Utility
+@using Infin8.Coapp.UI.Client.Providers
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@attribute [Authorize]
+@rendermode InteractiveWebAssembly
+@inject HttpClient Http
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+@* Spec 37: the only page a society reaches until its onboarding is complete (Program.cs onboarding gate). The steps are
+   listed but not yet active; the workbooks, checks and commit (§5–§15) come later. *@
+
+<PageTitle>Society onboarding</PageTitle>
+
+<header class="bg-white border-bottom">
+    <div class="container py-3 d-flex flex-wrap align-items-center gap-3" style="max-width: 960px;">
+        <div class="me-auto">
+            <h1 class="h5 mb-0">@(status?.SocietyName ?? "Society onboarding")</h1>
+            <div class="small text-body-secondary">
+                @if (!string.IsNullOrEmpty(brCode))
+                {
+                    <span>Society code @brCode</span>
+                }
+                @if (!string.IsNullOrEmpty(userName))
+                {
+                    <span> · Signed in as @userName</span>
+                }
+            </div>
+        </div>
+        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@loggingOut" @onclick="LogoutAsync">
+            <span class="bi bi-box-arrow-right" aria-hidden="true"></span> Logout
+        </button>
+    </div>
+</header>
+
+<main class="container py-4" style="max-width: 960px;">
+    @if (!isReady)
+    {
+        <p class="text-body-secondary">Loading…</p>
+    }
+    else if (loadError is not null)
+    {
+        <div class="alert alert-danger" role="alert">@loadError</div>
+    }
+    else if (status!.IsOnboardingComplete)
+    {
+        <div class="alert alert-success" role="status">
+            Onboarding is complete for this society. The full application is available.
+        </div>
+        <button type="button" class="btn btn-primary" @onclick="GoToDashboard">Go to dashboard</button>
+    }
+    else
+    {
+        <h2 class="h4">Bring your society's records into the application</h2>
+        <p>
+            The menu, transactions and reports open once your society's opening position has been loaded and checked:
+            every member, loan and deposit balance must agree with the opening balance of its ledger. Work through the
+            steps below in order.
+        </p>
+        @if (!isAdmin)
+        {
+            <div class="alert alert-warning" role="alert">
+                Only the society's Admin can carry out onboarding. Ask your Admin to sign in.
+            </div>
+        }
+        <div class="alert alert-info" role="status">
+            Workbook templates and uploads are not available yet. Your platform contact will tell you when they open.
+        </div>
+        <ol class="list-group list-group-numbered">
+            @foreach (var step in Steps)
+            {
+                <li class="list-group-item d-flex justify-content-between align-items-start gap-3">
+                    <div class="ms-2 me-auto">
+                        <div class="fw-semibold">@step.Title</div>
+                        <div class="small text-body-secondary">@step.Description</div>
+                    </div>
+                    <span class="badge text-bg-secondary">Not started</span>
+                </li>
+            }
+        </ol>
+    }
+</main>
+
+@code {
+    private sealed record OnboardingStep(string Title, string Description);
+
+    // Spec 37 §3.3.
+    private static readonly OnboardingStep[] Steps =
+    [
+        new("Setup", "Chart of accounts, loan and deposit schemes, interest rates, pay offices and society settings."),
+        new("Ledger openings", "The opening trial balance as at the day before you start using the application."),
+        new("Members", "Member details, share capital, dividend payable, suspense accounts, deposits and interest payable."),
+        new("Member loans", "Principal outstanding and overdue, and interest and penal interest receivable, for every live loan."),
+        new("Fixed and recurring deposits", "Deposits, joint holders, loans on deposits and the deposits pledged for them."),
+        new("Employees", "Staff, pay structure, provident fund, staff loans and staff suspense accounts."),
+        new("Verify and tally", "Check every balance against its ledger opening and download the discrepancy report."),
+        new("Declaration and completion", "Certify the figures and complete onboarding; the full application then opens."),
+    ];
+
+    private OnboardingStatusDto? status;
+    private string brCode = string.Empty;
+    private string userName = string.Empty;
+    private bool isAdmin;
+    private bool isReady;
+    private bool loggingOut;
+    private string? loadError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Prerendering on the server has no browser cookies to call the API with; wait for WebAssembly.
+        if (!RendererInfo.IsInteractive) return;
+        try
+        {
+            var userInfo = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            brCode = userInfo.BrCode ?? string.Empty;
+            userName = userInfo.Username;
+            isAdmin = userInfo.Roles.Any(r => string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase));
+            status = await Http.GetFromJsonAsync<OnboardingStatusDto>("api/onboarding/Status");
+            if (status is null) loadError = "The onboarding status could not be read. Reload the page.";
+        }
+        catch
+        {
+            loadError = "The onboarding status could not be read. Reload the page.";
+        }
+        finally
+        {
+            isReady = true;
+        }
+    }
+
+    private void GoToDashboard() => Navigation.NavigateTo("/", forceLoad: true);
+
+    private async Task LogoutAsync()
+    {
+        loggingOut = true;
+        try
+        {
+            await Http.PostAsync("api/Auth/logout", null);
+        }
+        catch
+        {
+            // The cookies may already be gone; signing in again is next either way.
+        }
+        if (AuthenticationStateProvider is CookieAuthStateProvider cookieProvider) cookieProvider.NotifyUserLogout();
+        Navigation.NavigateTo("/login", forceLoad: true);
+    }
+}

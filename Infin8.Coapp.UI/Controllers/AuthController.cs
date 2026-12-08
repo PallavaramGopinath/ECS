@@ -27,6 +27,7 @@ namespace Infin8.Coapp.API.Controllers
         private readonly IUserHandler _userHandler;
         private readonly IAntiforgery _antiforgery;
         private readonly IGeneralHandler _generalHandler;
+        private readonly IOnboardingHandler _onboardingHandler;
         private readonly CSISContext _context;
         //private readonly IHttpContextAccessor _httpContextAccessor;
 
@@ -35,12 +36,14 @@ namespace Infin8.Coapp.API.Controllers
         /// </summary>
         /// <param name="authenticationHandler"></param>
         public AuthController(IAuthenticationHandler authenticationHandler,
-            IUserHandler userHandler, IAntiforgery antiforgery, IGeneralHandler generalHandler, CSISContext context)
+            IUserHandler userHandler, IAntiforgery antiforgery, IGeneralHandler generalHandler,
+            IOnboardingHandler onboardingHandler, CSISContext context)
         {
             _authenticationHandler = authenticationHandler;
             _userHandler = userHandler;
             _antiforgery = antiforgery;
             _generalHandler = generalHandler;
+            _onboardingHandler = onboardingHandler;
             _context = context;
         }
 
@@ -100,6 +103,9 @@ namespace Infin8.Coapp.API.Controllers
                     authResponse.AuthenticatedUserDetailsDto.BrCode,
                     MustChangePassword = await _context.Users.Where(x => x.Id == authResponse.AuthenticatedUserDetailsDto.Id)
                         .Select(x => x.Must_Change_Password).SingleAsync(),
+                    // Spec 37 §4.3: Login.razor sends the user to /onboarding while this is false.
+                    OnboardingComplete = await _onboardingHandler.IsOnboardingCompleteAsync(
+                        authResponse.AuthenticatedUserDetailsDto.BrCode),
                 });
             }
             catch (UnauthorizedAccessException ex)
@@ -280,6 +286,16 @@ namespace Infin8.Coapp.API.Controllers
             catch
             {
                 userInfoDto.SocietyType = 0;
+            }
+            // Spec 37 §4.3: read live, so finishing onboarding takes effect without signing in again. A failure leaves
+            // the default (complete); the server-side gate in Program.cs still decides what the user can reach.
+            try
+            {
+                userInfoDto.IsOnboardingComplete = await _onboardingHandler.IsOnboardingCompleteAsync(userInfoDto.BrCode);
+            }
+            catch
+            {
+                userInfoDto.IsOnboardingComplete = true;
             }
             return Ok(userInfoDto);
             //return Ok(new UserInfoDto

@@ -25,5 +25,11 @@ namespace Infin8.Coapp.Dto
         /// (1 = PCARDB, 2 = ECS). Populated by the api/Auth/me endpoint.
         /// </summary>
         public int SocietyType { get; set; }
+
+        /// <summary>
+        /// Spec 37: false while the society is still onboarding (gen_bank_name.is_onboarding_complete). Populated by
+        /// api/Auth/me; defaults to true so a missing value never hides the application.
+        /// </summary>
+        public bool IsOnboardingComplete { get; set; } = true;
     }
 }

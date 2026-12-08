@@ -7,7 +7,11 @@
 <a href="#main-content" class="skip-link">Skip to content</a>
 
 <div class="page">
-    <NavMenu BrCode="@brCode" Role="@loginRole" />
+    @* Spec 37 §4.3: no menu while the society is still onboarding. The server gate (Program.cs) is what enforces it. *@
+    @if (!onboardingPending)
+    {
+        <NavMenu BrCode="@brCode" Role="@loginRole" />
+    }
 
     <div class="shell-main">
         <header class="topbar">
@@ -86,6 +90,7 @@
     DateTime yearFromDate = DateTime.Now;
     DateTime yearToDate = DateTime.Now;
     DateTime currentDate = DateTime.Now;
+    bool onboardingPending;
 
     protected override async Task OnInitializedAsync()
     {
@@ -112,6 +117,8 @@
                 var society = await generalHandler.GetSocietyData(brCode);
                 if (!string.IsNullOrWhiteSpace(society?.Bank_Name))
                     societyName = society.Bank_Name.Trim();
+                var onboardingHandler = scope.ServiceProvider.GetRequiredService<Infin8.Coapp.BusinessLogic.IOnboardingHandler>();
+                onboardingPending = !await onboardingHandler.IsOnboardingCompleteAsync(brCode);
             }
             catch (Exception ex)
             {

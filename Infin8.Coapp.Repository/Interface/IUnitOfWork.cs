@@ -57,6 +57,7 @@ namespace Infin8.Coapp.Repository
         IEcsRdLoanReceiptRepository EcsRdLoanReceipt { get; }
         IEcsDemandRepository EcsDemand { get; }
         IEcsRecoveryRepository EcsRecovery { get; }
+        IOnboardingRepository Onboarding { get; }
         ILoanEligibilityRepository LoanEligibility { get; }
         ILoanTrnRepository LoanTrn { get; }
         IJLDailyMarketRateRepository JLDailyMarketRate { get; }

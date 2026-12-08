@@ -170,6 +170,7 @@ builder.Services.AddScoped<IEcsRdLoanHandler, EcsRdLoanHandler>();
 builder.Services.AddScoped<IEcsRdLoanReceiptHandler, EcsRdLoanReceiptHandler>();
 builder.Services.AddScoped<IEcsDemandHandler, EcsDemandHandler>();
 builder.Services.AddScoped<IEcsRecoveryHandler, EcsRecoveryHandler>();
+builder.Services.AddScoped<IOnboardingHandler, OnboardingHandler>();
 builder.Services.AddScoped<ILoanEligibilityHandler, LoanEligibilityHandler>();
 builder.Services.AddScoped<IJLDetailsHandler, JLDetailsHandler>();
 builder.Services.AddScoped<IJLOrnmentHandler, JLOrnmentHandler>();
@@ -375,6 +376,19 @@ app.Use(async (http, next) =>
                 return;
             }
         }
+        // Spec 37 §4.2: until the society has finished onboarding, its users reach only the onboarding wizard.
+        // The flag is read live (not from the token), and only for requests the gate would refuse.
+        if (!OnboardingGateAllows(http.Request.Path)
+            && !await http.RequestServices.GetRequiredService<IOnboardingHandler>().IsOnboardingCompleteAsync(user.BrCode))
+        {
+            if (http.Request.Path.StartsWithSegments("/api"))
+            {
+                http.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await http.Response.WriteAsJsonAsync(new { Message = "Onboarding is not complete for this society." });
+            }
+            else http.Response.Redirect("/onboarding");
+            return;
+        }
     }
     await next();
 });
@@ -385,3 +399,18 @@ app.MapControllers();
 app.UseStaticFiles();
 
 app.Run();
+
+// Spec 37 §4.2: what a society that has not finished onboarding may still reach. The onboarding page and API, the
+// session endpoints (api/Auth: me, logout, refresh, change-password), sign-in and sign-out pages, the Blazor framework
+// and circuit, and static assets (a non-API path whose last segment has a file extension is never a page).
+static bool OnboardingGateAllows(PathString path) =>
+    path.StartsWithSegments("/onboarding", StringComparison.OrdinalIgnoreCase)
+    || path.StartsWithSegments("/api/onboarding", StringComparison.OrdinalIgnoreCase)
+    || path.StartsWithSegments("/api/Auth", StringComparison.OrdinalIgnoreCase)
+    || path.StartsWithSegments("/login", StringComparison.OrdinalIgnoreCase)
+    || path.StartsWithSegments("/logout", StringComparison.OrdinalIgnoreCase)
+    || path.StartsWithSegments("/change-password", StringComparison.OrdinalIgnoreCase)
+    || path.StartsWithSegments("/_framework")
+    || path.StartsWithSegments("/_content")
+    || path.StartsWithSegments("/_blazor")
+    || (!path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) && System.IO.Path.HasExtension(path.Value));
