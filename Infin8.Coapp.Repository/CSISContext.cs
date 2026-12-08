@@ -27,6 +27,8 @@ namespace Infin8.Coapp.Repository
 
             builder.Entity<Ecs_Recovery_Receipt_Ledgers>()
                 .HasKey(x => new { x.BrCode, x.Voc_Id, x.Receipt_Kind, x.Trn_Id });
+            builder.Entity<Onb_Row>().HasKey(x => new { x.Upload_Id, x.Sheet, x.Excel_Row });
+            builder.Entity<Onb_Issue>().HasKey(x => new { x.Onb_Id, x.Issue_No });
 
             if (Database.IsNpgsql()) // Check if the database is PostgreSQL
             {
@@ -53,6 +55,14 @@ namespace Infin8.Coapp.Repository
         #region Gen_Bank_Name
         public virtual DbSet<Gen_Bank_Name> Gen_Bank_Name { get; set; }
         #endregion 
+
+        #region Onboarding staging (spec 37 §15.1)
+        public virtual DbSet<Onb_Session> Onb_Session { get; set; }
+        public virtual DbSet<Onb_Upload> Onb_Upload { get; set; }
+        public virtual DbSet<Onb_Row> Onb_Row { get; set; }
+        public virtual DbSet<Onb_Issue> Onb_Issue { get; set; }
+        public virtual DbSet<Onb_Audit> Onb_Audit { get; set; }
+        #endregion
 
         #region Member
         public virtual DbSet<mem_master> mem_master { get; set; }

@@ -10,7 +10,12 @@ namespace Infin8.Coapp.Utility
 
         // Worksheet styles: 0 normal, 1 bold, 2 text, 3 two-decimal amount, 4 bold two-decimal amount, 5 date,
         // 6 bold centred (report headings). Custom formats follow from 7.
-        public static byte[] Create(string sheetName, string worksheetXml, IReadOnlyList<(string Code, bool Bold)>? formats = null)
+        public static byte[] Create(string sheetName, string worksheetXml, IReadOnlyList<(string Code, bool Bold)>? formats = null) =>
+            CreateStyled(sheetName, worksheetXml, Styles(formats));
+
+        /// <summary>The styles part behind the style numbers above; <paramref name="formats"/> become styles 7, 8, ….
+        /// Shared with <see cref="MultiSheetWorkbook"/>.</summary>
+        public static string Styles(IReadOnlyList<(string Code, bool Bold)>? formats = null)
         {
             formats ??= [];
             var customFormats = string.Concat(formats.Select((f, i) =>
@@ -33,7 +38,7 @@ namespace Infin8.Coapp.Utility
                     "<xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
                     "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>" +
                     customStyles + "</cellXfs><cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>";
-            return CreateStyled(sheetName, worksheetXml, styles);
+            return styles;
         }
 
         // printTitles is an A1 row range such as "$1:$6", repeated at the top of every printed page.
@@ -75,7 +80,7 @@ namespace Infin8.Coapp.Utility
             return ms.ToArray();
         }
 
-        private static void Add(ZipArchive zip, string name, string content)
+        internal static void Add(ZipArchive zip, string name, string content)
         {
             var entry = zip.CreateEntry(name, CompressionLevel.Optimal);
             using var w = new StreamWriter(entry.Open(), new UTF8Encoding(false));

@@ -316,8 +316,8 @@ The gate is in code. The workbooks, tally and commit are not. Where the gate dif
   last segment has a file extension. It does not list `css`, `js`, `lib` and `favicon` one by one.
 - **The page** is `Pages/Onboarding/OnboardingWizard.razor` with `[Authorize]`, not `[Authorize(Roles = "Admin")]`. A
   Maker or Checker of a gated society otherwise lands on "not authorised" with no way out. Instead they see the steps
-  and a note that only the Admin can do them. The header has no cut-over date yet, because nothing stores one; the
-  steps are listed as *Not started*.
+  and a note that only the Admin can do them. The header had no cut-over date and every step was *Not started* until
+  steps 1 and 2 were built (§15.5).
 - **`api/onboarding/Status`** reads the claims' `BrCode` only. The platform roles' any-society status and the
   Admin-only writes come with the wizard.
 
@@ -1240,6 +1240,50 @@ out as −5,000, which the application reads as principal paid in advance.
 
 `int_application 1` (interest on principal that is not overdue) reads Σ `prl_dem`, so carrying the overdue in
 `prl_dem` keeps that rule correct too.
+
+### 15.5 As built (steps 1 and 2)
+
+Steps 1 (Setup, S1–S11) and 2 (Ledger openings, B1) run end to end as far as staging: template, upload, passes 1 and 2,
+R14, the issue list, the discrepancy report and *Download my upload*. **Nothing is written to live tables.** Not built yet:
+workbooks 3–6, tally rules R1–R13 and `onb_tally`, acknowledging warnings, Verify, the declaration, the commit, the platform
+create-society step and rule overrides. Where the code departs from §3–§15.1:
+
+- **Cut-over.** Until the platform step exists, C is the `from_date` of the claims' `YrId` in `fin_yr_master` (a 1 April
+  go-live) and P = C − 1. The session is created when the society's Admin first opens `/onboarding`
+  (`api/onboarding/Session`). A Maker or Checker sees the steps read-only and creates nothing.
+- **Pre-fill.** The Setup template is filled from a *template society*, `appsettings` `Onboarding:TemplateBrCode` (default
+  `11005`), not from the society's own masters. Its ids become short codes: `G1` for groups, the ledger's own `led_no` when
+  that is unique (else `L` + a running number), `PO1`, `D1`, `LS1`, `TS1`. The pre-fill is a starting point. 11005's own
+  data fails some checks, which is expected: `map_suspenseaccounts` ids that point at unrelated ledgers, banks without an
+  account number, a period unit `H`, loan schemes without an interest ledger, `pay_template` without a WEF.
+- **Ledger openings template** lists the ledgers of the staged Setup (code and name) in S2 order and is offered only once
+  Setup has no errors.
+- **Raw staging.** `onb_row.data` holds each cell as the raw string read (dates `yyyy-MM-dd`, numbers in round-trip
+  form); typing is redone on every check. After every upload the whole session is re-validated from staged rows, so a
+  new Setup re-checks the staged Ledger openings without their file. The sheet layout (columns found, unknown headers,
+  merged cells, row count) is kept in `onb_upload.sheet_columns`.
+- **Keys.** `onb_session`, `onb_upload` and `onb_audit` use `BranchScopedId` (brcode × 10⁷ + n). `onb_row` is keyed
+  (`upload_id`, `sheet`, `excel_row`) and `onb_issue` (`onb_id`, `issue_no`): both are rewritten on every upload, and a
+  running id would run out. Acknowledgements (not yet settable) survive a re-upload when code, sheet, row, column and
+  value are unchanged.
+- **Column lengths** are the database's, not §6's where they differ.
+- **S10b.** Heads `LP1`–`LP3` are in the list (spec 13 appropriates them; the migrated data has them). `LPA` takes no code:
+  it covers every open loan with no line in the demand.
+- **S11a.** A `PERCENTAGE` component without a Basis is a **warning**, not an error. Payroll carries `calculation_basis` but
+  does not compute from it, and the template society's percentage components have none. S11c also takes `BLOOD_GROUP`.
+- **Settings sheets** (S10a, S11b) have a third column, *Rule*, written by the template as guidance and ignored on upload.
+- **Rate bands** (S8) must not overlap within scheme, WEF and period unit.
+- **R14** is skipped while any B1 row failed pass 1, so a typing slip does not also report a false difference. Its issue
+  carries sheet `B1`. B1's references to S2 are checked only when a Setup is staged.
+- **Issue codes:** `ONB-<sheet>-001`…`012` are the generic file and row checks of §12.2 (`003` unknown column and `008`
+  unknown setting are warnings); `020` upwards are the sheet's own rules; `030` / `031` an unknown code or a ledger of the
+  wrong class; `ONB-S2-040` a ledger controlling two kinds of balance; `ONB-TALLY-R14` the trial balance.
+- **Code.** The rules are pure classes in `BusinessLogic/Onboarding/`, checkable without a database:
+  `OnboardingSchema` (every workbook, sheet and column), `OnboardingWorkbookReader`, `OnboardingValueParser`,
+  `OnboardingValidator`, `OnboardingTemplateWriter`, `OnboardingReportWriter` and `OnboardingTemplateDefaults`.
+  Multi-sheet `.xlsx` (drop-downs, frozen header, hidden `_template`) is `Utility/MultiSheetWorkbook` with
+  `ReportWorkbook.Write(IReadOnlyList<ReportSheet>)`; still no package.
+- **Deferred to the commit slice:** mapping `BULLET` to `inst_type` (0 in the live loan engine, 4 in §6).
 
 ## 16. After completion
 

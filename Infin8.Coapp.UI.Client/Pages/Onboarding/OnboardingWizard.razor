@@ -1,25 +1,30 @@
 @page "/onboarding"
 @layout Infin8.Coapp.UI.Client.Components.Layout.OnboardingLayout
+@using System.Net
+@using System.Text.Json
 @using Infin8.Coapp.Dto
 @using Infin8.Coapp.Utility
 @using Infin8.Coapp.UI.Client.Providers
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
 @attribute [Authorize]
 @rendermode InteractiveWebAssembly
 @inject HttpClient Http
+@inject IJSRuntime JSRuntime
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
-@* Spec 37: the only page a society reaches until its onboarding is complete (Program.cs onboarding gate). The steps are
-   listed but not yet active; the workbooks, checks and commit (§5–§15) come later. *@
+@* Spec 37: the only page a society reaches until its onboarding is complete (Program.cs onboarding gate). Steps 1 (Setup)
+   and 2 (Ledger openings) are built: template, upload, checks, issue list and discrepancy report. Nothing is written to
+   live tables yet; steps 3–8 show "Not available yet". The steps and their state come from api/onboarding/Session. *@
 
 <PageTitle>Society onboarding</PageTitle>
 
 <header class="bg-white border-bottom">
-    <div class="container py-3 d-flex flex-wrap align-items-center gap-3" style="max-width: 960px;">
+    <div class="container py-3 d-flex flex-wrap align-items-center gap-3" style="max-width: 1100px;">
         <div class="me-auto">
-            <h1 class="h5 mb-0">@(status?.SocietyName ?? "Society onboarding")</h1>
+            <h1 class="h5 mb-0">@(session?.SocietyName ?? "Society onboarding")</h1>
             <div class="small text-body-secondary">
                 @if (!string.IsNullOrEmpty(brCode))
                 {
@@ -37,7 +42,7 @@
     </div>
 </header>
 
-<main class="container py-4" style="max-width: 960px;">
+<main class="container py-4" style="max-width: 1100px;">
     @if (!isReady)
     {
         <p class="text-body-secondary">Loading…</p>
@@ -46,7 +51,7 @@
     {
         <div class="alert alert-danger" role="alert">@loadError</div>
     }
-    else if (status!.IsOnboardingComplete)
+    else if (session!.IsOnboardingComplete)
     {
         <div class="alert alert-success" role="status">
             Onboarding is complete for this society. The full application is available.
@@ -59,55 +64,254 @@
         <p>
             The menu, transactions and reports open once your society's opening position has been loaded and checked:
             every member, loan and deposit balance must agree with the opening balance of its ledger. Work through the
-            steps below in order.
+            steps below in order. For each step, download the template, fill it in and upload it; the checks run at once
+            and list anything to correct. Uploading again replaces the step's previous file.
         </p>
-        @if (!isAdmin)
+
+        @if (session.Message is not null)
+        {
+            <div class="alert alert-warning" role="alert">@session.Message</div>
+        }
+        else if (!isAdmin)
         {
             <div class="alert alert-warning" role="alert">
                 Only the society's Admin can carry out onboarding. Ask your Admin to sign in.
             </div>
         }
-        <div class="alert alert-info" role="status">
-            Workbook templates and uploads are not available yet. Your platform contact will tell you when they open.
-        </div>
-        <ol class="list-group list-group-numbered">
-            @foreach (var step in Steps)
+
+        @if (session.HasSession && session.CutoverDate is { } cutover && session.PositionDate is { } position)
+        {
+            <p class="small">
+                <span class="bi bi-calendar-event" aria-hidden="true"></span>
+                You start using the application on <strong>@D(cutover)</strong>. Every opening figure is the balance at the
+                close of <strong>@D(position)</strong>.
+            </p>
+        }
+
+        @if (alertMessage is not null)
+        {
+            <div class="alert @(alertOk ? "alert-success" : "alert-danger") alert-dismissible" role="alert">
+                @alertMessage
+                <button type="button" class="btn-close" aria-label="Close" @onclick="() => alertMessage = null"></button>
+            </div>
+        }
+
+        <ol class="list-unstyled d-grid gap-3 mb-4">
+            @foreach (var step in session.Steps)
             {
-                <li class="list-group-item d-flex justify-content-between align-items-start gap-3">
-                    <div class="ms-2 me-auto">
-                        <div class="fw-semibold">@step.Title</div>
-                        <div class="small text-body-secondary">@step.Description</div>
+                <li class="card">
+                    <div class="card-body">
+                        <div class="d-flex flex-wrap align-items-start gap-2">
+                            <div class="me-auto">
+                                <h3 class="h6 mb-1">@step.Step. @step.Title</h3>
+                                <div class="small text-body-secondary">@step.Description</div>
+                            </div>
+                            @if (!step.Available)
+                            {
+                                <span class="badge text-bg-light border">Not available yet</span>
+                            }
+                            else
+                            {
+                                <span class="badge @BadgeClass(step)">@BadgeText(step)</span>
+                            }
+                        </div>
+
+                        @if (step.Available && step.Workbook is { } workbook)
+                        {
+                            <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                                <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(!step.Enabled || busy)"
+                                        @onclick="() => DownloadAsync(TemplateUrl(workbook))">
+                                    <span class="bi bi-download" aria-hidden="true"></span> Download template
+                                </button>
+                                <label class="btn btn-primary btn-sm mb-0 @(!step.Enabled || busy ? "disabled" : "")">
+                                    <span class="bi bi-upload" aria-hidden="true"></span> Upload workbook
+                                    <InputFile @key="@($"{workbook}-{uploadKey}")" class="d-none" accept=".xlsx"
+                                               disabled="@(!step.Enabled || busy)" OnChange="e => UploadAsync(workbook, e)" />
+                                </label>
+                                @if (step.FileName is not null && session.CanEdit)
+                                {
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@busy"
+                                            @onclick="() => DownloadAsync(MyUploadUrl(workbook))">
+                                        <span class="bi bi-file-earmark-arrow-down" aria-hidden="true"></span> Download my upload
+                                    </button>
+                                }
+                                @if (busyWorkbook == workbook)
+                                {
+                                    <span class="spinner-border spinner-border-sm text-primary" role="status" aria-label="Checking the workbook"></span>
+                                }
+                            </div>
+                            @if (step.BlockedReason is not null)
+                            {
+                                <div class="small text-body-secondary mt-2">@step.BlockedReason</div>
+                            }
+
+                            @if (step.FileName is not null)
+                            {
+                                <div class="small mt-3">
+                                    Last upload: <strong>@step.FileName</strong>
+                                    @if (step.UploadedBy is not null)
+                                    {
+                                        <span> by @step.UploadedBy</span>
+                                    }
+                                    @if (step.UploadedAt is { } at)
+                                    {
+                                        <span> on @at.ToString("dd-MM-yyyy HH:mm")</span>
+                                    }
+                                    · @step.Rows rows · @Count(step.Errors, "error") · @Count(step.Warnings, "warning")
+                                </div>
+                                <div class="table-responsive mt-2">
+                                    <table class="table table-sm table-bordered small mb-0 w-auto">
+                                        <thead class="table-light">
+                                            <tr><th>Sheet</th><th class="text-end">Rows</th><th class="text-end">Errors</th><th class="text-end">Warnings</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var sheet in step.Sheets)
+                                            {
+                                                <tr>
+                                                    <td>@sheet.Sheet @sheet.Title</td>
+                                                    <td class="text-end">@sheet.Rows</td>
+                                                    <td class="text-end @(sheet.Errors > 0 ? "text-danger fw-semibold" : "")">@sheet.Errors</td>
+                                                    <td class="text-end @(sheet.Warnings > 0 ? "text-warning-emphasis fw-semibold" : "")">@sheet.Warnings</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                            @if (step.Errors + step.Warnings > 0)
+                            {
+                                <button type="button" class="btn btn-link btn-sm px-0 mt-2" @onclick="() => ToggleIssuesAsync(workbook)">
+                                    @(openWorkbook == workbook ? "Hide the issues" : $"Show the issues ({step.Errors + step.Warnings})")
+                                </button>
+                            }
+
+                            @if (openWorkbook == workbook)
+                            {
+                                <div class="border rounded p-2 mt-2 bg-body-tertiary">
+                                    <div class="d-flex flex-wrap gap-2 mb-2">
+                                        <select class="form-select form-select-sm w-auto" aria-label="Sheet" value="@issueSheet"
+                                                @onchange="e => FilterAsync(e.Value?.ToString(), issueSeverity)">
+                                            <option value="">Every sheet</option>
+                                            @foreach (var sheet in step.Sheets.Where(s => s.Errors + s.Warnings > 0))
+                                            {
+                                                <option value="@sheet.Sheet">@sheet.Sheet @sheet.Title</option>
+                                            }
+                                        </select>
+                                        <select class="form-select form-select-sm w-auto" aria-label="Severity" value="@issueSeverity"
+                                                @onchange="e => FilterAsync(issueSheet, e.Value?.ToString())">
+                                            <option value="">Errors and warnings</option>
+                                            <option value="E">Errors only</option>
+                                            <option value="W">Warnings only</option>
+                                        </select>
+                                    </div>
+                                    @if (issues is null)
+                                    {
+                                        <p class="small text-body-secondary mb-0">Loading…</p>
+                                    }
+                                    else if (issues.Total == 0)
+                                    {
+                                        <p class="small text-body-secondary mb-0">Nothing to show for this filter.</p>
+                                    }
+                                    else
+                                    {
+                                        <div class="table-responsive" style="max-height: 480px;">
+                                            <table class="table table-sm table-striped small mb-0 bg-white">
+                                                <thead class="table-light sticky-top">
+                                                    <tr><th>Sheet</th><th class="text-end">Row</th><th>Column</th><th>Value</th><th>Issue</th><th>How to fix</th></tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach (var issue in issues.Items)
+                                                    {
+                                                        <tr>
+                                                            <td class="text-nowrap">@issue.Sheet</td>
+                                                            <td class="text-end">@issue.ExcelRow</td>
+                                                            <td>@issue.Column</td>
+                                                            <td class="text-break">@issue.Value</td>
+                                                            <td>
+                                                                <span class="badge @(issue.Severity == "E" ? "text-bg-danger" : "text-bg-warning")">@(issue.Severity == "E" ? "Error" : "Warning")</span>
+                                                                <span class="text-body-secondary">@issue.Code</span><br />
+                                                                @issue.Message
+                                                            </td>
+                                                            <td>@issue.HowToFix</td>
+                                                        </tr>
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        @if (issues.Total > issues.Items.Count)
+                                        {
+                                            <p class="small text-body-secondary mt-2 mb-0">
+                                                Showing the first @issues.Items.Count of @issues.Total. The discrepancy report lists them all.
+                                            </p>
+                                        }
+                                    }
+                                </div>
+                            }
+                        }
                     </div>
-                    <span class="badge text-bg-secondary">Not started</span>
                 </li>
             }
         </ol>
+
+        @if (session.HasSession)
+        {
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="() => DownloadAsync(ReportUrl)">
+                    <span class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></span> Download discrepancy report
+                </button>
+                <span class="small text-body-secondary">
+                    @Count(session.Errors, "error") and @Count(session.Warnings, "warning") across the steps uploaded.
+                </span>
+            </div>
+        }
     }
 </main>
 
 @code {
-    private sealed record OnboardingStep(string Title, string Description);
+    private const long MaxWorkbookBytes = 10 * 1024 * 1024;   // spec 37 §5.1; the server checks it too
+    private const int IssuePageSize = 200;
+    private const string ReportUrl = "api/onboarding/Report";
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    // Spec 37 §3.3.
-    private static readonly OnboardingStep[] Steps =
-    [
-        new("Setup", "Chart of accounts, loan and deposit schemes, interest rates, pay offices and society settings."),
-        new("Ledger openings", "The opening trial balance as at the day before you start using the application."),
-        new("Members", "Member details, share capital, dividend payable, suspense accounts, deposits and interest payable."),
-        new("Member loans", "Principal outstanding and overdue, and interest and penal interest receivable, for every live loan."),
-        new("Fixed and recurring deposits", "Deposits, joint holders, loans on deposits and the deposits pledged for them."),
-        new("Employees", "Staff, pay structure, provident fund, staff loans and staff suspense accounts."),
-        new("Verify and tally", "Check every balance against its ledger opening and download the discrepancy report."),
-        new("Declaration and completion", "Certify the figures and complete onboarding; the full application then opens."),
-    ];
-
-    private OnboardingStatusDto? status;
+    private OnboardingSessionDto? session;
     private string brCode = string.Empty;
     private string userName = string.Empty;
     private bool isAdmin;
     private bool isReady;
     private bool loggingOut;
     private string? loadError;
+
+    private bool busy;
+    private string? busyWorkbook;
+    private int uploadKey;
+    private string? alertMessage;
+    private bool alertOk;
+
+    private string? openWorkbook;
+    private string issueSheet = "";
+    private string issueSeverity = "";
+    private OnboardingIssuePageDto? issues;
+
+    private static string TemplateUrl(string workbook) => $"api/onboarding/Template/{workbook}";
+    private static string MyUploadUrl(string workbook) => $"api/onboarding/MyUpload/{workbook}";
+    private static string D(DateTime d) => d.ToString("dd-MM-yyyy");
+    private static string Count(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}";
+
+    private static string BadgeClass(OnboardingStepDto step) => step.Status switch
+    {
+        "ERRORS" => "text-bg-danger",
+        "WARNINGS" => "text-bg-warning",
+        "OK" => "text-bg-success",
+        _ => "text-bg-secondary"
+    };
+
+    private static string BadgeText(OnboardingStepDto step) => step.Status switch
+    {
+        "ERRORS" => Count(step.Errors, "error"),
+        "WARNINGS" => Count(step.Warnings, "warning"),
+        "OK" => "Checked, no issues",
+        _ => "Not started"
+    };
 
     protected override async Task OnInitializedAsync()
     {
@@ -119,8 +323,8 @@
             brCode = userInfo.BrCode ?? string.Empty;
             userName = userInfo.Username;
             isAdmin = userInfo.Roles.Any(r => string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase));
-            status = await Http.GetFromJsonAsync<OnboardingStatusDto>("api/onboarding/Status");
-            if (status is null) loadError = "The onboarding status could not be read. Reload the page.";
+            session = await Http.GetFromJsonAsync<OnboardingSessionDto>("api/onboarding/Session");
+            if (session is null) loadError = "The onboarding status could not be read. Reload the page.";
         }
         catch
         {
@@ -130,6 +334,163 @@
         {
             isReady = true;
         }
+    }
+
+    private async Task UploadAsync(string workbook, InputFileChangeEventArgs e)
+    {
+        if (busy) return;
+        alertMessage = null;
+        if (!e.File.Name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            ShowAlert(false, "Upload the workbook as an .xlsx file. In Excel, save it as \"Excel Workbook (.xlsx)\".");
+            uploadKey++;
+            return;
+        }
+        if (e.File.Size > MaxWorkbookBytes)
+        {
+            ShowAlert(false, "The file is larger than 10 MB. Remove pictures and unused sheets, or ask your platform contact.");
+            uploadKey++;
+            return;
+        }
+        busy = true;
+        busyWorkbook = workbook;
+        try
+        {
+            using var content = new MultipartFormDataContent();
+            var file = new StreamContent(e.File.OpenReadStream(MaxWorkbookBytes));
+            file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(
+                string.IsNullOrEmpty(e.File.ContentType) ? "application/octet-stream" : e.File.ContentType);
+            content.Add(file, "file", e.File.Name);
+            using var response = await Http.PostAsync($"api/onboarding/Upload/{workbook}", content);
+            var body = await response.Content.ReadAsStringAsync();
+            OnboardingUploadResultDto? result = null;
+            try { result = JsonSerializer.Deserialize<OnboardingUploadResultDto>(body, JsonOptions); } catch (JsonException) { }
+            if (!response.IsSuccessStatusCode || result is not { Success: true })
+            {
+                ShowAlert(false, response.StatusCode == HttpStatusCode.Unauthorized
+                    ? "Your session has expired. Sign in again and upload the workbook again."
+                    : result?.Message ?? "The workbook could not be uploaded. Try again.");
+                return;
+            }
+            if (result.Session is not null) session = result.Session;
+            var step = session!.Steps.FirstOrDefault(s => s.Workbook == workbook);
+            ShowAlert(step?.Errors == 0, result.Message ?? "The workbook was uploaded.");
+            if (step is { } s && s.Errors + s.Warnings > 0) await OpenIssuesAsync(workbook);
+            else if (openWorkbook == workbook) openWorkbook = null;
+        }
+        catch (Exception ex)
+        {
+            ShowAlert(false, "The workbook could not be uploaded: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+            busyWorkbook = null;
+            uploadKey++;   // re-create the file input so the same file can be chosen again
+        }
+    }
+
+    private async Task ToggleIssuesAsync(string workbook)
+    {
+        if (openWorkbook == workbook)
+        {
+            openWorkbook = null;
+            return;
+        }
+        await OpenIssuesAsync(workbook);
+    }
+
+    private async Task OpenIssuesAsync(string workbook)
+    {
+        openWorkbook = workbook;
+        issueSheet = "";
+        issueSeverity = "";
+        await LoadIssuesAsync();
+    }
+
+    private async Task FilterAsync(string? sheet, string? severity)
+    {
+        issueSheet = sheet ?? "";
+        issueSeverity = severity ?? "";
+        await LoadIssuesAsync();
+    }
+
+    private async Task LoadIssuesAsync()
+    {
+        if (openWorkbook is null) return;
+        issues = null;
+        var workbook = openWorkbook;
+        try
+        {
+            var url = $"api/onboarding/Issues?workbook={Uri.EscapeDataString(workbook)}&take={IssuePageSize}"
+                + (issueSheet == "" ? "" : $"&sheet={Uri.EscapeDataString(issueSheet)}")
+                + (issueSeverity == "" ? "" : $"&severity={Uri.EscapeDataString(issueSeverity)}");
+            var page = await Http.GetFromJsonAsync<OnboardingIssuePageDto>(url);
+            if (openWorkbook == workbook) issues = page ?? new OnboardingIssuePageDto();
+        }
+        catch (Exception ex)
+        {
+            if (openWorkbook == workbook) issues = new OnboardingIssuePageDto();
+            ShowAlert(false, "The issues could not be read: " + ex.Message);
+        }
+    }
+
+    private async Task DownloadAsync(string url)
+    {
+        if (busy) return;
+        busy = true;
+        alertMessage = null;
+        try
+        {
+            using var response = await Http.GetAsync(url);
+            if (!response.IsSuccessStatusCode)
+            {
+                ShowAlert(false, response.StatusCode == HttpStatusCode.Unauthorized
+                    ? "Your session has expired. Sign in again to download the file."
+                    : await ReadMessageAsync(response) ?? "The file could not be downloaded.");
+                return;
+            }
+            var headers = response.Content.Headers;
+            var fileName = headers.ContentDisposition?.FileNameStar ?? headers.ContentDisposition?.FileName?.Trim('"');
+            if (string.IsNullOrWhiteSpace(fileName) || headers.ContentType?.MediaType != SingleSheetWorkbook.ContentType)
+            {
+                ShowAlert(false, "The server did not return a workbook.");
+                return;
+            }
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            await JSRuntime.InvokeVoidAsync("saveAsFile", fileName, bytes, SingleSheetWorkbook.ContentType);
+        }
+        catch (Exception ex)
+        {
+            ShowAlert(false, "The file could not be downloaded: " + ex.Message);
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private static async Task<string?> ReadMessageAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (json.RootElement.ValueKind == JsonValueKind.Object)
+                foreach (var p in json.RootElement.EnumerateObject())
+                    if (string.Equals(p.Name, "message", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
+                        return p.Value.GetString();
+        }
+        catch
+        {
+            // Not a JSON message; the caller shows its own text.
+        }
+        return null;
+    }
+
+    private void ShowAlert(bool ok, string message)
+    {
+        alertOk = ok;
+        alertMessage = message;
     }
 
     private void GoToDashboard() => Navigation.NavigateTo("/", forceLoad: true);

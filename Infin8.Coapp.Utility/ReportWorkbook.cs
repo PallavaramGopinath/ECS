@@ -6,6 +6,20 @@ namespace Infin8.Coapp.Utility;
 public record SheetCell(object? Value, int Span = 1, string? NumberFormat = null, byte[]? Image = null);
 public record SheetRow(List<SheetCell> Cells, bool Header = false, bool Emphasis = false);
 
+/// <summary>A drop-down on a cell range: <paramref name="Range"/> like <c>C2:C5000</c>, <paramref name="Source"/> a
+/// range on another sheet like <c>Lists!$A$2:$A$9</c>.</summary>
+public record SheetListValidation(string Range, string Source);
+
+/// <summary>One sheet of a multi-sheet report workbook (<see cref="ReportWorkbook.Write(IReadOnlyList{ReportSheet})"/>).</summary>
+public record ReportSheet(string Name, IReadOnlyList<string> Headings, double[] Widths, IEnumerable<SheetRow> Rows)
+{
+    public bool Landscape { get; init; }
+    public bool Hidden { get; init; }
+    /// <summary>Keep this many top rows in view while scrolling (0 = none).</summary>
+    public int FrozenRows { get; init; }
+    public IReadOnlyList<SheetListValidation> ListValidations { get; init; } = [];
+}
+
 public static class ReportWorkbook
 {
     public static byte[] Write(IEnumerable<string> headings, double[] widths, IEnumerable<SheetRow> rows) =>
@@ -13,9 +27,24 @@ public static class ReportWorkbook
 
     public static byte[] Write(IEnumerable<string> headings, double[] widths, IEnumerable<SheetRow> rows, bool landscape)
     {
-        XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-        var data = new XElement(ns + "sheetData");
         var formats = new List<(string Code, bool Bold)>();
+        var xml = BuildSheet(new ReportSheet("Report", headings.ToList(), widths, rows) { Landscape = landscape }, formats);
+        return SingleSheetWorkbook.Create("Report", xml, formats);
+    }
+
+    /// <summary>Several sheets in one workbook, sharing one styles part.</summary>
+    public static byte[] Write(IReadOnlyList<ReportSheet> sheets)
+    {
+        var formats = new List<(string Code, bool Bold)>();
+        var built = sheets.Select(s => new WorkbookSheet(s.Name, BuildSheet(s, formats), s.Hidden)).ToList();
+        return MultiSheetWorkbook.Create(built, SingleSheetWorkbook.Styles(formats));
+    }
+
+    private static string BuildSheet(ReportSheet spec, List<(string Code, bool Bold)> formats)
+    {
+        XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var widths = spec.Widths;
+        var data = new XElement(ns + "sheetData");
         var merges = new List<XElement>();
         int rowNumber = 0;
         void AddRow(SheetRow row)
@@ -52,7 +81,7 @@ public static class ReportWorkbook
             data.Add(element);
         }
         // Headings span the table and are centred over it (style 6).
-        foreach (var title in headings)
+        foreach (var title in spec.Headings)
         {
             var reference = "A" + ++rowNumber;
             if (widths.Length > 1) merges.Add(new XElement(ns + "mergeCell", new XAttribute("ref", $"{reference}:{Column(widths.Length - 1)}{rowNumber}")));
@@ -60,19 +89,29 @@ public static class ReportWorkbook
                 new XAttribute("t", "inlineStr"), new XAttribute("s", 6),
                 new XElement(ns + "is", new XElement(ns + "t", title)))));
         }
-        foreach (var row in rows) AddRow(row);
-        var sheet = new XElement(ns + "worksheet", new XElement(ns + "cols", widths.Select((w, i) =>
+        foreach (var row in spec.Rows) AddRow(row);
+        var sheet = new XElement(ns + "worksheet");
+        // Child order is fixed by the schema: sheetPr, sheetViews, cols, sheetData, mergeCells, dataValidations, pageSetup.
+        if (spec.Landscape)
+            sheet.Add(new XElement(ns + "sheetPr", new XElement(ns + "pageSetUpPr", new XAttribute("fitToPage", 1))));
+        if (spec.FrozenRows > 0)
+            sheet.Add(new XElement(ns + "sheetViews", new XElement(ns + "sheetView", new XAttribute("workbookViewId", 0),
+                new XElement(ns + "pane", new XAttribute("ySplit", spec.FrozenRows), new XAttribute("topLeftCell", "A" + (spec.FrozenRows + 1)),
+                    new XAttribute("activePane", "bottomLeft"), new XAttribute("state", "frozen")))));
+        sheet.Add(new XElement(ns + "cols", widths.Select((w, i) =>
             new XElement(ns + "col", new XAttribute("min", i + 1), new XAttribute("max", i + 1),
                 new XAttribute("width", Math.Clamp(w * 15, 12, 90)), new XAttribute("customWidth", 1)))), data);
         if (merges.Count > 0) sheet.Add(new XElement(ns + "mergeCells", new XAttribute("count", merges.Count), merges));
-        if (landscape)
-        {
-            sheet.AddFirst(new XElement(ns + "sheetPr", new XElement(ns + "pageSetUpPr", new XAttribute("fitToPage", 1))));
+        if (spec.ListValidations.Count > 0)
+            sheet.Add(new XElement(ns + "dataValidations", new XAttribute("count", spec.ListValidations.Count),
+                spec.ListValidations.Select(v => new XElement(ns + "dataValidation", new XAttribute("type", "list"),
+                    new XAttribute("allowBlank", 1), new XAttribute("showErrorMessage", 1), new XAttribute("sqref", v.Range),
+                    new XElement(ns + "formula1", v.Source)))));
+        if (spec.Landscape)
             sheet.Add(new XElement(ns + "pageSetup", new XAttribute("paperSize", 9), new XAttribute("orientation", "landscape"),
                 new XAttribute("fitToWidth", 1), new XAttribute("fitToHeight", 0)));
-        }
-        return SingleSheetWorkbook.Create("Report", sheet.ToString(SaveOptions.DisableFormatting), formats);
+        return sheet.ToString(SaveOptions.DisableFormatting);
     }
 
-    private static string Column(int n) => n < 26 ? ((char)('A' + n)).ToString() : Column(n / 26 - 1) + (char)('A' + n % 26);
+    public static string Column(int n) => n < 26 ? ((char)('A' + n)).ToString() : Column(n / 26 - 1) + (char)('A' + n % 26);
 }
