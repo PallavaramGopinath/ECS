@@ -407,6 +407,21 @@ already points at it), API `api/ecsrecovery/*` (`EcsRecoveryController`, ECS-gat
   moves part of a member's saved receipts to the excess ledger by editing the recovery voucher **in place** (spec 13 §16),
   so deleting the saved recovery reverses refunds too. Admin/Checker. Its menu row comes from `12-ecs-demand-calculation.sql`.
 
+### ECS onboarding gate (spec 37)
+
+Only the gate (spec 37 §4) is built. The workbooks, tally and commit are not. See §4.5 for where the code departs from the spec.
+
+- **Flag:** `gen_bank_name.is_onboarding_complete`, default true (`specs/ecs-extension/37-onboarding.sql`). It is deliberately
+  **not mapped** on `Gen_Bank_Name`. `OnboardingRepository` reads it with raw SQL, and a missing column, no row or a null mean
+  complete. So the code is safe before the DDL runs. Don't add the property to the entity until every database has the column.
+- **Server gate:** in `Program.cs`, right after the must-change-password block. It reads the flag live, and only for paths
+  `OnboardingGateAllows` refuses. A refused API call gets 403 with a JSON `Message`; a refused page redirects to `/onboarding`. A new
+  endpoint a gated society needs (the wizard's uploads, say) must sit under `/api/onboarding` or it is blocked.
+- **Client:** `api/Auth/me` → `UserInfoDto.IsOnboardingComplete` → the `OnboardingComplete` claim. `Login.razor` routes there, and
+  `MainLayout` hides `NavMenu`. The page is `Pages/Onboarding/OnboardingWizard.razor` (`/onboarding`) on `OnboardingLayout` (no nav);
+  its status comes from `api/onboarding/Status`.
+- To gate a branch by hand: `update gen_bank_name set is_onboarding_complete = false where brcode = '<BrCode>';`.
+
 ## Gotchas
 
 - **`Infin8.Coapp.API` is not in the solution** and is not built. It is a stale parallel host: `net9.0`,

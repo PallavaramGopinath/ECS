@@ -70,6 +70,7 @@ namespace Infin8.Coapp.Repository
         private EcsRdLoanReceiptRepository? _ecsRdLoanReceiptRepository;
         private EcsDemandRepository? _ecsDemandRepository;
         private EcsRecoveryRepository? _ecsRecoveryRepository;
+        private OnboardingRepository? _onboardingRepository;
         private LoanEligibilityRepository? _loanEligibilityRepository;
         private LoanTrnRepository? _loanTrnRepository;
         private JLDailyMarketRateRepository? _jldailyMarketRateRepository;
@@ -244,6 +245,7 @@ namespace Infin8.Coapp.Repository
         public IEcsRdLoanReceiptRepository EcsRdLoanReceipt => _ecsRdLoanReceiptRepository ??= new EcsRdLoanReceiptRepository(_context);
         public IEcsDemandRepository EcsDemand => _ecsDemandRepository ??= new EcsDemandRepository(_context);
         public IEcsRecoveryRepository EcsRecovery => _ecsRecoveryRepository ??= new EcsRecoveryRepository(_context);
+        public IOnboardingRepository Onboarding => _onboardingRepository ??= new OnboardingRepository(_context);
         public ILoanEligibilityRepository LoanEligibility => _loanEligibilityRepository ??= new LoanEligibilityRepository(_context);
         public ILoanTrnRepository LoanTrn => _loanTrnRepository ??= new LoanTrnRepository(_context);
         public IJLDailyMarketRateRepository JLDailyMarketRate => _jldailyMarketRateRepository ??= new JLDailyMarketRateRepository(_context);    

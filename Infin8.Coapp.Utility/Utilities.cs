@@ -860,6 +860,8 @@ namespace Infin8.Coapp.Utility
                         YrEndDate = Convert.ToDateTime(yrEndDateClaim),
                         CurrentDate = Convert.ToDateTime(currentDateClaim),
                         SocietyType = int.TryParse(societyTypeClaim, out var st) ? st : 0,
+                        // Spec 37: a missing or unreadable claim counts as complete.
+                        IsOnboardingComplete = !bool.TryParse(user.FindFirst("OnboardingComplete")?.Value, out var oc) || oc,
                         Roles = roles,
                         IsAuthenticated = isAuthenticated
                     };

@@ -254,7 +254,10 @@
                 }
                 using var loginResult = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>();
                 var changeRequired = loginResult?.RootElement.TryGetProperty("mustChangePassword", out var flag) == true && flag.GetBoolean();
-                NavigationManager.NavigateTo(changeRequired ? "/change-password" : "/");
+                // Spec 37 §4.3: a society that has not finished onboarding sees only the onboarding wizard.
+                var onboardingPending = loginResult?.RootElement.TryGetProperty("onboardingComplete", out var done) == true
+                    && done.ValueKind == System.Text.Json.JsonValueKind.False;
+                NavigationManager.NavigateTo(changeRequired ? "/change-password" : onboardingPending ? "/onboarding" : "/");
             }
             else
             {

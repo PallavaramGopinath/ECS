@@ -305,6 +305,22 @@ The commit sets the flag to true. The next request passes the gate.
 - `NavMenu` renders the DB-driven menu for the Admin role.
 - No re-login is needed, because the flag is read live and not from the token.
 
+### 4.5 As built (the gate only)
+
+The gate is in code. The workbooks, tally and commit are not. Where the gate differs from §4.1–§4.3:
+
+- **The flag is not mapped on `Gen_Bank_Name`.** `OnboardingRepository` reads it with raw SQL (`bool_and` over the
+  branch's rows), so the code can deploy before `37-onboarding.sql`. A missing column, no row or a null all mean
+  *complete*. After a missing-column error the read is skipped for five minutes. Nothing else is cached.
+- **The allow-list** is all of `/api/Auth` (login, refresh, me, logout, change-password), plus any non-API path whose
+  last segment has a file extension. It does not list `css`, `js`, `lib` and `favicon` one by one.
+- **The page** is `Pages/Onboarding/OnboardingWizard.razor` with `[Authorize]`, not `[Authorize(Roles = "Admin")]`. A
+  Maker or Checker of a gated society otherwise lands on "not authorised" with no way out. Instead they see the steps
+  and a note that only the Admin can do them. The header has no cut-over date yet, because nothing stores one; the
+  steps are listed as *Not started*.
+- **`api/onboarding/Status`** reads the claims' `BrCode` only. The platform roles' any-society status and the
+  Admin-only writes come with the wizard.
+
 ## 5. Workbook conventions
 
 ### 5.1 Files and sheets
