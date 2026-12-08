@@ -407,9 +407,10 @@ already points at it), API `api/ecsrecovery/*` (`EcsRecoveryController`, ECS-gat
   moves part of a member's saved receipts to the excess ledger by editing the recovery voucher **in place** (spec 13 §16),
   so deleting the saved recovery reverses refunds too. Admin/Checker. Its menu row comes from `12-ecs-demand-calculation.sql`.
 
-### ECS onboarding gate (spec 37)
+### ECS onboarding (spec 37)
 
-Only the gate (spec 37 §4) is built. The workbooks, tally and commit are not. See §4.5 for where the code departs from the spec.
+The gate (§4, departures in §4.5) and steps 1–2 (Setup and Ledger openings, departures in §15.5) are built. Workbooks 3–6, the
+tally R1–R13, Verify, the declaration and the commit are not, so **nothing is written to live tables** yet.
 
 - **Flag:** `gen_bank_name.is_onboarding_complete`, default true (`specs/ecs-extension/37-onboarding.sql`). It is deliberately
   **not mapped** on `Gen_Bank_Name`. `OnboardingRepository` reads it with raw SQL, and a missing column, no row or a null mean
@@ -421,6 +422,16 @@ Only the gate (spec 37 §4) is built. The workbooks, tally and commit are not. S
   `MainLayout` hides `NavMenu`. The page is `Pages/Onboarding/OnboardingWizard.razor` (`/onboarding`) on `OnboardingLayout` (no nav);
   its status comes from `api/onboarding/Status`.
 - To gate a branch by hand: `update gen_bank_name set is_onboarding_complete = false where brcode = '<BrCode>';`.
+- **Workbooks.** `api/onboarding/Session` (creates the session on the Admin's first visit; C = start of the claims' financial
+  year), `Template/{SETUP|LEDGERS}`, `Upload/{workbook}` (`.xlsx`, ≤ 10 MB), `MyUpload/{workbook}`, `Issues`, `Report`.
+  Writes are Admin-only and refused unless the branch is ECS and onboarding is incomplete (`OnboardingHandler`). The Setup
+  template is pre-filled from `appsettings` `Onboarding:TemplateBrCode` (default `11005`).
+- **Staging tables** `onb_session` / `onb_upload` / `onb_row` / `onb_issue` / `onb_audit` come from `37-onboarding.sql`; a
+  database without them shows a message on the page instead of failing. Cells are staged as raw strings and the whole
+  session is re-validated after every upload.
+- **Rules are pure** in `BusinessLogic/Onboarding/` (`OnboardingSchema` is the single source for sheets and columns; reader,
+  value parser, validator, template and report writers, template defaults), so they can be checked with a script and no
+  app. New workbooks go into `OnboardingSchema.Workbooks` and the handler's `Steps`.
 
 ## Gotchas
 
