@@ -28,7 +28,7 @@ namespace Infin8.Coapp.Repository
 
         // ----- recoverable sources -----
         Task<(int completed, int recovered)> GetPreviousInstalmentsAsync(decimal memId, long schemeId, DateTime asOn, string brCode);
-        Task<List<EcsLoanBalanceVM>> GetLoanBalancesAsync(decimal memId, string brCode);
+        Task<List<EcsLoanBalanceVM>> GetLoanBalancesAsync(decimal memId, DateTime asOn, string brCode);
         Task<Dictionary<decimal, string>> GetLedgerNamesAsync(IEnumerable<decimal> ledIds, string brCode);
         Task<double> GetLedgerBalanceAsync(decimal memId, decimal ledId, DateTime asOn, string brCode);
         Task<double> GetDepositBalanceAsync(decimal memId, int dmId, DateTime asOn, string brCode);

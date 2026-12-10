@@ -456,7 +456,7 @@ else
                         <div class="table-responsive">
                             <table class="table table-sm align-middle">
                                 <thead class="table-light">
-                                    <tr><th></th><th>Loan No</th><th>Purpose</th><th class="text-end">Loan OS</th><th class="text-end">Int Bal</th><th class="text-end">PI Bal</th><th class="text-end">Demand</th><th class="text-end">Prl Recovery</th><th class="text-end">Int Recovery</th><th class="text-end">PI Recovery</th></tr>
+                                    <tr><th></th><th>Loan No</th><th>Purpose</th><th class="text-end">Loan OS</th><th class="text-end">Int Bal</th><th class="text-end">PI Bal</th><th class="text-end">Int Calc</th><th class="text-end">PI Calc</th><th class="text-end">Demand</th><th class="text-end">Prl Recovery</th><th class="text-end">Int Recovery</th><th class="text-end">PI Recovery</th></tr>
                                 </thead>
                                 <tbody>
                                     @foreach (var n in nonDeductable)
@@ -465,7 +465,7 @@ else
                                         <tr class="@(moved ? "table-success" : "")">
                                             <td><input type="checkbox" class="form-check-input" checked="@(moved || selectedNonDed.Contains(n.LoanId))" disabled="@moved" @onchange="e => ToggleNonDed(n.LoanId, (bool)e.Value!)" /></td>
                                             <td>@n.LoanNo</td><td>@n.Purpose</td>
-                                            <td class="text-end">@F(n.LoanOS)</td><td class="text-end">@F(n.IntBal)</td><td class="text-end">@F(n.PIBal)</td><td class="text-end">@F(n.DemandAmount)</td>
+                                            <td class="text-end">@F(n.LoanOS)</td><td class="text-end">@F(n.IntBal)</td><td class="text-end">@F(n.PIBal)</td><td class="text-end">@F(n.IntCalc)</td><td class="text-end">@F(n.PICalc)</td><td class="text-end">@F(n.DemandAmount)</td>
                                             <td style="width:8rem"><input type="number" class="form-control form-control-sm text-end" @bind="n.PrlRecovery" disabled="@moved" /></td>
                                             <td style="width:8rem"><input type="number" class="form-control form-control-sm text-end" @bind="n.IntRecovery" disabled="@moved" /></td>
                                             <td style="width:8rem"><input type="number" class="form-control form-control-sm text-end" @bind="n.PIRecovery" disabled="@moved" /></td>
@@ -1084,20 +1084,20 @@ else
     {
         foreach (var n in nonDeductable.Where(n => selectedNonDed.Contains(n.LoanId) && !movedLoanIds.Contains(n.LoanId)))
         {
-            void Add(string status, decimal led, string? name, double amount, double cap, double od)
+            void Add(string status, decimal led, string? name, double amount, double cap, double od, double calc = 0)
             {
                 amount = Math.Min(amount, cap);
-                if (amount <= 0) return;
+                if (amount <= 0 && calc <= 0) return;
                 rows.Add(new DeductableLoanRowVM
                 {
                     Loan_Id = n.LoanId, Loan_No = n.LoanNo, Status = status, Mem_Id = member.Mem_Id, Led_Id = led,
                     Ledger_Name = name, Outstanding = amount, ODAmount = Math.Min(od, amount), Scheme_Id = n.SchemeId,
-                    Loan_SlNo = n.LoanSlNo, RowType = "NonDeductable"
+                    Loan_SlNo = n.LoanSlNo, RowType = "NonDeductable", CalcAmount = calc
                 });
             }
             Add("P", n.PrlLedId, n.PrlLedName, n.PrlRecovery, n.LoanOS, n.PrlOD);
-            Add("I", n.IntLedId, n.IntLedName, n.IntRecovery, n.IntBal, 0);
-            Add("PI", n.PILedId, n.PILedName, n.PIRecovery, n.PIBal, 0);
+            Add("I", n.IntLedId, n.IntLedName, n.IntRecovery, n.IntBal, n.IntBal - n.IntCalc, n.IntCalc);
+            Add("PI", n.PILedId, n.PILedName, n.PIRecovery, n.PIBal, n.PIBal - n.PICalc, n.PICalc);
             movedLoanIds.Add(n.LoanId);
         }
         selectedNonDed.Clear();

@@ -258,7 +258,7 @@ namespace Infin8.Coapp.BusinessLogic
             var map = await _unitOfWork.MapGeneral.GetMapGeneralAsync(brCode);
 
             // --- Loans: deductable → P / I / PI rows; others → Non-Deductable tab ---
-            var loans = await repo.GetLoanBalancesAsync(req.MemId, brCode);
+            var loans = await EcsSanctionLoanDues.LoadAsync(_unitOfWork, req.MemId, asOn, brCode);
             var deductableSchemes = await repo.GetDeductableSchemeIdsAsync(req.SchemeId, brCode);
             var ledgerNames = await repo.GetLedgerNamesAsync(
                 loans.SelectMany(l => new[] { l.PrlLed_Id, l.IntLed_Id, l.PILed_Id }), brCode);
@@ -272,20 +272,20 @@ namespace Infin8.Coapp.BusinessLogic
 
                 if (deductableSchemes.Contains(loan.Scheme_Id))
                 {
-                    void Add(string status, decimal ledId, string label, double amount, double od)
+                    void Add(string status, decimal ledId, string label, double amount, double od, double calc = 0)
                     {
                         if (amount <= 0) return;
                         result.Recoverables.Add(new DeductableLoanRowVM
                         {
                             Loan_Id = loan.Loan_Id, Loan_No = loan.Loan_No, Status = status, Mem_Id = req.MemId,
                             Led_Id = ledId, Ledger_Name = LedName(ledId, $"{loan.Scheme_Name} {label}"),
-                            Outstanding = Math.Round(amount, 2), ODAmount = Math.Round(od, 2),
+                            Outstanding = Math.Round(amount, 2), ODAmount = Math.Round(od, 2), CalcAmount = calc,
                             Scheme_Id = loan.Scheme_Id, Loan_SlNo = loan.MaxTrnSlNo, RowType = "Deductable"
                         });
                     }
                     Add("P", loan.PrlLed_Id, "Principal", loan.PrlOS, loan.PrlOD);
-                    Add("I", loan.IntLed_Id, "Interest", loan.IntOS, loan.IntOS);
-                    Add("PI", loan.PILed_Id, "Penal Interest", loan.PIBal, loan.PIBal);
+                    Add("I", loan.IntLed_Id, "Interest", loan.IntOS, loan.IntOS - loan.IntCalc, loan.IntCalc);
+                    Add("PI", loan.PILed_Id, "Penal Interest", loan.PIBal, loan.PIBal - loan.PICalc, loan.PICalc);
                 }
                 else
                 {
@@ -296,6 +296,7 @@ namespace Infin8.Coapp.BusinessLogic
                         LoanId = loan.Loan_Id, LoanNo = loan.Loan_No, SchemeId = loan.Scheme_Id, Purpose = loan.Scheme_Name,
                         LoanOS = Math.Round(loan.PrlOS, 2), PrlOD = Math.Round(loan.PrlOD, 2),
                         IntBal = Math.Round(loan.IntOS, 2), PIBal = Math.Round(loan.PIBal, 2),
+                        IntCalc = loan.IntCalc, PICalc = loan.PICalc,
                         PrlLedId = loan.PrlLed_Id, IntLedId = loan.IntLed_Id, PILedId = loan.PILed_Id,
                         PrlLedName = LedName(loan.PrlLed_Id, loan.Scheme_Name + " Principal"),
                         IntLedName = LedName(loan.IntLed_Id, loan.Scheme_Name + " Interest"),
@@ -383,7 +384,7 @@ namespace Infin8.Coapp.BusinessLogic
 
             if (scheme.IssurityMemberRequired == 1)
             {
-                var suretyLoans = await repo.GetLoanBalancesAsync(suretyMemId, brCode);
+                var suretyLoans = await repo.GetLoanBalancesAsync(suretyMemId, asOn, brCode);
                 result.SuretyOverdues = suretyLoans.Where(l => l.PrlOD > 0 || l.IntOS > 0)
                     .Select(l => new SuretyLoanOverdueVM
                     {
@@ -661,6 +662,7 @@ namespace Infin8.Coapp.BusinessLogic
             string brCode, List<string> errors)
         {
             var result = new List<DeductableLoanRowVM>();
+            var loanHeads = new HashSet<(decimal, string?)>();
             foreach (var r in vm.DeductionRows.Where(x => x.Outstanding > 0 || x.CalcAmount > 0))
             {
                 double amount = Math.Round(r.Outstanding, 2);
@@ -676,6 +678,11 @@ namespace Infin8.Coapp.BusinessLogic
                     continue;
                 }
 
+                if (r.Status is "P" or "I" or "PI" && !loanHeads.Add((r.Loan_Id, r.Status)))
+                {
+                    errors.Add($"Loan {r.Loan_No}: duplicate {r.Status} recovery.");
+                    continue;
+                }
                 DeductableLoanRowVM? source = null;
                 double cap = 0;
                 switch (r.Status)
@@ -698,7 +705,9 @@ namespace Infin8.Coapp.BusinessLogic
                             {
                                 Loan_Id = nd.LoanId, Loan_No = nd.LoanNo, Status = r.Status, Mem_Id = vm.Mem_Id,
                                 Led_Id = led, Ledger_Name = name, Scheme_Id = nd.SchemeId, Loan_SlNo = nd.LoanSlNo,
-                                ODAmount = r.Status == "P" ? nd.PrlOD : 0, RowType = "NonDeductable"
+                                ODAmount = r.Status == "P" ? nd.PrlOD : r.Status == "I" ? nd.IntBal - nd.IntCalc : nd.PIBal - nd.PICalc,
+                                CalcAmount = r.Status == "I" ? nd.IntCalc : r.Status == "PI" ? nd.PICalc : 0,
+                                RowType = "NonDeductable"
                             };
                         }
                         break;
@@ -730,6 +739,11 @@ namespace Infin8.Coapp.BusinessLogic
                     errors.Add($"Recoverable '{r.Ledger_Name}' ({r.Status}) no longer matches the member's balances. Get recoverables again.");
                     continue;
                 }
+                if (r.Status is "I" or "PI" && Math.Abs(r.CalcAmount - source.CalcAmount) > Tolerance)
+                {
+                    errors.Add($"Loan {source.Loan_No}: interest or penal accrual has changed. Get recoverables again before saving.");
+                    continue;
+                }
                 if (amount > cap + Tolerance)
                 {
                     errors.Add($"Recovery for '{source.Ledger_Name}' ({amount:0.00}) exceeds the outstanding {cap:0.00}.");
@@ -743,6 +757,29 @@ namespace Infin8.Coapp.BusinessLogic
                     Scheme_Id = source.Scheme_Id, Loan_SlNo = source.Loan_SlNo, MatchSC = source.MatchSC,
                     RowType = source.RowType
                 });
+            }
+            // Keep an accrual-only head even when the operator recovers zero of that head.
+            // Disbursement must book the full new accrual, independently of the amount collected.
+            foreach (var loanId in result.Where(r => r.Loan_Id > 0).Select(r => r.Loan_Id).Distinct().ToList())
+            {
+                foreach (var status in new[] { "I", "PI" })
+                {
+                    if (result.Any(r => r.Loan_Id == loanId && r.Status == status)) continue;
+                    var source = recov.Recoverables.FirstOrDefault(r => r.Loan_Id == loanId && r.Status == status);
+                    var nd = recov.NonDeductable.FirstOrDefault(n => n.LoanId == loanId);
+                    var calc = source?.CalcAmount ?? (status == "I" ? nd?.IntCalc : nd?.PICalc) ?? 0;
+                    if (calc <= 0) continue;
+                    result.Add(new DeductableLoanRowVM
+                    {
+                        Loan_Id = loanId, Loan_No = source?.Loan_No ?? nd?.LoanNo, Status = status,
+                        Mem_Id = vm.Mem_Id, CalcAmount = calc,
+                        Led_Id = source?.Led_Id ?? (status == "I" ? nd!.IntLedId : nd!.PILedId),
+                        Ledger_Name = source?.Ledger_Name ?? (status == "I" ? nd!.IntLedName : nd!.PILedName),
+                        Scheme_Id = source?.Scheme_Id ?? nd!.SchemeId,
+                        Loan_SlNo = source?.Loan_SlNo ?? nd!.LoanSlNo,
+                        RowType = source?.RowType ?? "NonDeductable"
+                    });
+                }
             }
             return result;
         }

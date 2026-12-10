@@ -110,11 +110,9 @@ else
             <div class="card-header bg-success-subtle d-flex align-items-center">
                 <span><i class="bi bi-check-circle me-2"></i>Disbursed — voucher <strong>@lastResult.VocNo</strong></span>
                 <div class="ms-auto d-flex gap-2">
-                    @if (postedPreview != null)
-                    {
-                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => showPosted = true"><i class="bi bi-printer me-1"></i>Print Voucher</button>
-                    }
-                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => { lastResult = null; postedPreview = null; }">Dismiss</button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => showPosted = true"><i class="bi bi-printer me-1"></i>Print Voucher</button>
+                    <a class="btn btn-sm btn-outline-secondary" href="/account-transaction-explorer">Saved vouchers</a>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => { lastResult = null; showPosted = false; }">Dismiss</button>
                 </div>
             </div>
             <div class="card-body p-0">
@@ -271,27 +269,43 @@ else
 
     <EcsSanctionDetailModal Detail="detail" OnClose="() => detail = null" />
 
-    @* ---------- Voucher preview / posted voucher ---------- *@
-    var shown = showPosted ? postedPreview : (showPreview ? preview : null);
+    @if (showPosted && lastResult is { Success: true, VocId: > 0 })
+    {
+        <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true">
+            <div class="modal-dialog modal-xl"><div class="modal-content">
+                <div class="modal-header">
+                    <h6 class="modal-title">Posted receipt and payment vouchers — @lastResult.VocNo</h6>
+                    <button type="button" class="btn-close" @onclick="CloseVoucher"></button>
+                </div>
+                <div class="modal-body">
+                    <iframe title="Printable receipt and payment vouchers" src="@($"api/loansanction/DisbursementVoucher/{lastResult.VocId}")" style="width:100%;height:65vh;border:0"></iframe>
+                </div>
+                <div class="modal-footer"><button class="btn btn-secondary" @onclick="CloseVoucher">Close</button></div>
+            </div></div>
+        </div>
+        <div class="modal-backdrop show"></div>
+    }
+
+    @* ---------- Read-only trial voucher ---------- *@
+    var shown = showPreview ? preview : null;
     @if (shown != null)
     {
-        var posted = showPosted;
         <div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,.4)">
             <div class="modal-dialog modal-xl modal-dialog-scrollable">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h6 class="modal-title">@(posted ? $"Voucher {lastResult?.VocNo}" : "Voucher preview")</h6>
+                        <h6 class="modal-title">Voucher preview</h6>
                         <button type="button" class="btn-close" @onclick="CloseVoucher"></button>
                     </div>
                     <div class="modal-body">
-                        @if (!posted && shown.Messages.Count > 0)
+                        @if (shown.Messages.Count > 0)
                         {
                             <div class="alert alert-danger small">
                                 <div class="fw-semibold mb-1">Cannot disburse:</div>
                                 <ul class="mb-0">@foreach (var m in shown.Messages) { <li>@m</li> }</ul>
                             </div>
                         }
-                        @if (!posted && shown.Warnings.Count > 0)
+                        @if (shown.Warnings.Count > 0)
                         {
                             <div class="alert alert-warning small">
                                 <ul class="mb-0">@foreach (var w in shown.Warnings) { <li>@w</li> }</ul>
@@ -302,7 +316,7 @@ else
                         <div id="disbVoucherPrint" style="font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#000">
                             <div style="text-align:center;font-weight:bold;font-size:14px">ECS Loan Disbursement Voucher</div>
                             <div style="display:flex;justify-content:space-between;margin:6px 0 10px">
-                                <span>Voucher No: <b>@(posted ? lastResult?.VocNo : "(on save)")</b></span>
+                                <span>Voucher No: <b>(on save)</b></span>
                                 <span>Date: <b>@shown.VoucherDate.ToString("dd-MM-yyyy")</b></span>
                             </div>
                             <table style="width:100%;border-collapse:collapse">
@@ -371,10 +385,7 @@ else
                     </div>
                     <div class="modal-footer">
                         <button class="btn btn-outline-secondary" @onclick="PrintVoucherAsync"><i class="bi bi-printer me-1"></i>Print</button>
-                        @if (!posted)
-                        {
-                            <button class="btn btn-success" @onclick="DisburseAsync" disabled="@(busy || !CanDisburse)"><i class="bi bi-send-check me-1"></i>Disburse</button>
-                        }
+                        <button class="btn btn-success" @onclick="DisburseAsync" disabled="@(busy || !CanDisburse)"><i class="bi bi-send-check me-1"></i>Disburse</button>
                         <button class="btn btn-outline-secondary" @onclick="CloseVoucher">Close</button>
                     </div>
                 </div>
@@ -422,7 +433,6 @@ else
     private string? previewKey;      // request fingerprint of the last clean preview
     private bool showPreview;
     private EcsDisbursementResultVM? lastResult;
-    private EcsDisbursementPreviewVM? postedPreview;
     private bool showPosted;
 
     private string? alertMessage;
@@ -665,7 +675,7 @@ else
             if (response.IsSuccessStatusCode && result is { Success: true })
             {
                 lastResult = result;
-                postedPreview = preview;
+                showPosted = true;
                 showPreview = false;
                 preview = null;
                 previewKey = null;
@@ -705,8 +715,7 @@ else
 
     private async Task PrintVoucherAsync()
     {
-        var title = showPosted && lastResult != null ? $"Voucher {lastResult.VocNo}" : "Voucher preview";
-        await JSRuntime.InvokeVoidAsync("printElement", "disbVoucherPrint", title);
+        await JSRuntime.InvokeVoidAsync("printElement", "disbVoucherPrint", "Voucher preview");
     }
 
     // =====================================================================

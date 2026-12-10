@@ -272,19 +272,20 @@ namespace Infin8.Coapp.Repository
         // Recoverable sources
         // =====================================================================
 
-        public async Task<List<EcsLoanBalanceVM>> GetLoanBalancesAsync(decimal memId, string brCode)
+        public async Task<List<EcsLoanBalanceVM>> GetLoanBalancesAsync(decimal memId, DateTime asOn, string brCode)
         {
             var rows = await (
                 from master in CSISContext.Loan_Master
                 join trn in CSISContext.Loan_Trn on master.Loan_Id equals trn.Loan_Id
                 join scheme in CSISContext.Loan_Schemes on master.Scheme_Id equals scheme.Scheme_Id
                 where master.Mem_Id == memId && !master.Loan_Delete && !master.IsAccountClosed && !trn.TrnTr_Delete
+                      && master.Voc_Status == "V" && trn.Voc_Status == "V" && trn.Trn_Date <= asOn.Date
                       && master.BrCode == brCode && trn.BrCode == brCode && scheme.BrCode == brCode
                 group new { master, trn, scheme } by new
                 {
                     master.Loan_Id, master.Loan_No, master.Scheme_Id, scheme.Scheme_Name, scheme.Loan_Type,
                     scheme.PrlLed_Id, scheme.IntLed_Id, scheme.PILed_Id,
-                    master.San_Amt, master.Roi, master.Inst_Amt,
+                    master.San_Amt, master.Roi, master.Pi, master.Inst_Amt, scheme.PI_Application,
                     scheme.Int_Application, scheme.AdoptLoanLimit, scheme.MatchShareCapital
                 } into g
                 select new EcsLoanBalanceVM
@@ -299,11 +300,13 @@ namespace Infin8.Coapp.Repository
                     PILed_Id = g.Key.PILed_Id,
                     San_Amt = g.Key.San_Amt,
                     Roi = g.Key.Roi,
+                    Pi = g.Key.Pi,
+                    PI_Application = g.Key.PI_Application,
                     Inst_Amt = g.Key.Inst_Amt,
                     Int_Application = g.Key.Int_Application,
                     AdoptLoanLimit = g.Key.AdoptLoanLimit,
                     MatchShareCapital = g.Key.MatchShareCapital,
-                    PrlOS = g.Key.San_Amt - g.Sum(x => x.trn.PrlColl_Amt),
+                    PrlOS = g.Sum(x => x.trn.Disb_Amt) - g.Sum(x => x.trn.PrlColl_Amt),
                     PrlOD = g.Sum(x => x.trn.Prl_Dem) - g.Sum(x => x.trn.PrlColl_Amt),
                     IntOS = g.Sum(x => x.trn.IntCalc_Amt) - g.Sum(x => x.trn.IntColl_Amt),
                     PIBal = g.Sum(x => x.trn.PICalc_Amt) - g.Sum(x => x.trn.PIColl_Amt),
@@ -317,8 +320,9 @@ namespace Infin8.Coapp.Repository
                 if (r.IntOS < 0) r.IntOS = 0;
                 if (r.PIBal < 0) r.PIBal = 0;
             }
-            // Keep loans with anything outstanding (principal OR interest — fixes TSIS §4 #5).
-            return rows.Where(r => r.PrlOS > 0 || r.IntOS > 0 || r.PIBal > 0).ToList();
+            // Fresh interest can remain even when principal and booked dues are zero.
+            // The sanction loader filters only after calculating that accrual.
+            return rows;
         }
 
         public async Task<(int completed, int recovered)> GetPreviousInstalmentsAsync(decimal memId, long schemeId,

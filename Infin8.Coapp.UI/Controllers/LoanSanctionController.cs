@@ -4,6 +4,8 @@ using Infin8.Coapp.UI.Controllers; // ControllerExtensions.GetUserInfoDto
 using Infin8.Coapp.Utility.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Infin8.Coapp.UI.Components;
 
 namespace Infin8.Coapp.API.Controllers
 {
@@ -37,6 +39,24 @@ namespace Infin8.Coapp.API.Controllers
             _generalHandler = generalHandler;
             _reportsHandler = reportsHandler;
             _webHostEnvironment = webHostEnvironment;
+        }
+
+        [HttpGet("DisbursementVoucher/{vocId:decimal}")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IResult> DisbursementVoucher(decimal vocId)
+        {
+            var branch = UserContext().BrCode;
+            if (!await IsEcsAsync(branch)) return Results.Forbid();
+            var voucher = await _disbursementHandler.GetPostedVoucherAsync(vocId, branch);
+            if (voucher == null || voucher.Amount <= 0 || !voucher.HasReceipt || !voucher.HasPayment)
+                return Results.Text("This posted disbursement voucher is unavailable.", statusCode: StatusCodes.Status404NotFound);
+            var amount = Math.Round((decimal)voucher.Amount, 2);
+            if (Math.Round(voucher.Total(true), 2) != amount || Math.Round(voucher.Total(false), 2) != amount)
+                return Results.Text("The posted voucher totals need review before printing.", statusCode: StatusCodes.Status409Conflict);
+            return new RazorComponentResult<PostedVoucherPrint>(new
+            {
+                Voucher = voucher, SocietyName = await _generalHandler.GetSocietyName(branch)
+            });
         }
 
         // ----- context helpers -----

@@ -30,6 +30,14 @@ namespace Infin8.Coapp.Repository
                           select new EcsBankLedgerVM { LedId = l.Led_Id, LedName = l.Led_Name }).ToListAsync();
         }
 
+        public Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode)
+        {
+            var headers = CSISContext.Fin_Voucher.Where(v => v.Voc_Type == 14
+                && CSISContext.Loan_Sanction.Any(s => s.BrCode == brCode && s.Voc_Id == v.Voc_Id
+                    && !s.LoanSanction_Delete && s.LoanSanction_Status == "C"));
+            return PostedVoucherQuery.ReadAsync(CSISContext, headers, CSISContext.Fin_Voucher_Trn, vocId, brCode);
+        }
+
         public async Task<DateTime?> GetOpenBusinessDayAsync(string brCode)
         {
             return await (from c in CSISContext.Business_Day
@@ -51,7 +59,7 @@ namespace Infin8.Coapp.Repository
             var ids = sanctionIds.Distinct().ToList();
             return await (from t in CSISContext.Loan_Sanction_Trn
                           where ids.Contains(t.LoanSanction_Id) && !t.LoanSanctionTr_Delete
-                                && t.ReceiptItem > 0 && t.BrCode == brCode
+                                && (t.ReceiptItem > 0 || t.CalcAmount > 0) && t.BrCode == brCode
                           orderby t.LoanSanction_Id, t.SlNo
                           select t).ToListAsync();
         }

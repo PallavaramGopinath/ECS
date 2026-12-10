@@ -27,6 +27,9 @@ namespace Infin8.Coapp.BusinessLogic
         public Task<List<EcsBankLedgerVM>> GetBankLedgersAsync(string brCode) =>
             _unitOfWork.EcsLoanDisbursement.GetBankLedgersAsync(brCode);
 
+        public Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode) =>
+            _unitOfWork.EcsLoanDisbursement.GetPostedVoucherAsync(vocId, brCode);
+
         public async Task<EcsDisbursementPreviewVM> PreviewAsync(EcsDisbursementRequestVM request, EcsUserContextVM ctx)
         {
             var build = await BuildAsync(request, ctx, null);
@@ -153,7 +156,14 @@ namespace Infin8.Coapp.BusinessLogic
             var ledgers = await repo.GetLedgersAsync(ledgerIds, brCode);
             var recoveredLoanIds = lines.Where(l => l.Loan_Id > 0 && IsLoanStatus(l.Status)).Select(l => l.Loan_Id).Distinct().ToList();
             var loanNos = await repo.GetLoanNumbersAsync(recoveredLoanIds, brCode);
-            var prlOs = await repo.GetPrincipalOutstandingAsync(recoveredLoanIds, brCode);
+            var recoveredDues = new Dictionary<decimal, EcsLoanBalanceVM>();
+            var ownedLoans = new HashSet<(decimal MemberId, decimal LoanId)>();
+            foreach (var memId in sanctions.Select(s => s.Mem_Id).Distinct())
+                foreach (var loan in await EcsSanctionLoanDues.LoadAsync(_unitOfWork, memId, date, brCode))
+                {
+                    recoveredDues[loan.Loan_Id] = loan;
+                    ownedLoans.Add((memId, loan.Loan_Id));
+                }
             var depositLedgers = await repo.GetDepositLedgersAsync(brCode);
             var shareCapitalLedId = await repo.GetShareCapitalLedgerAsync(brCode);
 
@@ -190,6 +200,20 @@ namespace Infin8.Coapp.BusinessLogic
                         msg.Add($"Sanction {sid}: scheme {scheme.Scheme_Name} is not an ECS loan scheme.");
                     if (scheme.PrlLed_Id <= 0 || !ledgers.ContainsKey(scheme.PrlLed_Id))
                         msg.Add($"Sanction {sid}: scheme {scheme.Scheme_Name} has no principal ledger.");
+                }
+
+                foreach (var group in sLines.Where(l => IsLoanStatus(l.Status)).GroupBy(l => l.Loan_Id))
+                {
+                    var dues = recoveredDues.GetValueOrDefault(group.Key);
+                    var heads = group.GroupBy(l => l.Status).ToDictionary(g => g.Key!, g => g.ToList());
+                    double Collected(string status) => heads.GetValueOrDefault(status)?.Sum(l => l.ReceiptItem) ?? 0;
+                    double Calculated(string status) => heads.GetValueOrDefault(status)?.Sum(l => l.CalcAmount) ?? 0;
+                    if (dues == null || !ownedLoans.Contains((s.Mem_Id, group.Key)) || group.Any(l => l.Mem_Id != s.Mem_Id) || heads.Values.Any(h => h.Count != 1)
+                        || Math.Abs(Calculated("I") - dues.IntCalc) > Tolerance
+                        || Math.Abs(Calculated("PI") - dues.PICalc) > Tolerance
+                        || Collected("P") > dues.PrlOS + Tolerance || Collected("I") > dues.IntOS + Tolerance
+                        || Collected("PI") > dues.PIBal + Tolerance)
+                        msg.Add($"Sanction {sid}: loan {loanNos.GetValueOrDefault(group.Key)} dues or accrual have changed. Modify the sanction first.");
                 }
 
                 foreach (var l in sLines)
@@ -258,6 +282,7 @@ namespace Infin8.Coapp.BusinessLogic
             void AddVoucherLine(decimal sid, decimal ledId, double rpt, double pmt, string status, decimal memId,
                 decimal loanId, string narr)
             {
+                if (Math.Abs(rpt) < Tolerance && Math.Abs(pmt) < Tolerance) return;
                 posting.VoucherTrns.Add(new Fin_Voucher_Trn
                 {
                     Voc_Trn_Id = alloc?.NextVocTrnId() ?? 0,
@@ -416,6 +441,7 @@ namespace Infin8.Coapp.BusinessLogic
                 {
                     var oldLoanId = g.Key;
                     var oldLoanNo = loanNos.GetValueOrDefault(oldLoanId) ?? oldLoanId.ToString();
+                    var dues = recoveredDues.GetValueOrDefault(oldLoanId);
                     double p = Math.Round(g.Where(l => l.Status == "P").Sum(l => l.ReceiptItem), 2);
                     double i = Math.Round(g.Where(l => l.Status == "I").Sum(l => l.ReceiptItem), 2);
                     double pi = Math.Round(g.Where(l => l.Status == "PI").Sum(l => l.ReceiptItem), 2);
@@ -426,6 +452,12 @@ namespace Infin8.Coapp.BusinessLogic
                         Demand_Id = zeroId,
                         Trn_Status = "R",
                         Trn_Date = date,
+                        IntCalc_Amt = dues?.IntCalc ?? 0,
+                        IntCalc_Date = date,
+                        PICalc_Amt = dues?.PICalc ?? 0,
+                        PICalc_Date = dues != null && EcsInterestCalculator.PenalApplies(dues.PI_Application) ? date : null,
+                        Soc_Roi = dues?.Roi ?? 0,
+                        SocPI_Rate = dues?.Pi ?? 0,
                         PrlColl_Amt = p,
                         IntColl_Amt = i,
                         PIColl_Amt = pi,
@@ -438,7 +470,8 @@ namespace Infin8.Coapp.BusinessLogic
                         BrCode = brCode,
                         Voc_Status = "V"
                     });
-                    if (p > 0 && prlOs.TryGetValue(oldLoanId, out var os) && os - p <= Tolerance)
+                    if (dues != null && dues.PrlOS - p <= Tolerance
+                        && dues.IntOS - i <= Tolerance && dues.PIBal - pi <= Tolerance)
                         posting.LoansToClose.Add(oldLoanId);
 
                     foreach (var l in g)

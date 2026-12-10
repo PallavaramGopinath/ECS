@@ -452,3 +452,33 @@ No automated tests. `dotnet build Infin8.Coapp.sln`, run, log in to branch `1100
 - `ListSanctions` rows now also carry `TotalReceiptAmount` and `SuretyMemberNo`.
 - Menu row: `10-ecs-loan-disbursement.sql` (not applied by the code).
 
+
+### 13.3 Sanction recovery interest and penal accrual (10 December 2026)
+
+- Sanction previews and saves now share the ECS receipt balance/accrual rules via
+  `EcsLoanDuesCalculator` and `EcsSanctionLoanDues`. Only valid, non-deleted transactions and
+  society rate rows of the authenticated branch, through the business day, participate.
+  Principal outstanding is disbursed principal less collections; interest and penal use
+  their respective last calculation dates through the day before the business day.
+- Deductable `I` / `PI` recovery amounts include booked dues plus fresh accrual. `CalcAmount`
+  stores only fresh accrual. Non-deductable balances and default recoveries include the same
+  accrual; their fresh amounts are also visible and carried by **Add to Recovery**.
+- Sanction save remains a reservation: it does not change `loan_trn`. Save rechecks accrual,
+  and retains an accrual-only head when the operator collects zero of that head.
+  Disbursement rechecks the saved accrual and writes `IntCalc_Amt` / `PICalc_Amt`, calculation
+  dates and rates on the recovered loan's `R` row in the same transaction as collections.
+  Penal dates are stamped only for `pi_application` 2 or 3. The loan closes only when
+  principal, interest and penal balances are all cleared. Old sanctions without these
+  accrual figures must be refreshed and saved again.
+- After commit, the disbursement page opens issued receipt/payment vouchers from the saved
+  voucher ID and authenticated branch. The shared print view produces customer and office
+  audit copies with committed numbers, lines and bank references. Reprint is read-only;
+  previous vouchers can also be reopened from the Account Transaction Explorer.
+
+Verification example (read-only, branch 1429, business day 20 November 2026): loan 11003484,
+principal ₹612,000, ROI 10%, interest from 1 November through 19 November inclusive (19 days):
+`ROUND(612000 × 10 × 19 / 36500) = ₹3,186`. No principal or booked interest overdue, so penal
+is ₹0; total to recover is ₹615,186. Verification also covered the non-deductable route,
+partial recovery without closure, stale/duplicate heads, 2% penal on overdue principal,
+mid-period clearance of overdue and a repeated calculation on the same date. These checks
+constructed postings in memory; no banking entries were committed.

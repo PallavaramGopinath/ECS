@@ -89,7 +89,10 @@ namespace Infin8.Coapp.Dto
         public string? Purpose { get; set; }
         public double LoanOS { get; set; }
         public double PrlOD { get; set; }
+        /// <summary>Booked dues plus fresh accrual through business date minus one.</summary>
         public double IntBal { get; set; }
+        public double IntCalc { get; set; }
+        public double PICalc { get; set; }
         public double PIBal { get; set; }
         public decimal PrlLedId { get; set; }
         public decimal IntLedId { get; set; }
@@ -192,6 +195,10 @@ namespace Infin8.Coapp.Dto
         public decimal IntLed_Id { get; set; }
         public decimal PILed_Id { get; set; }
         public double San_Amt { get; set; }
+        public double Pi { get; set; }
+        public int PI_Application { get; set; }
+        public double IntCalc { get; set; }
+        public double PICalc { get; set; }
         public double Roi { get; set; }
         public double Inst_Amt { get; set; }
         public int Int_Application { get; set; }

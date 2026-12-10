@@ -7,9 +7,10 @@ namespace Infin8.Coapp.Repository
     public interface IEcsLoanDisbursementRepository
     {
         Task<List<EcsBankLedgerVM>> GetBankLedgersAsync(string brCode);
+        Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode);
         Task<DateTime?> GetOpenBusinessDayAsync(string brCode);
         Task<List<Loan_Sanction>> GetSanctionsAsync(IEnumerable<decimal> sanctionIds, string brCode);
-        /// <summary>Recoverable lines (receiptitem &gt; 0, not deleted) of the given sanctions.</summary>
+        /// <summary>Recoverable lines (receiptitem or calcamount &gt; 0, not deleted) of the given sanctions.</summary>
         Task<List<Loan_Sanction_Trn>> GetRecoverableLinesAsync(IEnumerable<decimal> sanctionIds, string brCode);
         Task<Dictionary<long, Loan_Schemes>> GetSchemesAsync(IEnumerable<long> schemeIds, string brCode);
         Task<Dictionary<decimal, (string? MemberNo, string? PerNo, string? Name)>> GetMembersAsync(IEnumerable<decimal> memIds, string brCode);
