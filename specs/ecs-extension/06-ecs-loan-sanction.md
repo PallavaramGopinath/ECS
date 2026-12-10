@@ -36,7 +36,8 @@ The Blazor app splits these into two pages.
 
    ECSLoanSanction is built by **extending and renaming this slice**, not by creating a parallel one.
 2. **Pay details are typed in by hand** for each sanction, from the member's salary certificate,
-   exactly as in WinForms.
+   exactly as in WinForms. Members are not society employees; their salary is not in `pay_slip`.
+   The **Fetch from payroll** button is removed (decision, 2026-12-10).
 3. **Recoverables are fixed at sanction.** These are old-loan outstanding, share-capital shortfall,
    due-to balances, manual deductions and pending deposits. They are stored in `loan_sanction_trn`;
    the disbursement page only posts them.
@@ -325,7 +326,11 @@ return (from.AddMonths(m) > to || to.Day < from.Day) ? m - 1 : m;
 
 ### 3.9 Scheme facts shown read-only (`FillLoanSchemeDetailsInGrid`)
 - Demand frequency and interest frequency: 1 Monthly, 4 Quarterly, 6 Half-yearly, 12 Annual.
-- PI application: 1 = on principal OD, otherwise on P + I OD.
+- Interest application (`loan_schemes.int_application`): 1 = On Non-Overdue Principal,
+  2 = On Principal Outstanding; other values = Not Specified.
+- PI application: 0 / unset or 1 = No Penal Applied, 2 = On Principal Overdue,
+  3 = On Principal and Interest Overdue; other values = Not Specified. Corrected 2026-12-10
+  to match Loan Products and the ECS interest calculator.
 - IOD application: 1 = EMI not applied.
 - Advance principal: 1 = do not raise the principal demand.
 - Match SC: 1, 2 or 3.
@@ -427,7 +432,7 @@ If `maxNow > maxSnap`, add the message `"Subsequent transaction made in loan acc
 |---|---|---|
 | ECS gate (`isReady`, `InstitutionType.ECS`) | Have | Keep. Add the **server-side** check (§7.3). |
 | Member + surety lookup, DOB / DOR | Have | Add the retirement-age / service-months rule (§3.6) |
-| Pay details | Have (prefilled from `Pay_Slip`) | Manual entry is the default. The prefill can stay as an optional *Fetch from payroll* button (§13). |
+| Pay details | Manual entry from salary certificate | No payroll prefill; ECS members are not society employees (decision, 2026-12-10). |
 | Scheme list | Partial: `Loan_Type 1` | Switch to 10/11/12 via `LoanCategoryPolicy` |
 | Scheme defaults, ROI / PI | Have | Make sure ROI/PI come from `Loan_Roi_Template` as of the sanction date |
 | Scheme facts grid | Have | n/a |
@@ -832,8 +837,8 @@ There are no automated tests. Run `dotnet run --project Infin8.Coapp.UI` and use
 3. **Surety share capital raising the member's requirement** (§4 #9). Is this intended?
 4. **Loan-limit enforcement** (§3.11). Should it be enforced when `AdoptLoanLimit = 1`? TSIS only
    displayed it.
-5. **Payroll prefill.** Should the existing `Pay_Slip` prefill stay as an optional button? Default
-   is manual entry only.
+5. **Payroll prefill — resolved 2026-12-10.** Remove the button. The user enters salary details
+   from the member's salary certificate; members are not society employees.
 6. **Sanction authority / approval reference** (preliminary spec §8). Do we need a resolution no. and
    date on the sanction? That would mean additive columns.
 7. **Global MAX+1 IDs.** `loan_sanction` IDs are global, not per-branch. Is that acceptable?

@@ -230,7 +230,18 @@ namespace Infin8.Coapp.BusinessLogic
             {
                 new() { Caption = "Principal Demand Frequency", Content = Freq(s.Dem_Frequency) },
                 new() { Caption = "Interest Frequency",         Content = Freq(s.Int_Frequency) },
-                new() { Caption = "Penal Interest Applied",     Content = s.PI_Application == 1 ? "On Principal Overdue" : "On Principal and Interest Overdue" },
+                new() { Caption = "Interest Application",       Content = s.Int_Application switch { 1 => "On Non-Overdue Principal", 2 => "On Principal Outstanding", _ => "Not Specified" } },
+                new()
+                {
+                    Caption = "Penal Interest Applied",
+                    Content = s.PI_Application switch
+                    {
+                        0 or 1 => "No Penal Applied",
+                        2 => "On Principal Overdue",
+                        3 => "On Principal and Interest Overdue",
+                        _ => "Not Specified"
+                    }
+                },
                 new() { Caption = "EMI Interest Applied",       Content = s.IOD_Application == 1 ? "EMI not Applied" : "EMI Applied" },
                 new() { Caption = "Advance Principal",          Content = s.Adv_Prl_Application == 1 ? "Do not raise Principal Demand" : "Raise Principal Demand" },
                 new() { Caption = "Match Share Capital",        Content = s.MatchShareCapital switch { 1 => "Member and Surety", 2 => "Member only", 3 => "Not required", _ => "-" } },

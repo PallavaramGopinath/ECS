@@ -183,9 +183,6 @@ else
                                     <tr class="table-light"><th class="fw-normal">Net Salary</th><td class="text-end fw-bold">@F(grossPay - totalDeductions)</td></tr>
                                 </tbody>
                             </table>
-                            <button class="btn btn-outline-secondary btn-sm" @onclick="FetchPayroll" disabled="@(!member.Found || busy)">
-                                <i class="bi bi-download me-1"></i>Fetch from payroll
-                            </button>
                         </div>
                         <div class="col-md-6">
                             <h6>Service</h6>
@@ -792,21 +789,6 @@ else
         {
             busy = false;
         }
-    }
-
-    private async Task FetchPayroll()
-    {
-        var pay = await _httpClient.GetFromJsonAsync<EcsPayDetailsVM>($"api/loansanction/GetPayDetails/{member.Mem_Id}/{brCode}");
-        if (pay is not { Found: true })
-        {
-            ShowAlert(false, "No payslip found for this member.");
-            return;
-        }
-        basicPay = pay.BasicPay;
-        grossPay = pay.GrossPay;
-        societyDeduction = pay.SocietyDeduction;
-        totalDeductions = pay.TotalDeductions;
-        MarkStale();
     }
 
     private void OnBasicPayChanged() => MarkStale(); // basic pay drives the deposit demand

@@ -175,9 +175,8 @@ Penal is charged only when an overdue exists. A segment where the base is ≤ 0 
 | 2 | Principal overdue = max(0, Σ Prl_Dem − Σ PrlColl) | `Pi` |
 | 3 | Principal overdue + interest overdue (Σ IntCalc − Σ IntColl, booked interest only; the interest now being calculated is excluded) | `Pi` |
 
-Note that `EcsLoanSanctionHandler.cs:215` labels `PI_Application 1` as "On Principal Overdue". That label is
-wrong. The meaning above matches the Loan Products screen (`LoanProductsCreate.razor:329`), which is the one to
-follow.
+The sanction Scheme Details display was corrected on 2026-12-10 to use this mapping,
+matching the Loan Products screen (`LoanProductsCreate.razor`) and the ECS interest calculator.
 
 ### 6.5 Do not reuse these as-is (known bugs found while studying the code)
 
