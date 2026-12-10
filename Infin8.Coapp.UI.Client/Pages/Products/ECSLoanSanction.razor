@@ -96,11 +96,11 @@ else
         </div>
     </div>
 
-    @if (MissingRequiredSurety)
+    @if (CanAddSurety)
     {
         <fieldset class="alert alert-warning" disabled="@busy">
-            <legend class="float-none w-auto fs-6 fw-semibold mb-1">Surety required</legend>
-            <p class="mb-2">Assign a surety to this member before saving the loan sanction.</p>
+            <legend class="float-none w-auto fs-6 fw-semibold mb-1">@(MissingRequiredSurety ? "Surety required" : "Add Surety")</legend>
+            <p class="mb-2">This member has no registered surety. Find and save a surety to update the member's record.</p>
             @if (searchingForSurety)
             {
                 <MemberSearchComponent SuretyFor="@member.Mem_Id" OnMemberSelected="SelectSurety" />
@@ -682,6 +682,7 @@ else
     private double LoanBalance => loanAmount - TotalRecoverable;
     private double ExistingDemand => nonDeductable.Where(n => !movedLoanIds.Contains(n.LoanId)).Sum(n => n.DemandAmount);
     private bool HasService => member.Found && member.ServiceInMonths > 0;
+    private bool CanAddSurety => member.Found && member.SuretyMem_Id <= 0 && !savedThisEntry;
     private bool MissingRequiredSurety => defaults?.IsSuretyRequired == true && member.SuretyMem_Id <= 0;
     private bool CanSave => !busy && !savedThisEntry && HasService && schemeId > 0 && !recoverablesStale && recov != null
                             && eligibility?.IsEligible == true && LoanBalance > 0 && !MissingRequiredSurety && !SuretyHasBlockingOverdue;
@@ -794,7 +795,7 @@ else
 
     private async Task SaveSuretyAsync()
     {
-        if (busy || !MissingRequiredSurety || selectedSurety == null) return;
+        if (busy || !CanAddSurety || selectedSurety == null) return;
         busy = true;
         try
         {
@@ -816,8 +817,15 @@ else
             shareCapitalChoices.Clear();
             editingShareCapital = null;
             selectedSurety = null;
+            searchingForSurety = false;
             ShowAlert(result.Message == null, result.Message ?? $"Surety {member.SuretyMemberNo} saved.");
-            await RefreshRecoverablesAsync(keepChosenRows: !recoverablesStale);
+            if (schemeId > 0)
+                await RefreshRecoverablesAsync(keepChosenRows: !recoverablesStale);
+            else
+            {
+                MarkStale();
+                ClearSurety();
+            }
         }
         catch (HttpRequestException)
         {
