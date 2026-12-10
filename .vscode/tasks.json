@@ -2,6 +2,21 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "run ECS (http 5247)",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["run", "--project", "${workspaceFolder}/Infin8.Coapp.UI", "--no-launch-profile"],
+      "options": {
+        "cwd": "${workspaceFolder}/Infin8.Coapp.UI",
+        "env": { "ASPNETCORE_ENVIRONMENT": "Development", "ASPNETCORE_URLS": "http://localhost:5247" }
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "base": "$msCompile",
+        "background": { "activeOnStart": true, "beginsPattern": "^.*Building.*$", "endsPattern": "Now listening on:.*5247" }
+      }
+    },
+    {
       "label": "build",
       "type": "process",
       "command": "dotnet",

@@ -26,7 +26,7 @@ internal static class PostedVoucherQuery
                                     select new DtoVoucherTrn
                                     {
                                         Voc_Trn_Id = t.Voc_Trn_Id, Voc_Trn_Type = t.Voc_Trn_Type, Led_Id = t.Led_Id, Led_Name = ledger.Led_Name,
-                                        Voc_Narr = t.Voc_Narr, Voc_Rpt = t.Voc_Rpt, Voc_Pmt = t.Voc_Pmt
+                                        Voc_Narr = t.Voc_Narr, Voc_Rpt = t.Voc_Rpt, Voc_Pmt = t.Voc_Pmt, Status = t.Status
                                     }).ToList(),
                     BankReferences = (from b in db.Fin_Voucher_Bank
                                       where b.Voc_Id == v.Voc_Id && b.BrCode == brCode && !b.Fvb_Delete && b.Voc_Status == "V"
@@ -35,7 +35,7 @@ internal static class PostedVoucherQuery
                                       {
                                           LedId = b.Led_Id, BankName = b.Fvb_Bank_Name, Amount = b.Fvb_Amount,
                                           ChequeNo = b.Fvb_Cheque_No, ChequeDate = b.Fvb_Cheque_Date,
-                                          IsReceipt = v.Voc_Type != 2 && b.Fvb_Bank_Mode == "C"
+                                          IsReceipt = v.Voc_Type != 14 && v.Voc_Type != 2 && b.Fvb_Bank_Mode == "C"
                                       }).ToList()
                 }).SingleOrDefaultAsync();
     }

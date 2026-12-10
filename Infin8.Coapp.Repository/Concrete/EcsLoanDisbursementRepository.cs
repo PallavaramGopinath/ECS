@@ -58,7 +58,7 @@ namespace Infin8.Coapp.Repository
         {
             var ids = sanctionIds.Distinct().ToList();
             return await (from t in CSISContext.Loan_Sanction_Trn
-                          where ids.Contains(t.LoanSanction_Id) && !t.LoanSanctionTr_Delete
+                          where ids.Contains(t.LoanSanction_Id) && !t.LoanSanctionTr_Delete && t.Voc_Status == "V"
                                 && (t.ReceiptItem > 0 || t.CalcAmount > 0) && t.BrCode == brCode
                           orderby t.LoanSanction_Id, t.SlNo
                           select t).ToListAsync();
@@ -182,23 +182,25 @@ namespace Infin8.Coapp.Repository
 
         public async Task<EcsDisbursementIdAllocator> CreateIdAllocatorAsync(string brCode)
         {
-            // Ids are branch-prefixed (brcode + 7-digit serial, e.g. 110050006354), so MAX is taken within
-            // the branch and never below the branch's zero id (brcode + 0000000).
+            // Imported rows can retain another branch's numeric prefix. Allocate in this
+            // branch's seven-digit namespace, counting EVERY occupied primary key there
+            // (including legacy rows tagged with another BrCode). Never renumber old rows.
             decimal zero = BranchScopedId.Floor(brCode);
+            decimal limit = zero + BranchScopedId.MaxRunningNumber;
             decimal Floor(decimal? v) => Math.Max(v ?? 0, zero);
 
             return new EcsDisbursementIdAllocator(CSISContext, brCode)
             {
-                VocId = Floor(await CSISContext.Fin_Voucher.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Voc_Id)),
-                VocTrnId = Floor(await CSISContext.Fin_Voucher_Trn.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Voc_Trn_Id)),
-                FvbId = Floor(await CSISContext.Fin_Voucher_Bank.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Fvb_Id)),
-                LoanId = Floor(await CSISContext.Loan_Master.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Loan_Id)),
-                DisbId = Floor(await CSISContext.Loan_Disb.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Disb_Id)),
-                InstId = Floor(await CSISContext.Loan_Inst.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Inst_Id)),
-                RoiId = Floor(await CSISContext.Loan_Roi.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Roi_Id)),
-                LoanTrnId = Floor(await CSISContext.Loan_Trn.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Trn_Id)),
-                MemTrnId = Floor(await CSISContext.Mem_Trn.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Mem_Trn_Id)),
-                DepositTrnId = Floor(await CSISContext.Deposit_Trn.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Trn_Id)),
+                VocId = Floor(await CSISContext.Fin_Voucher.Where(x => x.Voc_Id >= zero && x.Voc_Id <= limit).MaxAsync(x => (decimal?)x.Voc_Id)),
+                VocTrnId = Floor(await CSISContext.Fin_Voucher_Trn.Where(x => x.Voc_Trn_Id >= zero && x.Voc_Trn_Id <= limit).MaxAsync(x => (decimal?)x.Voc_Trn_Id)),
+                FvbId = Floor(await CSISContext.Fin_Voucher_Bank.Where(x => x.Fvb_Id >= zero && x.Fvb_Id <= limit).MaxAsync(x => (decimal?)x.Fvb_Id)),
+                LoanId = Floor(await CSISContext.Loan_Master.Where(x => x.Loan_Id >= zero && x.Loan_Id <= limit).MaxAsync(x => (decimal?)x.Loan_Id)),
+                DisbId = Floor(await CSISContext.Loan_Disb.Where(x => x.Disb_Id >= zero && x.Disb_Id <= limit).MaxAsync(x => (decimal?)x.Disb_Id)),
+                InstId = Floor(await CSISContext.Loan_Inst.Where(x => x.Inst_Id >= zero && x.Inst_Id <= limit).MaxAsync(x => (decimal?)x.Inst_Id)),
+                RoiId = Floor(await CSISContext.Loan_Roi.Where(x => x.Roi_Id >= zero && x.Roi_Id <= limit).MaxAsync(x => (decimal?)x.Roi_Id)),
+                LoanTrnId = Floor(await CSISContext.Loan_Trn.Where(x => x.Trn_Id >= zero && x.Trn_Id <= limit).MaxAsync(x => (decimal?)x.Trn_Id)),
+                MemTrnId = Floor(await CSISContext.Mem_Trn.Where(x => x.Mem_Trn_Id >= zero && x.Mem_Trn_Id <= limit).MaxAsync(x => (decimal?)x.Mem_Trn_Id)),
+                DepositTrnId = Floor(await CSISContext.Deposit_Trn.Where(x => x.Trn_Id >= zero && x.Trn_Id <= limit).MaxAsync(x => (decimal?)x.Trn_Id)),
             };
         }
 

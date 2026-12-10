@@ -1,0 +1,64 @@
+@using Infin8.Coapp.Dto
+
+@if (Calculation is { } capital)
+{
+    <section class="border rounded p-3 my-3" aria-label="Share-capital calculation">
+        <h6>Share-capital calculation</h6>
+        <div class="small text-muted mb-2">Business date @capital.BusinessDate.ToString("dd-MM-yyyy") · Setup revision @capital.SetupRevision · Nearest ₹10, midpoint upwards</div>
+        @if (capital.NoMatchingReason != null)
+        {
+            <div class="alert alert-info py-2">@capital.NoMatchingReason</div>
+        }
+        <div class="table-responsive">
+            <table class="table table-sm small mb-2">
+                <thead><tr><th scope="col">Selected existing loan</th><th scope="col">Purpose</th><th scope="col" class="text-end">Principal outstanding</th>
+                    @if (capital.RuleVersion >= 2)
+                    {
+                        <th scope="col" class="text-end">Principal recovered from proceeds</th><th scope="col" class="text-end">Principal remaining in base</th>
+                    }
+                </tr></thead>
+                <tbody>
+                    @if (capital.Loans.Count == 0)
+                    {
+                        <tr><td colspan="@(capital.RuleVersion >= 2 ? 5 : 3)" class="text-muted">No posted principal outstanding under selected purposes.</td></tr>
+                    }
+                    @foreach (var loan in capital.Loans)
+                    {
+                        <tr><td>@loan.LoanNo
+                            @if (capital.RuleVersion >= 2 && loan.PrincipalOutstanding > 0 && loan.RemainingPrincipal == 0)
+                            { <div class="small text-muted">Fully recovered; excluded from base</div> }
+                        </td><td>@loan.SchemeName</td><td class="text-end">@Money(loan.PrincipalOutstanding)</td>
+                            @if (capital.RuleVersion >= 2)
+                            { <td class="text-end">@Money(loan.PrincipalRecovery)</td><td class="text-end">@Money(loan.RemainingPrincipal)</td> }
+                        </tr>
+                    }
+                    <tr class="fw-semibold"><td colspan="@(capital.RuleVersion >= 2 ? 4 : 2)">@(capital.RuleVersion >= 2 ? "Selected principal remaining after recovery" : "Selected existing principal")</td><td class="text-end">@Money(capital.SelectedPrincipalOutstanding)</td></tr>
+                    <tr><td colspan="@(capital.RuleVersion >= 2 ? 4 : 2)">Current gross loan</td><td class="text-end">@Money(capital.CurrentLoanAmount)</td></tr>
+                    <tr><td colspan="@(capital.RuleVersion >= 2 ? 4 : 2)">Qualifying base × @capital.Percentage.ToString("0.##")%</td><td class="text-end">@Money(capital.QualifyingBase)</td></tr>
+                    <tr><td colspan="@(capital.RuleVersion >= 2 ? 4 : 2)">Requirement before ₹10 rounding</td><td class="text-end">@capital.RawRequirement.ToString("N2")</td></tr>
+                    <tr class="fw-semibold"><td colspan="@(capital.RuleVersion >= 2 ? 4 : 2)">Total Required Share Capital</td><td class="text-end">@Money(capital.RequiredCapital)</td></tr>
+                </tbody>
+            </table>
+            <table class="table table-sm small mb-0">
+                <thead><tr><th scope="col">Person</th><th scope="col" class="text-end">Held share capital</th><th scope="col" class="text-end">Additional Share Capital to Recover</th></tr></thead>
+                <tbody>
+                    <tr><td>Member</td><td class="text-end">@Money(capital.MemberHeldCapital)</td><td class="text-end">@Money(capital.RuleVersion >= 3 ? capital.MemberRecoveryAmount : capital.MemberShortfall)</td></tr>
+                    @if (capital.SuretyId > 0)
+                    {
+                        <tr><td>Surety @(capital.MatchShareCapital == 1 && capital.CurrentSchemeSelected ? "(matching)" : "(no matching deduction)")</td><td class="text-end">@Money(capital.SuretyHeldCapital)</td><td class="text-end">@Money(capital.RuleVersion >= 3 ? capital.SuretyRecoveryAmount : capital.SuretyShortfall)</td></tr>
+                    }
+                </tbody>
+            </table>
+            @foreach (var choice in capital.RecoveryChoices)
+            {
+                var calculated = choice.Status == "MS" ? capital.MemberShortfall : capital.SuretyShortfall;
+                <div class="small">@choice.Status: calculated shortfall @Money(calculated); user-selected recovery @Money(choice.Amount)@(choice.Amount == 0 ? " (deduction cancelled)" : "").</div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter] public EcsShareCapitalCalculationVM? Calculation { get; set; }
+    private static string Money(double value) => value.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("en-IN"));
+}

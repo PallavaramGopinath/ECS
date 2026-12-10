@@ -249,8 +249,9 @@ Spec: `specs/ecs-extension/11-ecs-loan-recovey-component.md` (sic — "recovey" 
   interest → principal overdue → principal in advance, oldest loan first). The appropriator lives in
   `Utility` so the WASM grid and the server's approval recheck run the *same* code; keep it there.
 - **Balances come from `loan_trn`, never `San_Amt`.** Principal outstanding = Σ `Disb_Amt` − Σ `PrlColl_Amt`.
-  Don't reuse `EcsLoanSanctionRepository.GetLoanBalancesAsync` for this — it uses `San_Amt` and has no
-  `Voc_Status` / date filter.
+  `EcsLoanSanctionRepository.GetLoanBalancesAsync` now also uses posted disbursements less collections,
+  with validity/deletion/branch filters and the whole business day. Share-capital principal uses
+  its own query so closed loans with positive principal can be detected rather than omitted.
 - **`pi_application` 0 means no penal**, the same as 1 (live schemes carry 0); only 2 and 3 accrue penal or
   stamp `PICalc_Date` (`EcsInterestCalculator.PenalApplies`).
 - **Approval errors now reach the Checker.** `SaveTransaction`'s catch used to swallow everything. An

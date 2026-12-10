@@ -56,6 +56,10 @@
                             @foreach (var line in Voucher.Transactions.Where(t => Voucher.LineAmount(t, receipt) != 0))
                             {
                                 <tr><td>@(line.Led_Name ?? $"Ledger {line.Led_Id}")
+                                    @if (Voucher.Voc_Type == 14 && line.Status is "MS" or "SS")
+                                    {
+                                        <div><small>@(line.Status == "MS" ? "MS · Borrower share capital" : "SS · Surety share capital")</small></div>
+                                    }
                                     @if (!string.IsNullOrWhiteSpace(line.Voc_Narr) && line.Voc_Narr != Voucher.Voc_Narration)
                                     {
                                         <div><small>@line.Voc_Narr</small></div>

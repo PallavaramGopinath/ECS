@@ -34,6 +34,9 @@ namespace Infin8.Coapp.Dto
     /// <summary>Request for <c>GetRecoverables</c>.</summary>
     public class EcsRecoverablesRequestVM
     {
+        public List<EcsShareCapitalRecoveryChoiceVM> ShareCapitalChoices { get; set; } = new();
+        /// <summary>Null: default principal deductions; empty: no principal selected for recovery.</summary>
+        public List<EcsPrincipalRecoveryVM>? PrincipalRecoveries { get; set; }
         public decimal MemId { get; set; }
         public decimal SuretyMemId { get; set; }
         public long SchemeId { get; set; }
@@ -67,6 +70,7 @@ namespace Infin8.Coapp.Dto
         public double MemberTD { get; set; }
         public double MemberFWD { get; set; }
         public double RequiredSC { get; set; }
+        public EcsShareCapitalCalculationVM? ShareCapitalCalculation { get; set; }
 
         /// <summary>Calculated instalment (§3.2). The page may raise it but not lower it.</summary>
         public int InstalmentAmount { get; set; }
@@ -157,6 +161,7 @@ namespace Infin8.Coapp.Dto
     /// <summary>A saved sanction loaded back for Modify / Delete / Print.</summary>
     public class EcsSanctionDetailVM
     {
+        public EcsShareCapitalCalculationVM? ShareCapitalCalculation { get; set; }
         public decimal LoanSanction_Id { get; set; }
         public DateTime? SanctionDate { get; set; }
         public SuretyLoanSanctionSaveVM Sanction { get; set; } = new();
@@ -212,11 +217,11 @@ namespace Infin8.Coapp.Dto
     }
 
     /// <summary>
-    /// Office Note content (spec 06 §9) for on-page HTML rendering. The RDLC PDF renderer needs a Windows
-    /// host, so the sanction screen draws the note from this data instead.
+    /// Saved Office Note content (spec 06 §9), shared by HTML printing and PDF/Excel exports.
     /// </summary>
     public class OfficeNoteVM
     {
+        public EcsShareCapitalCalculationVM? ShareCapitalCalculation { get; set; }
         public string? SocietyName { get; set; }
         public string? ReportHeader { get; set; }
         public string? Notes { get; set; }

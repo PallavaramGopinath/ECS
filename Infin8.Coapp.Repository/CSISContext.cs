@@ -40,6 +40,8 @@ namespace Infin8.Coapp.Repository
         }
 
         public DbSet<Ecs_Recovery_Receipt_Ledgers> Ecs_Recovery_Receipt_Ledgers { get; set; }
+        public DbSet<Ecs_ShareCapital_Setup> Ecs_ShareCapital_Setup { get; set; }
+        public DbSet<Ecs_ShareCapital_Loan_Schemes> Ecs_ShareCapital_Loan_Schemes { get; set; }
 
         public virtual DbSet<Account_Transactions> Account_Transactions { get; set; }
 

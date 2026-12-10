@@ -3,6 +3,8 @@ using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
 using Infin8.Coapp.Utility;
 using Infin8.Coapp.Utility.Enums;
+using System.Text.Json;
+using Npgsql;
 
 namespace Infin8.Coapp.BusinessLogic
 {
@@ -326,18 +328,27 @@ namespace Infin8.Coapp.BusinessLogic
             // --- Due-to (sundry debtor) balances ---
             result.Recoverables.AddRange(await repo.GetDueToRowsAsync(req.MemId, brCode));
 
-            // --- Share capital (§3.1). Member and surety are each compared with the requirement. ---
-            double pct = map?.ShareCapitalPercentageOnLoanOS ?? 0;
-            double shareTarget = Math.Round(Math.Round(req.LoanAmount * pct / 100.0, 2), MidpointRounding.AwayFromZero);
-            decimal scLed = map?.ShareCapital_Led_Id ?? 0;
-            result.MemberSC = await repo.GetLedgerBalanceAsync(req.MemId, scLed, asOn, brCode);
-            result.RequiredSC = Math.Max(0, Math.Round(shareTarget - result.MemberSC, 2));
-            var surety = await BuildSuretyDetailsAsync(scheme, req.SuretyMemId, scLed, asOn, brCode);
-            result.SuretySC = surety.SuretySC;
+            // Spec 38: the same calculation is used for preview, save and disbursement.
+            EcsShareCapitalCalculationVM capital;
+            try
+            {
+                capital = await EcsLoanShareCapital.CalculateAsync(_unitOfWork, req.MemId, req.SuretyMemId,
+                    req.SchemeId, req.LoanAmount, asOn, brCode, req.PrincipalRecoveries
+                        ?? result.Recoverables.Where(r => r.Status == "P").Select(r => new EcsPrincipalRecoveryVM
+                        { LoanId = r.Loan_Id, Amount = r.Outstanding }).ToList(), req.ShareCapitalChoices);
+            }
+            catch (EcsShareCapitalException ex) { return new() { Success = false, Message = ex.Message }; }
+            result.ShareCapitalCalculation = capital;
+            decimal scLed = capital.ShareCapitalLedgerId;
+            result.MemberSC = capital.MemberHeldCapital;
+            result.RequiredSC = capital.MemberRecoveryAmount;
+            var surety = await BuildSuretyDetailsAsync(scheme, req.SuretyMemId, scLed, asOn, brCode,
+                capital.CurrentSchemeSelected && capital.MatchShareCapital == 1);
+            result.SuretySC = capital.SuretyHeldCapital;
             result.SuretyOverdues = surety.SuretyOverdues;
-            var scName = (await repo.GetLedgerNamesAsync(new[] { scLed }, brCode)).GetValueOrDefault(scLed) ?? "Share Capital";
+            var scName = capital.ShareCapitalLedgerName ?? "Share Capital";
 
-            if (scheme.MatchShareCapital == 1 || scheme.MatchShareCapital == 2)
+            if (capital.MemberRecoveryAmount > 0)
             {
                 double gap = result.RequiredSC;
                 if (gap > 0)
@@ -347,9 +358,9 @@ namespace Infin8.Coapp.BusinessLogic
                         Outstanding = Math.Round(gap, 2), MatchSC = true, RowType = "ShareCapital"
                     });
             }
-            if (scheme.MatchShareCapital == 1 && req.SuretyMemId > 0)
+            if (capital.SuretyRecoveryAmount > 0)
             {
-                double gap = shareTarget - result.SuretySC;
+                double gap = capital.SuretyRecoveryAmount;
                 if (gap > 0)
                     result.Recoverables.Add(new DeductableLoanRowVM
                     {
@@ -386,14 +397,14 @@ namespace Infin8.Coapp.BusinessLogic
         /// stops the sanction; other loan types (FD / RD loans) are listed only.
         /// </summary>
         private async Task<EcsSuretyDetailsVM> BuildSuretyDetailsAsync(Loan_Schemes scheme, decimal suretyMemId,
-            decimal scLed, DateTime asOn, string brCode)
+            decimal scLed, DateTime asOn, string brCode, bool matchingSurety = false)
         {
             var result = new EcsSuretyDetailsVM();
             if (suretyMemId <= 0) return result;
             var repo = _unitOfWork.EcsLoanSanction;
             result.SuretySC = await repo.GetLedgerBalanceAsync(suretyMemId, scLed, asOn, brCode);
 
-            if (scheme.IssurityMemberRequired == 1)
+            if (scheme.IssurityMemberRequired == 1 || matchingSurety)
             {
                 var suretyLoans = await repo.GetLoanBalancesAsync(suretyMemId, asOn, brCode);
                 result.SuretyOverdues = suretyLoans.Where(l => l.PrlOD > 0 || l.IntOS > 0)
@@ -411,19 +422,7 @@ namespace Infin8.Coapp.BusinessLogic
         /// <summary>§3.2 — LoanService.GetLoanInstalmentAmount.</summary>
         public static int CalculateInstalment(double amount, int period, double roi, int instType)
         {
-            if (amount <= 0 || period <= 0) return 0;
-            double inst;
-            if (instType == 2)
-            {
-                if (roi <= 0) return 0;
-                double r = roi / 100.0 / 12.0;
-                inst = (r + r / (Math.Pow(1 + r, period) - 1)) * amount;
-            }
-            else
-            {
-                inst = amount / period;
-            }
-            return (int)Math.Round(inst, 0, MidpointRounding.AwayFromZero);
+            return EcsLoanInstalment.Calculate(amount, period, roi, instType);
         }
 
         public async Task<DeductableLoanRowVM> ResolveDeductionAsync(decimal ledId, string brCode)
@@ -445,6 +444,29 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<SanctionSaveResultVM> SaveAsync(SuretyLoanSanctionSaveVM vm, EcsUserContextVM ctx)
         {
+            _unitOfWork.BeginTransaction();
+            try
+            {
+                await _unitOfWork.EcsShareCapitalSetup.LockLoanCalculationAsync();
+                var result = await SaveCoreAsync(vm, ctx);
+                if (result.Success) _unitOfWork.CommitTransaction();
+                else _unitOfWork.RollBack();
+                return result;
+            }
+            catch (Exception ex)
+            {
+                _unitOfWork.RollBack();
+                if (ex is EcsShareCapitalException) return Fail(ex.Message);
+                if (ex.GetBaseException() is PostgresException { SqlState: "55P03" or "40001" or "40P01" or "23505" })
+                    return Fail("Another transaction is in progress. Nothing was saved. Refresh recoverables and try again.");
+                if (ex.GetBaseException() is PostgresException { SqlState: "42P01" or "42703" })
+                    return Fail("Share-capital schema is unavailable. Apply 38-sharecapital-on-ecs-loans.sql and reload.");
+                throw;
+            }
+        }
+
+        private async Task<SanctionSaveResultVM> SaveCoreAsync(SuretyLoanSanctionSaveVM vm, EcsUserContextVM ctx)
+        {
             var repo = _unitOfWork.EcsLoanSanction;
             var brCode = ctx.BrCode;
             var date = ctx.CurrentDate.Date;
@@ -453,6 +475,7 @@ namespace Infin8.Coapp.BusinessLogic
 
             // --- Context and modify pre-checks ---
             if (string.IsNullOrEmpty(brCode)) return Fail("Session has no branch. Please log in again.");
+            if (vm.DeductionRows == null) return Fail("Get recoverables before saving the sanction.");
             if (ctx.YrBeginningDate > DateTime.MinValue && ctx.YrEndDate > DateTime.MinValue
                 && (date < ctx.YrBeginningDate.Date || date > ctx.YrEndDate.Date))
                 errors.Add("Sanction date is outside the current financial year.");
@@ -462,8 +485,9 @@ namespace Infin8.Coapp.BusinessLogic
                 var existing = await repo.GetSanctionHeaderAsync(vm.LoanSanction_Id, brCode);
                 if (existing == null) return Fail("The sanction being modified was not found.");
                 if (existing.LoanSanction_Status != "E") return Fail("Only sanctions awaiting disbursement can be modified.");
-                var subsequent = await repo.GetSubsequentTransactionMessagesAsync(vm.LoanSanction_Id, brCode);
-                if (subsequent.Count > 0) return Fail(subsequent);
+                if (existing.Mem_Id != vm.Mem_Id) return Fail("The borrower cannot be changed when modifying a sanction.");
+                // A pending sanction posts nothing. A fresh preview may replace stale loan
+                // snapshots; disbursement still refuses all stale snapshots until resaved.
             }
 
             // --- Member, scheme, loan terms (§3.11) ---
@@ -508,9 +532,14 @@ namespace Infin8.Coapp.BusinessLogic
             var recov = await GetRecoverablesAsync(new EcsRecoverablesRequestVM
             {
                 MemId = vm.Mem_Id, SuretyMemId = vm.SuretyMem_Id, SchemeId = vm.Scheme_Id, LoanAmount = vm.LoanAmount,
-                PeriodOfLoan = vm.PeriodOfLoan, Roi = vm.RateOfInterest, BasicPay = vm.BasicPay, FirstDueDate = vm.FirstDueDate
+                PeriodOfLoan = vm.PeriodOfLoan, Roi = vm.RateOfInterest, BasicPay = vm.BasicPay, FirstDueDate = vm.FirstDueDate,
+                ShareCapitalChoices = vm.ShareCapitalChoices,
+                PrincipalRecoveries = vm.DeductionRows.Where(r => r.Status == "P" && !r.IsManual)
+                    .Select(r => new EcsPrincipalRecoveryVM { LoanId = r.Loan_Id, Amount = r.Outstanding }).ToList()
             }, date, brCode);
             if (!recov.Success) return Fail(recov.Message ?? "Could not compute recoverables.");
+            if (recov.ShareCapitalCalculation == null || vm.ShareCapitalFingerprint != recov.ShareCapitalCalculation.InputFingerprint)
+                return Fail("Share-capital inputs have changed or were not reviewed. Get recoverables again before saving.");
 
             var suretyBlocking = recov.SuretyOverdues.Where(o => o.BlocksSanction).ToList();
             if (suretyBlocking.Count > 0)
@@ -524,6 +553,13 @@ namespace Infin8.Coapp.BusinessLogic
                 errors.Add($"Instalment amount cannot be less than the calculated instalment of {recov.InstalmentAmount}.");
 
             var rows = await ValidateRowsAsync(vm, recov, brCode, errors);
+            if (errors.Count > 0) return Fail(errors);
+            // Only the principal rows that will actually post may reduce the capital base.
+            var finalCapital = await EcsLoanShareCapital.CalculateAsync(_unitOfWork, vm.Mem_Id, vm.SuretyMem_Id,
+                vm.Scheme_Id, vm.LoanAmount, date, brCode,
+                rows.Where(r => r.Status == "P").Select(r => new EcsPrincipalRecoveryVM { LoanId = r.Loan_Id, Amount = r.Outstanding }), vm.ShareCapitalChoices);
+            if (finalCapital.InputFingerprint != recov.ShareCapitalCalculation.InputFingerprint)
+                return Fail("Principal recoveries have changed. Review the recovery amounts and get recoverables again before saving.");
 
             double totalRecoverable = Math.Round(rows.Sum(r => r.Outstanding), 2);
             if (vm.LoanAmount - totalRecoverable <= 0)
@@ -570,6 +606,7 @@ namespace Infin8.Coapp.BusinessLogic
                 BasicPay = vm.BasicPay, GrossPay = vm.GrossPay, SocietyDeduction = vm.SocietyDeduction,
                 TotalDeductions = vm.TotalDeductions, NetPay = vm.GrossPay - vm.TotalDeductions,
                 MemberShareCapitalAmount = ToInt(recov.MemberSC), SuretyShareCapitalAmount = ToInt(recov.SuretySC),
+                ShareCapitalCalculationData = JsonSerializer.Serialize(recov.ShareCapitalCalculation),
                 MemberTD = ToInt(recov.MemberTD), FWD = recov.MemberFWD, DA = 0, Lumpsum = 0,
                 ThisLoanLimit = ToInt(scheme.MaximumLoanAmount), MemberTotalLimit = ToInt(map?.MaxLoanLimit ?? 0),
                 NoOfInstalmentsCompleted = recov.NoOfInstalmentsCompleted, NoOfInstalmentsRecovered = recov.NoOfInstalmentsRecovered,
@@ -641,27 +678,17 @@ namespace Infin8.Coapp.BusinessLogic
                 lines.Add(line);
             }
 
-            // --- Persist in one transaction. Modify soft-deletes the old sanction and issues a new id. ---
-            _unitOfWork.BeginTransaction();
-            try
+            // The outer transaction protects both source reads and these writes.
+            if (isModify) await repo.SoftDeleteSanctionAsync(vm.LoanSanction_Id, brCode);
+            var (newId, eligId) = await repo.AddSanctionAsync(eligibility, sanction, lines);
+            await _unitOfWork.CompleteAsync();
+            return new SanctionSaveResultVM
             {
-                if (isModify) await repo.SoftDeleteSanctionAsync(vm.LoanSanction_Id, brCode);
-                var (newId, eligId) = await repo.AddSanctionAsync(eligibility, sanction, lines);
-                await _unitOfWork.CompleteAsync();
-                _unitOfWork.CommitTransaction();
-                return new SanctionSaveResultVM
-                {
-                    Success = true, LoanSanction_Id = newId, LoanElig_Id = eligId,
-                    Message = isModify
-                        ? $"Loan sanction modified. New sanction id {newId} (old id {vm.LoanSanction_Id} cancelled)."
-                        : $"Loan sanction saved. Sanction id {newId}."
-                };
-            }
-            catch (Exception ex)
-            {
-                _unitOfWork.RollBack();
-                throw new InvalidOperationException(ex.Message + " Something went wrong! Sanction not saved.");
-            }
+                Success = true, LoanSanction_Id = newId, LoanElig_Id = eligId,
+                Message = isModify
+                    ? $"Loan sanction modified. New sanction id {newId} (old id {vm.LoanSanction_Id} cancelled)."
+                    : $"Loan sanction saved. Sanction id {newId}."
+            };
         }
 
         /// <summary>
@@ -673,16 +700,22 @@ namespace Infin8.Coapp.BusinessLogic
             string brCode, List<string> errors)
         {
             var result = new List<DeductableLoanRowVM>();
+            errors.AddRange(EcsShareCapitalCalculator.ValidateRows(recov.ShareCapitalCalculation!, vm.DeductionRows));
             var loanHeads = new HashSet<(decimal, string?)>();
             foreach (var r in vm.DeductionRows.Where(x => x.Outstanding > 0 || x.CalcAmount > 0))
             {
-                double amount = Math.Round(r.Outstanding, 2);
+                double amount = EcsShareCapitalCalculator.Money(r.Outstanding);
                 if (amount < 0) { errors.Add("Recoverable amounts cannot be negative."); continue; }
 
                 if (r.IsManual)
                 {
                     if (r.Led_Id <= 0) { errors.Add("A manual deduction has no ledger."); continue; }
                     var resolved = await ResolveDeductionAsync(r.Led_Id, brCode);
+                    if (resolved.Status is "MS" or "SS")
+                    {
+                        errors.Add("Manual share-capital deductions are not allowed. Use the calculated MS/SS rows.");
+                        continue;
+                    }
                     resolved.Mem_Id = vm.Mem_Id;
                     resolved.Outstanding = amount;
                     result.Add(resolved);
@@ -801,6 +834,24 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<SanctionSaveResultVM> DeleteAsync(decimal sanctionId, EcsUserContextVM ctx)
         {
+            _unitOfWork.BeginTransaction();
+            try
+            {
+                await _unitOfWork.EcsShareCapitalSetup.LockLoanCalculationAsync();
+                var result = await DeleteCoreAsync(sanctionId, ctx);
+                if (result.Success) _unitOfWork.CommitTransaction();
+                else _unitOfWork.RollBack();
+                return result;
+            }
+            catch
+            {
+                _unitOfWork.RollBack();
+                throw;
+            }
+        }
+
+        private async Task<SanctionSaveResultVM> DeleteCoreAsync(decimal sanctionId, EcsUserContextVM ctx)
+        {
             var repo = _unitOfWork.EcsLoanSanction;
             var header = await repo.GetSanctionHeaderAsync(sanctionId, ctx.BrCode);
             if (header == null) return Fail("Sanction not found.");
@@ -808,19 +859,9 @@ namespace Infin8.Coapp.BusinessLogic
             var subsequent = await repo.GetSubsequentTransactionMessagesAsync(sanctionId, ctx.BrCode);
             if (subsequent.Count > 0) return Fail(subsequent);
 
-            _unitOfWork.BeginTransaction();
-            try
-            {
-                await repo.SoftDeleteSanctionAsync(sanctionId, ctx.BrCode);
-                await _unitOfWork.CompleteAsync();
-                _unitOfWork.CommitTransaction();
-                return new SanctionSaveResultVM { Success = true, LoanSanction_Id = sanctionId, Message = $"Loan sanction {sanctionId} deleted." };
-            }
-            catch (Exception ex)
-            {
-                _unitOfWork.RollBack();
-                throw new InvalidOperationException(ex.Message + " Something went wrong! Sanction not deleted.");
-            }
+            await repo.SoftDeleteSanctionAsync(sanctionId, ctx.BrCode);
+            await _unitOfWork.CompleteAsync();
+            return new SanctionSaveResultVM { Success = true, LoanSanction_Id = sanctionId, Message = $"Loan sanction {sanctionId} deleted." };
         }
 
         public Task<List<EcsSanctionListItemVM>> ListAsync(EcsSanctionListFilterVM filter, string brCode)
@@ -878,6 +919,7 @@ namespace Infin8.Coapp.BusinessLogic
                 SuretyMemberNo = suretyNo,
                 SuretyMemberName = suretyName,
                 Member = member,
+                ShareCapitalCalculation = EcsLoanShareCapital.Read(h.ShareCapitalCalculationData),
                 Recoverables = recoverables,
                 Sanction = new SuretyLoanSanctionSaveVM
                 {
@@ -906,7 +948,8 @@ namespace Infin8.Coapp.BusinessLogic
                 ReportHeader = "OFFICE NOTE - " + (scheme?.Scheme_Name ?? ""),
                 Notes = $"Received Loan of Rs.{first.LoanAmount:0.00}/- {_utilityHandler.RupeesInWords(first.LoanAmount)} " +
                         $"by way of cheque Rs.{byCheque:0.00}/- and by adjustment Rs.{first.TotalReceiptAmount:0.00}/-",
-                Lines = rows
+                Lines = rows,
+                ShareCapitalCalculation = EcsLoanShareCapital.Read(header?.ShareCapitalCalculationData)
             };
         }
 
@@ -918,6 +961,18 @@ namespace Infin8.Coapp.BusinessLogic
 
             parameters["paramReportHeader"] = note.ReportHeader ?? "";
             parameters["paramNotes"] = note.Notes ?? "";
+            if (note.ShareCapitalCalculation is { } capital)
+            {
+                parameters["paramNotes"] += "\nShare-capital calculation: "
+                    + $"selected principal {(capital.RuleVersion >= 2 ? "remaining after recovery" : "before recovery")} {capital.SelectedPrincipalOutstanding:N2}; new loan {capital.CurrentLoanAmount:N2}; "
+                    + $"base {capital.QualifyingBase:N2} at {capital.Percentage:0.##}%; raw requirement {capital.RawRequirement:N2}; "
+                    + $"total requirement {capital.RequiredCapital:N2} (nearest Rs.10, midpoint upwards). "
+                    + $"Member held {capital.MemberHeldCapital:N2}, MS {(capital.RuleVersion >= 3 ? capital.MemberRecoveryAmount : capital.MemberShortfall):N2}; "
+                    + $"surety held {capital.SuretyHeldCapital:N2}, SS {(capital.RuleVersion >= 3 ? capital.SuretyRecoveryAmount : capital.SuretyShortfall):N2}. "
+                    + capital.NoMatchingReason
+                    + string.Concat(capital.Loans.Select(l => $"\n{l.LoanNo} / {l.SchemeName}: principal {l.PrincipalOutstanding:N2}"
+                        + (capital.RuleVersion >= 2 ? $", recovered from proceeds {l.PrincipalRecovery:N2}, remaining {l.RemainingPrincipal:N2}" : "")));
+            }
             return _createReportsHandler.CreateLocalReport("Ds_OfficeNote", reportStream, note.Lines, parameters);
         }
 

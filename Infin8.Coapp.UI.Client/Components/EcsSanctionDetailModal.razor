@@ -16,6 +16,11 @@
                     <button type="button" class="btn-close" @onclick="OnClose"></button>
                 </div>
                 <div class="modal-body">
+                    <EcsShareCapitalBreakdown Calculation="Detail.ShareCapitalCalculation" />
+                    @if (Detail.ShareCapitalCalculation == null)
+                    {
+                        <div class="alert alert-warning">This sanction has no saved share-capital calculation. A pending sanction must be modified, reviewed and saved before disbursement.</div>
+                    }
                     <div class="row g-3">
                         <div class="col-md-6">
                             <fieldset class="border rounded p-2 h-100">

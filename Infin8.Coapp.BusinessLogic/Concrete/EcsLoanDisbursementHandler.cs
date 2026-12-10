@@ -3,6 +3,7 @@ using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
 using Infin8.Coapp.Utility;
 using Infin8.Coapp.Utility.Enums;
+using Npgsql;
 
 namespace Infin8.Coapp.BusinessLogic
 {
@@ -41,6 +42,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
+                await _unitOfWork.EcsShareCapitalSetup.LockLoanCalculationAsync();
                 // Ids are read inside the transaction; sanctions are re-read and re-validated here too.
                 var alloc = await _unitOfWork.EcsLoanDisbursement.CreateIdAllocatorAsync(ctx.BrCode);
                 var build = await BuildAsync(request, ctx, alloc);
@@ -71,6 +73,16 @@ namespace Infin8.Coapp.BusinessLogic
             catch (Exception ex)
             {
                 _unitOfWork.RollBack();
+                if (ex.GetBaseException() is PostgresException { SqlState: "42P01" or "42703" })
+                    return new EcsDisbursementResultVM
+                    {
+                        Message = "Share-capital schema is unavailable. Apply 38-sharecapital-on-ecs-loans.sql to this database and reload. Nothing was disbursed."
+                    };
+                if (ex is EcsShareCapitalException || ex.GetBaseException() is PostgresException { SqlState: "55P03" or "40001" or "40P01" })
+                    return new EcsDisbursementResultVM
+                    {
+                        Message = ex is EcsShareCapitalException ? ex.Message : "Another transaction is in progress. Nothing was disbursed. Refresh the preview and try again."
+                    };
                 var baseMsg = ex.GetBaseException().Message;
                 if (baseMsg.Contains("duplicate key", StringComparison.OrdinalIgnoreCase) || baseMsg.Contains("23505"))
                     throw new InvalidOperationException(
@@ -169,11 +181,46 @@ namespace Infin8.Coapp.BusinessLogic
 
             // --- 4. Per-sanction validation (§7.3–7.5, §7.7, Q7) ---
             var loanOwners = new Dictionary<decimal, decimal>();   // recovered loan → sanction
+            var partyOwners = new Dictionary<decimal, decimal>();
             foreach (var s in sanctions)
             {
                 var sid = s.LoanSanction_Id;
                 var sLines = lines.Where(l => l.LoanSanction_Id == sid).ToList();
                 var sDate = s.SanctionDate?.Date;
+                if (s.Voc_Status != "V") msg.Add($"Sanction {sid} is not valid for disbursement.");
+                try
+                {
+                    var saved = EcsLoanShareCapital.Read(s.ShareCapitalCalculationData);
+                    if (saved == null)
+                        msg.Add($"Sanction {sid}: no valid saved share-capital calculation. Modify, get recoverables and save again before disbursement.");
+                    var current = await EcsLoanShareCapital.CalculateAsync(_unitOfWork, s.Mem_Id, s.SuretyMem_Id,
+                        s.Scheme_Id, s.LoanAmount, date, brCode,
+                        sLines.Where(l => l.Status == "P").Select(l => new EcsPrincipalRecoveryVM
+                        { LoanId = l.Loan_Id, Amount = l.ReceiptItem }), saved?.RecoveryChoices);
+                    // Version 2 uses the same principal-after-recovery rule, with no operator choices.
+                    // Preserve valid pending sanctions from before optional deductions were introduced.
+                    if (saved?.RuleVersion == 2)
+                    {
+                        current.RuleVersion = 2;
+                        current.InputFingerprint = EcsLoanShareCapital.Fingerprint(current);
+                    }
+                    if (saved != null && saved.InputFingerprint != current.InputFingerprint)
+                        msg.Add($"Sanction {sid}: {EcsLoanShareCapital.ChangedMessage}");
+                    msg.AddRange(EcsShareCapitalCalculator.ValidateRows(current, sLines.Select(l => new DeductableLoanRowVM
+                    {
+                        Status = l.Status, Mem_Id = l.Mem_Id, Led_Id = l.Led_Id, Outstanding = l.ReceiptItem,
+                        CalcAmount = l.CalcAmount, Loan_Id = l.Loan_Id, DM_Id = l.DM_Id
+                    })).Select(m => $"Sanction {sid}: {m}"));
+                    var parties = new List<decimal> { s.Mem_Id };
+                    if (current.CurrentSchemeSelected && current.MatchShareCapital == 1) parties.Add(s.SuretyMem_Id);
+                    foreach (var party in parties.Distinct())
+                    {
+                        if (partyOwners.TryGetValue(party, out var otherSanction) && otherSanction != sid)
+                            msg.Add($"Sanctions {otherSanction} and {sid} share a borrower or matching surety. Disburse separately and refresh the next sanction.");
+                        else partyOwners[party] = sid;
+                    }
+                }
+                catch (EcsShareCapitalException ex) { msg.Add($"Sanction {sid}: {ex.Message}"); }
 
                 if (sDate == null || sDate > date)
                     msg.Add($"Sanction {sid}: sanction date is after the business day.");
@@ -233,6 +280,8 @@ namespace Infin8.Coapp.BusinessLogic
                         msg.Add($"Sanction {sid}: share-capital recoverable has no member.");
                 }
             }
+
+            if (msg.Count > 0) return result;
 
             // --- 5. Build (§5) ---
             decimal zeroId = decimal.TryParse(brCode + "0000000", out var z) ? z : 0;

@@ -274,12 +274,13 @@ namespace Infin8.Coapp.Repository
 
         public async Task<List<EcsLoanBalanceVM>> GetLoanBalancesAsync(decimal memId, DateTime asOn, string brCode)
         {
+            var end = asOn.Date.AddDays(1);
             var rows = await (
                 from master in CSISContext.Loan_Master
                 join trn in CSISContext.Loan_Trn on master.Loan_Id equals trn.Loan_Id
                 join scheme in CSISContext.Loan_Schemes on master.Scheme_Id equals scheme.Scheme_Id
                 where master.Mem_Id == memId && !master.Loan_Delete && !master.IsAccountClosed && !trn.TrnTr_Delete
-                      && master.Voc_Status == "V" && trn.Voc_Status == "V" && trn.Trn_Date <= asOn.Date
+                      && master.Voc_Status == "V" && trn.Voc_Status == "V" && trn.Trn_Date < end
                       && master.BrCode == brCode && trn.BrCode == brCode && scheme.BrCode == brCode
                 group new { master, trn, scheme } by new
                 {

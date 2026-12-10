@@ -2,6 +2,25 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "ECS: Launch HTTP (localhost:5247)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/Infin8.Coapp.UI/bin/Debug/net10.0/Infin8.Coapp.UI.dll",
+      "args": [],
+      "cwd": "${workspaceFolder}/Infin8.Coapp.UI",
+      "stopAtEntry": false,
+      "serverReadyAction": {
+        "action": "openExternally",
+        "pattern": "\\bNow listening on:\\s+(http://\\S+)",
+        "uriFormat": "http://localhost:5247/"
+      },
+      "env": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ASPNETCORE_URLS": "http://localhost:5247"
+      }
+    },
+    {
       "name": ".NET: Launch Infin8.Coapp.UI (https)",
       "type": "coreclr",
       "request": "launch",

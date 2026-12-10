@@ -232,7 +232,7 @@ else
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">Loan Amount</label>
-                            <input type="number" class="form-control text-end" @bind="loanAmount" @bind:after="MarkStale" />
+                            <input type="number" class="form-control text-end" @bind="loanAmount" @bind:after="OnLoanAmountChanged" />
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">Period (months)</label>
@@ -301,7 +301,8 @@ else
                             <table class="table table-sm small">
                                 <tbody>
                                     <tr><td>Member Share Capital</td><td class="text-end">@F(recov?.MemberSC ?? member.MemberShareCapital)</td></tr>
-                                    <tr><td>Required Share Capital</td><td class="text-end">@(recov == null || recoverablesStale ? "—" : F(recov.RequiredSC))</td></tr>
+                                    <tr><td>Total Required Share Capital</td><td class="text-end">@(recov == null || recoverablesStale ? "—" : F(recov.ShareCapitalCalculation?.RequiredCapital ?? 0))</td></tr>
+                                    <tr><td>Additional Member Share Capital to Recover</td><td class="text-end">@(recov == null || recoverablesStale ? "—" : F(recov.RequiredSC))</td></tr>
                                     <tr><td>Member Thrift Deposit Balance</td><td class="text-end">@F(recov?.MemberTD ?? member.MemberThriftDeposit)</td></tr>
                                     <tr><td>Family Welfare Deposit</td><td class="text-end">@F(recov?.MemberFWD ?? member.MemberFamilyWelfareDeposit)</td></tr>
                                 </tbody>
@@ -382,6 +383,31 @@ else
                     break;
 
                 case "recov":
+                    @if (!recoverablesStale && recov?.ShareCapitalCalculation != null)
+                    {
+                        <EcsShareCapitalBreakdown Calculation="recov.ShareCapitalCalculation" />
+                    }
+                    @if (editingShareCapital != null)
+                    {
+                        <div class="border rounded p-3 mb-3" role="group" aria-label="Modify share-capital deduction">
+                            <label class="form-label">@editingShareCapital.Ledger_Name — recovery amount</label>
+                            <div class="d-flex gap-2 align-items-center">
+                                <input type="number" min="0" max="@ShareCapitalRecoveryLimit(editingShareCapital.Status)" step="0.01" class="form-control" style="max-width:12rem" @bind="shareCapitalEditAmount" />
+                                <button class="btn btn-primary" @onclick="ApplyShareCapitalEditAsync" disabled="@(busy || recoverablesStale)">Apply</button>
+                                <button class="btn btn-outline-secondary" @onclick="() => editingShareCapital = null">Cancel</button>
+                            </div>
+                            <div class="form-text">Calculated shortfall: @F(ShareCapitalCalculatedShortfall(editingShareCapital.Status)).
+                                <span>You may increase this recovery above the calculated amount, subject to available loan proceeds.</span>
+                                Enter zero to cancel this deduction.
+                            </div>
+                        </div>
+                    }
+                    @if (shareCapitalChoices.Count > 0)
+                    {
+                        <div class="small mb-2">Share-capital deductions modified by user.
+                            <button class="btn btn-sm btn-link" @onclick="RestoreShareCapitalAsync" disabled="@busy">Restore calculated deductions</button>
+                        </div>
+                    }
                     <div class="table-responsive">
                         <table class="table table-sm table-hover align-middle">
                             <thead class="table-light">
@@ -399,12 +425,17 @@ else
                                         <td><span class="badge bg-light text-dark border">@r.Status</span></td>
                                         <td>@r.Ledger_Name</td>
                                         <td class="text-end" style="width:9rem">
-                                            <input type="number" class="form-control form-control-sm text-end" @bind="r.Outstanding" />
+                                            <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end" @bind="r.Outstanding" @bind:after="() => OnRecoveryAmountChangedAsync(r)" readonly="@(r.Status is "MS" or "SS")" />
                                         </td>
                                         <td class="text-end">@F(r.CalcAmount)</td>
                                         <td class="text-end">@F(r.ODAmount)</td>
                                         <td>
-                                            @if (CanRemove(r))
+                                            @if (r.Status is "MS" or "SS")
+                                            {
+                                                <button class="btn btn-sm btn-outline-secondary me-1" @onclick="() => EditShareCapital(r)" disabled="@(busy || recoverablesStale)">Modify</button>
+                                                <button class="btn btn-sm btn-outline-danger" @onclick="() => SetShareCapitalChoiceAsync(r.Status, 0)" disabled="@(busy || recoverablesStale)">Delete</button>
+                                            }
+                                            else if (CanRemove(r))
                                             {
                                                 <button class="btn btn-sm btn-link text-danger p-0" title="Remove" @onclick="() => RemoveRow(r)"><i class="bi bi-x-lg"></i></button>
                                             }
@@ -603,6 +634,11 @@ else
     private SuretyLoanSchemeDefaultsVM? defaults;
     private double loanAmount, rateOfInterest, penalRate, instalmentAmount;
     private int periodOfLoan, calculatedInstalment;
+    private double? instalmentLoanBasis;
+    private int instalmentPeriodBasis;
+    private List<EcsShareCapitalRecoveryChoiceVM> shareCapitalChoices = new();
+    private DeductableLoanRowVM? editingShareCapital;
+    private double shareCapitalEditAmount;
     private DateTime firstDueDate = DateTime.Today;
     private bool overrideStipulatedPeriod;
 
@@ -777,6 +813,8 @@ else
             }
 
             member = result;
+            shareCapitalChoices.Clear();
+            editingShareCapital = null;
             selectedSurety = null;
             ShowAlert(result.Message == null, result.Message ?? $"Surety {member.SuretyMemberNo} saved.");
             await RefreshRecoverablesAsync(keepChosenRows: !recoverablesStale);
@@ -837,7 +875,23 @@ else
             ShowAlert(false, $"Loan period reduced from {periodOfLoan} to {member.ServiceInMonths} months (remaining service).");
             periodOfLoan = member.ServiceInMonths.Value;
         }
+        RecalculateInstalment();
         MarkStale();
+    }
+
+    private void OnLoanAmountChanged()
+    {
+        RecalculateInstalment();
+        MarkStale();
+    }
+
+    private void RecalculateInstalment()
+    {
+        if (instalmentLoanBasis == loanAmount && instalmentPeriodBasis == periodOfLoan) return;
+        calculatedInstalment = EcsLoanInstalment.Calculate(loanAmount, periodOfLoan, rateOfInterest, defaults?.InstType ?? 1);
+        instalmentAmount = calculatedInstalment;
+        instalmentLoanBasis = loanAmount;
+        instalmentPeriodBasis = periodOfLoan;
     }
 
     // =====================================================================
@@ -861,6 +915,8 @@ else
     private async Task<bool> LoadSchemeDefaultsAsync()
     {
         ResetSchemeFigures();
+        shareCapitalChoices.Clear();
+        editingShareCapital = null;
         alertMessage = null;
         if (schemeId == 0) return false;
 
@@ -916,6 +972,7 @@ else
         rateOfInterest = d.RateOfInterest;
         penalRate = d.PenalRate;
         firstDueDate = d.FirstDueDate;
+        RecalculateInstalment();
 
         var info = d.Warnings.Where(w => !w.Blocking && w.Code != "STIPULATED_PERIOD").Select(w => w.Message).ToList();
         if (info.Count > 0) ShowAlert(false, info);
@@ -939,10 +996,14 @@ else
     // Recoverables
     // =====================================================================
 
-    private EcsRecoverablesRequestVM BuildRecoverablesRequest() => new()
+    private EcsRecoverablesRequestVM BuildRecoverablesRequest(bool useChosenPrincipal = false) => new()
     {
         MemId = member.Mem_Id, SuretyMemId = member.SuretyMem_Id, SchemeId = schemeId, LoanAmount = loanAmount,
-        PeriodOfLoan = periodOfLoan, Roi = rateOfInterest, BasicPay = basicPay, FirstDueDate = firstDueDate
+        PeriodOfLoan = periodOfLoan, Roi = rateOfInterest, BasicPay = basicPay, FirstDueDate = firstDueDate,
+        ShareCapitalChoices = shareCapitalChoices,
+        PrincipalRecoveries = useChosenPrincipal
+            ? rows.Where(r => r.Status == "P" && !r.IsManual).Select(r => new EcsPrincipalRecoveryVM { LoanId = r.Loan_Id, Amount = r.Outstanding }).ToList()
+            : null
     };
 
     private async Task GetRecoverables()
@@ -962,14 +1023,14 @@ else
     private async Task RefreshRecoverablesAsync(bool keepChosenRows = false)
     {
         MarkStale();
-        var result = await FetchRecoverablesAsync();
+        var result = await FetchRecoverablesAsync(keepChosenRows);
         if (result == null)
         {
             await LoadSuretyDetailsAsync();
             return;
         }
         if (keepChosenRows)
-            RefreshSuretyRow(result);
+            RefreshShareCapitalRows(result);
         else
         {
             rows = result.Recoverables;
@@ -981,19 +1042,19 @@ else
         await RefreshEligibilityAsync();
     }
 
-    private void RefreshSuretyRow(EcsRecoverablesVM result)
+    private void RefreshShareCapitalRows(EcsRecoverablesVM result)
     {
-        rows.RemoveAll(r => r.Status == "SS");
-        rows.AddRange(result.Recoverables.Where(r => r.Status == "SS"));
+        rows.RemoveAll(r => r.Status is "MS" or "SS");
+        rows.AddRange(result.Recoverables.Where(r => r.Status is "MS" or "SS"));
     }
 
     /// <summary>Fetches recoverable sources and the calculated instalment; leaves the chosen rows alone.</summary>
-    private async Task<EcsRecoverablesVM?> FetchRecoverablesAsync()
+    private async Task<EcsRecoverablesVM?> FetchRecoverablesAsync(bool useChosenPrincipal = false)
     {
         EcsRecoverablesVM? result;
         try
         {
-            var response = await _httpClient.PostAsJsonAsync("api/loansanction/GetRecoverables", BuildRecoverablesRequest());
+            var response = await _httpClient.PostAsJsonAsync("api/loansanction/GetRecoverables", BuildRecoverablesRequest(useChosenPrincipal));
             if (!response.IsSuccessStatusCode)
             {
                 ShowAlert(false, await DescribeFailureAsync(response, "Could not get recoverables"));
@@ -1019,14 +1080,86 @@ else
         pendingDeposits = result.PendingDeposits;
         selectedNonDed.Clear();
         selectedPending.Clear();
-        if (instalmentAmount == calculatedInstalment || instalmentAmount < result.InstalmentAmount)
+        // A repeated fetch must preserve the operator's chosen instalment.
+        if (instalmentLoanBasis != loanAmount || instalmentPeriodBasis != periodOfLoan)
+        {
             instalmentAmount = result.InstalmentAmount;
+            instalmentLoanBasis = loanAmount;
+            instalmentPeriodBasis = periodOfLoan;
+        }
         calculatedInstalment = result.InstalmentAmount;
         return result;
     }
 
+    private double ShareCapitalCalculatedShortfall(string status) => status == "MS"
+        ? recov?.ShareCapitalCalculation?.MemberShortfall ?? 0
+        : recov?.ShareCapitalCalculation?.SuretyShortfall ?? 0;
+
+    private double ShareCapitalRecoveryLimit(string status) => recov?.ShareCapitalCalculation is { NoMatchingReason: null } capital
+        && (status == "MS" || capital.MatchShareCapital == 1) ? loanAmount : 0;
+
+    private void EditShareCapital(DeductableLoanRowVM row)
+    {
+        editingShareCapital = row;
+        shareCapitalEditAmount = row.Outstanding;
+    }
+
+    private async Task ApplyShareCapitalEditAsync()
+    {
+        if (editingShareCapital == null) return;
+        if (!double.IsFinite(shareCapitalEditAmount) || shareCapitalEditAmount < 0
+            || shareCapitalEditAmount > ShareCapitalRecoveryLimit(editingShareCapital.Status))
+        {
+            ShowAlert(false, "Enter a non-negative share-capital recovery within the gross loan amount.");
+            return;
+        }
+        var status = editingShareCapital.Status;
+        editingShareCapital = null;
+        await SetShareCapitalChoiceAsync(status, shareCapitalEditAmount);
+    }
+
+    private async Task SetShareCapitalChoiceAsync(string status, double amount)
+    {
+        shareCapitalChoices.RemoveAll(c => c.Status == status);
+        shareCapitalChoices.Add(new() { Status = status, Amount = amount });
+        await RefreshShareCapitalForRowsAsync();
+    }
+
+    private async Task RestoreShareCapitalAsync()
+    {
+        shareCapitalChoices.Clear();
+        editingShareCapital = null;
+        busy = true;
+        try { await RefreshRecoverablesAsync(keepChosenRows: true); }
+        finally { busy = false; }
+    }
+
     private static bool CanRemove(DeductableLoanRowVM r) =>
-        r.IsManual || r.Outstanding == 0 || r.RowType is "NonDeductable" or "Pending";
+        r.Status is not ("MS" or "SS") && (r.IsManual || r.Outstanding == 0 || r.RowType is "NonDeductable" or "Pending");
+
+    private async Task OnRecoveryAmountChangedAsync(DeductableLoanRowVM row)
+    {
+        if (row.Status == "P" && !row.IsManual) await RefreshShareCapitalForRowsAsync();
+        else await RefreshEligibilityAsync();
+    }
+
+    private async Task RefreshShareCapitalForRowsAsync()
+    {
+        if (recov == null || recoverablesStale) { MarkStale(); return; }
+        busy = true;
+        MarkStale();
+        alertMessage = null;
+        try
+        {
+            var result = await FetchRecoverablesAsync(useChosenPrincipal: true);
+            if (result == null) return;
+            RefreshShareCapitalRows(result);
+            recoverablesStale = false;
+            if (LoanBalance <= 0) ShowAlert(false, "Member does not have adequate loan balance.");
+            await RefreshEligibilityAsync();
+        }
+        finally { busy = false; }
+    }
 
     private async Task RemoveRow(DeductableLoanRowVM r)
     {
@@ -1034,7 +1167,8 @@ else
         if (r.RowType == "NonDeductable" && !rows.Any(x => x.Loan_Id == r.Loan_Id && x.RowType == "NonDeductable"))
             movedLoanIds.Remove(r.Loan_Id);
         if (r.RowType == "Pending") movedDmIds.Remove(r.DM_Id);
-        await RefreshEligibilityAsync();
+        if (r.Status == "P") await RefreshShareCapitalForRowsAsync();
+        else await RefreshEligibilityAsync();
     }
 
     private async Task AddManualRow()
@@ -1042,6 +1176,11 @@ else
         if (!decimal.TryParse(manualLedId, out var ledId) || ledId <= 0 || manualAmount <= 0) return;
         var row = await _httpClient.GetFromJsonAsync<DeductableLoanRowVM>($"api/loansanction/ResolveDeductionStatus/{ledId}/{brCode}");
         if (row == null) return;
+        if (row.Status is "MS" or "SS" || ledId == recov?.ShareCapitalCalculation?.ShareCapitalLedgerId)
+        {
+            ShowAlert(false, "Share capital is calculated automatically. Manual share-capital deductions are not allowed.");
+            return;
+        }
         row.Mem_Id = member.Mem_Id;
         row.Outstanding = manualAmount;
         row.IsManual = true;
@@ -1083,7 +1222,7 @@ else
             movedLoanIds.Add(n.LoanId);
         }
         selectedNonDed.Clear();
-        await RefreshEligibilityAsync();
+        await RefreshShareCapitalForRowsAsync();
     }
 
     private void AddPendingToRecovery()
@@ -1219,7 +1358,9 @@ else
                 LoanAmount = loanAmount, PeriodOfLoan = periodOfLoan, RateOfInterest = rateOfInterest, PenalRate = penalRate,
                 InstalmentAmount = (int)Math.Round(instalmentAmount, MidpointRounding.AwayFromZero), FirstDueDate = firstDueDate,
                 BasicPay = basicPay, GrossPay = grossPay, SocietyDeduction = societyDeduction, TotalDeductions = totalDeductions,
-                DeductionRows = rows
+                DeductionRows = rows,
+                ShareCapitalChoices = shareCapitalChoices,
+                ShareCapitalFingerprint = recov?.ShareCapitalCalculation?.InputFingerprint
             };
             var response = await _httpClient.PostAsJsonAsync("api/loansanction/SaveSanction", vm);
             var result = await ReadResultAsync(response);
@@ -1336,12 +1477,15 @@ else
             penalRate = s.PenalRate; instalmentAmount = s.InstalmentAmount;
             firstDueDate = s.FirstDueDate ?? Utilities.FirstOfNextMonth(currentDate);
             OnPeriodChanged(); // a saved period longer than the remaining service is capped
+            if (periodOfLoan == s.PeriodOfLoan) instalmentAmount = s.InstalmentAmount;
+            shareCapitalChoices = detail.ShareCapitalCalculation?.RecoveryChoices
+                .Select(c => new EcsShareCapitalRecoveryChoiceVM { Status = c.Status, Amount = c.Amount }).ToList() ?? new();
 
             // Refresh the sources, but keep the recoverables chosen at sanction.
             if (await FetchRecoverablesAsync() is { } sources)
             {
                 rows = detail.Recoverables;
-                if (member.SuretyMem_Id != s.SuretyMem_Id) RefreshSuretyRow(sources);
+                RefreshShareCapitalRows(sources);
                 foreach (var r in rows.Where(r => r.Loan_Id > 0 && nonDeductable.Any(n => n.LoanId == r.Loan_Id)))
                 {
                     r.RowType = "NonDeductable";
@@ -1349,7 +1493,9 @@ else
                 }
                 foreach (var r in rows.Where(r => r.Status == "D" && pendingDeposits.Any(p => p.DMId == r.DM_Id)))
                     movedDmIds.Add(r.DM_Id);
-                recoverablesStale = false;
+                // Existing loan rows must also be reviewed against current principal/accrual.
+                // Get Recoverables replaces their old snapshots before modification can be saved.
+                recoverablesStale = true;
                 await RefreshEligibilityAsync();
             }
             activeTab = "pay";
@@ -1406,6 +1552,10 @@ else
         defaults = null;
         loanAmount = rateOfInterest = penalRate = instalmentAmount = 0;
         periodOfLoan = calculatedInstalment = 0;
+        instalmentLoanBasis = null;
+        instalmentPeriodBasis = 0;
+        shareCapitalChoices.Clear();
+        editingShareCapital = null;
         firstDueDate = Utilities.FirstOfNextMonth(currentDate);
         overrideStipulatedPeriod = false;
         recov = null;

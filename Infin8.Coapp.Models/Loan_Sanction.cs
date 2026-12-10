@@ -44,6 +44,7 @@ namespace Infin8.Coapp.Models
         public double DA { get; set; }
         public double Lumpsum { get; set; }
         public double FWD { get; set; }
+        public string? ShareCapitalCalculationData { get; set; }
         public string? BrCode { get; set; }
         public string? Voc_Status { get; set; } = "V";
     }

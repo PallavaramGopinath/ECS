@@ -47,10 +47,10 @@ namespace Infin8.Coapp.Repository
         public async Task<List<Loan_Trn>> GetLoanTrnRowsAsync(IEnumerable<decimal> loanIds, string brCode, DateTime toDate)
         {
             var ids = loanIds.Distinct().ToList();
-            var to = toDate.Date;
+            var to = toDate.Date.AddDays(1);
             return await (from t in CSISContext.Loan_Trn
                           where ids.Contains(t.Loan_Id) && !t.TrnTr_Delete && t.Voc_Status == "V"
-                                && t.Trn_Date <= to && t.BrCode == brCode
+                                && t.Trn_Date < to && t.BrCode == brCode
                           orderby t.Loan_Id, t.Trn_Date, t.Trn_SlNo
                           select t).AsNoTracking().ToListAsync();
         }

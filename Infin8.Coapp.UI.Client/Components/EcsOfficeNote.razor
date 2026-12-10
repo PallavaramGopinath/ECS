@@ -26,12 +26,13 @@
                                 @NoteRow("Surety No / Per No", $"{h.SuretymemberNo} / {h.SuretyPerNo}", "Surety Name", h.SuretymemberName)
                                 @NoteRow("Loan Amount", F(h.LoanAmount), "Period / Instalment", $"{h.PeriodOfLoan} months / Rs.{h.InstalmentAmount}")
                                 @NoteRow("Gross Pay", h.GrossPay.ToString("N0"), "Total Recovery", F(h.TotalReceiptAmount))
-                                @NoteRow("Member Share Capital", h.MemberShareCapitalAmount.ToString("N0"), "Surety Share Capital", h.SurityShareCapitalAmount.ToString("N0"))
+                                @NoteRow("Member Share Capital", F(Note.ShareCapitalCalculation?.MemberHeldCapital ?? h.MemberShareCapitalAmount), "Surety Share Capital", F(Note.ShareCapitalCalculation?.SuretyHeldCapital ?? h.SurityShareCapitalAmount))
                                 @NoteRow("Instalments Completed", h.NoOfInstalmentsCompleted.ToString(), "Instalments Recovered", h.NoOfInstalmentsRecovered.ToString())
                                 @NoteRow("Member Defaulter", h.IsMemberBecomeDefaulter ? "Yes" : "No", "Surety Defaulter", h.isSurityBecomeDefaulter ? "Yes" : "No")
                             </tbody>
                         </table>
 
+                        <EcsShareCapitalBreakdown Calculation="Note.ShareCapitalCalculation" />
                         <table style="width:100%;border-collapse:collapse;margin-bottom:12px">
                             <thead>
                                 <tr style="background:#eee">
@@ -75,6 +76,8 @@
                     </div>
                 </div>
                 <div class="modal-footer">
+                    <a class="btn btn-outline-primary" href="@($"api/loansanction/OfficeNoteExport/{SanctionId}?format=pdf")" download>PDF</a>
+                    <a class="btn btn-outline-primary" href="@($"api/loansanction/OfficeNoteExport/{SanctionId}?format=xlsx")" download>Excel</a>
                     <button class="btn btn-primary" @onclick="PrintAsync"><i class="bi bi-printer me-1"></i>Print</button>
                     <button class="btn btn-outline-secondary" @onclick="OnClose">Close</button>
                 </div>

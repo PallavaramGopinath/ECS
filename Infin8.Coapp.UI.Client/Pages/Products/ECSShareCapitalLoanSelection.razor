@@ -1,0 +1,262 @@
+@page "/ecs-sharecapital-loan-selection"
+@using System.Net.Http.Json
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.Utility
+@using Infin8.Coapp.Utility.Enums
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@rendermode InteractiveWebAssembly
+@attribute [Authorize(Roles = "Admin,Maker,Checker")]
+@inject HttpClient Http
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IJSRuntime JS
+
+<PageTitle>ECS Share Capital Loan Selection</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb mb-2">
+        <li class="breadcrumb-item"><a href="/">Home</a></li>
+        <li class="breadcrumb-item">Administration</li>
+        <li class="breadcrumb-item">Products</li>
+        <li class="breadcrumb-item active" aria-current="page">Share Capital Loan Selection</li>
+    </ol>
+</nav>
+
+@if (!ready)
+{
+    <div class="d-flex align-items-center gap-2 text-muted" role="status">
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>Loading setup…
+    </div>
+}
+else if (institution != InstitutionType.ECS)
+{
+    <div class="alert alert-warning" role="alert">Share-capital loan selection is available only for ECS societies.</div>
+}
+else
+{
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div>
+            <h4 class="mb-1"><i class="bi bi-ui-checks-grid me-2 text-primary" aria-hidden="true"></i>ECS Share Capital Loan Selection</h4>
+            <p class="text-muted mb-0">Choose the loan purposes that participate in share-capital calculation.</p>
+        </div>
+        <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="ReloadAsync">
+            <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Reload
+        </button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(message))
+    {
+        <div class="alert @(success ? "alert-success" : "alert-danger")" role="alert">@message</div>
+    }
+
+    @if (setup != null)
+    {
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-5"><div class="text-muted small">Society / Branch</div><div class="fw-semibold">@setup.SocietyName</div><div>Branch @setup.BrCode</div></div>
+                    <div class="col-md-2"><div class="text-muted small">Mapped percentage</div><div class="fs-5 fw-semibold">@setup.Percentage.ToString("0.##")%</div></div>
+                    <div class="col-md-5"><div class="text-muted small">Mapped share-capital ledger</div><div class="fw-semibold">@(setup.ShareCapitalLedgerName ?? "Not configured")</div><div class="small text-muted">@setup.ShareCapitalLedgerId</div></div>
+                </div>
+                <div class="d-flex flex-wrap gap-3 mt-3 pt-3 border-top small">
+                    <span>Business day: <strong>@(setup.BusinessDate?.ToString("dd-MM-yyyy") ?? "Day Begin required")</strong></span>
+                    <span>Setup: <strong>@(setup.IsConfigured ? $"Saved · revision {setup.Revision}" : "Not yet configured")</strong></span>
+                    @if (setup.LastSavedDate.HasValue)
+                    {
+                        <span>Last saved business date: <strong>@setup.LastSavedDate.Value.ToString("dd-MM-yyyy")</strong></span>
+                    }
+                    @if (HasChanges)
+                    {
+                        <span class="badge bg-warning text-dark">Unsaved changes</span>
+                    }
+                </div>
+                <div class="small text-muted mt-2">The percentage and ledger are maintained in General Mapping.</div>
+            </div>
+        </div>
+
+        @if (!isAdmin)
+        {
+            <div class="alert alert-info">You can view this setup. An Admin must save changes.</div>
+        }
+        @if (!setup.IsConfigured)
+        {
+            <div class="alert alert-warning">This branch has no saved selection. An Admin must review and save setup, including when no loan purposes should participate.</div>
+        }
+        @if (setup.ValidationMessages.Count > 0)
+        {
+            <div class="alert alert-danger" role="alert">
+                <strong>Setup needs attention before saving.</strong>
+                <ul class="mb-0 mt-1">@foreach (var error in setup.ValidationMessages) { <li>@error</li> }</ul>
+            </div>
+        }
+        @if (setup.RemovedSelections.Count > 0)
+        {
+            <div class="alert alert-warning">
+                <strong>Previously selected purposes are no longer available.</strong>
+                <ul class="mb-1 mt-1">@foreach (var scheme in setup.RemovedSelections) { <li>@scheme.SchemeName (@scheme.SchemeId)</li> }</ul>
+                Review the current selection. Saving will retire these selections and retain their history.
+            </div>
+        }
+
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white d-flex flex-wrap align-items-center justify-content-between gap-2 py-3">
+                <div><strong>Participating loan purposes</strong><span class="badge bg-primary ms-2">@SelectedCount of @setup.Schemes.Count selected</span></div>
+                @if (isAdmin)
+                {
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@busy" @onclick="() => SetAll(true)">Select All</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@busy" @onclick="() => SetAll(false)">Clear All</button>
+                    </div>
+                }
+            </div>
+            <div class="card-body border-bottom bg-light small">
+                Selected loan purposes contribute principal outstanding to share-capital calculation. Excluded purposes do not trigger share-capital recovery under this rule. New loan purposes start unselected.
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <caption class="visually-hidden">Active type-1 loan schemes of branch @setup.BrCode</caption>
+                    <thead class="table-light"><tr><th scope="col" style="width:6rem">Select</th><th scope="col">Scheme ID</th><th scope="col">Loan purpose</th><th scope="col">Share-capital matching</th></tr></thead>
+                    <tbody>
+                        @if (setup.Schemes.Count == 0)
+                        {
+                            <tr><td colspan="4" class="text-center text-muted py-4">No active type-1 loan purposes are available for this branch.</td></tr>
+                        }
+                        @foreach (var scheme in setup.Schemes)
+                        {
+                            <tr @key="scheme.SchemeId">
+                                <td class="ps-3"><input id="sc-scheme-@scheme.SchemeId" type="checkbox" class="form-check-input" @bind="scheme.IsSelected" disabled="@(!isAdmin || busy)" aria-label="Include @scheme.SchemeName" /></td>
+                                <td class="text-muted">@scheme.SchemeId</td>
+                                <td><label for="sc-scheme-@scheme.SchemeId" class="mb-0 fw-semibold">@scheme.SchemeName</label></td>
+                                <td>@MatchingLabel(scheme.MatchShareCapital)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="card-footer bg-white py-3">
+                @if (SelectedCount == 0)
+                {
+                    <p class="mb-2 text-muted">No loan purposes selected; no share-capital recovery under this rule.</p>
+                }
+                @if (isAdmin)
+                {
+                    <button type="button" class="btn btn-primary" disabled="@(busy || !setup.CanSave)" @onclick="SaveAsync">
+                        @if (busy) { <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span> }
+                        else { <i class="bi bi-save me-1" aria-hidden="true"></i> }
+                        Save Selection
+                    </button>
+                }
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private bool ready, busy, isAdmin, success;
+    private string? message;
+    private InstitutionType institution;
+    private EcsShareCapitalSetupVM? setup;
+    private HashSet<long> savedSelection = new();
+    private int SelectedCount => setup?.Schemes.Count(s => s.IsSelected) ?? 0;
+    private bool HasChanges => setup != null && !savedSelection.SetEquals(setup.Schemes.Where(s => s.IsSelected).Select(s => s.SchemeId));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var user = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            institution = user.SocietyType.ToInstitutionType();
+            isAdmin = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User.IsInRole("Admin");
+            if (institution == InstitutionType.ECS) await LoadAsync();
+        }
+        catch { message = "Setup could not be loaded. Reload the page or log in again."; }
+        finally { ready = true; }
+    }
+
+    private void SetAll(bool selected)
+    {
+        if (!isAdmin || busy || setup == null) return;
+        foreach (var scheme in setup.Schemes) scheme.IsSelected = selected;
+        message = null;
+    }
+
+    private void Accept(EcsShareCapitalSetupVM view)
+    {
+        setup = view;
+        savedSelection = view.Schemes.Where(s => s.IsSelected).Select(s => s.SchemeId).ToHashSet();
+    }
+
+    private async Task LoadAsync()
+    {
+        busy = true;
+        success = false;
+        message = null;
+        setup = null;
+        try
+        {
+            using var response = await Http.GetAsync("api/ecssharecapitalsetup");
+            if (!response.IsSuccessStatusCode) { message = await FailureAsync(response); return; }
+            var view = await response.Content.ReadFromJsonAsync<EcsShareCapitalSetupVM>();
+            if (view == null) { message = "No setup was returned. Reload and try again."; return; }
+            Accept(view);
+        }
+        catch { message = "Setup could not be loaded. Check the connection and reload."; }
+        finally { busy = false; }
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (HasChanges && !await JS.InvokeAsync<bool>("confirm", "Discard unsaved changes and reload the saved selection?")) return;
+        await LoadAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!isAdmin || busy || setup == null || !setup.CanSave) return;
+        var confirmations = new List<string>();
+        if (SelectedCount == 0) confirmations.Add("No loan purposes will participate in share-capital recovery under this rule.");
+        if (setup.Percentage == 0) confirmations.Add("The mapped percentage is 0%. Saving confirms this zero percentage for setup review.");
+        if (setup.RemovedSelections.Count > 0) confirmations.Add("Previously selected purposes listed as unavailable will be retired.");
+        if (confirmations.Count > 0 && !await JS.InvokeAsync<bool>("confirm", string.Join("\n\n", confirmations) + "\n\nSave this setup?")) return;
+        busy = true;
+        message = null;
+        success = false;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/ecssharecapitalsetup", new EcsShareCapitalSetupSaveVM
+            {
+                ViewToken = setup.ViewToken,
+                SelectedSchemeIds = setup.Schemes.Where(s => s.IsSelected).Select(s => s.SchemeId).ToList()
+            });
+            if (!response.IsSuccessStatusCode) { message = await FailureAsync(response); return; }
+            var result = await response.Content.ReadFromJsonAsync<EcsShareCapitalSetupSaveResultVM>();
+            if (result?.Success != true || result.Setup == null) { message = result?.Message ?? "Setup was not saved. Reload before trying again."; return; }
+            Accept(result.Setup);
+            message = result.Message;
+            success = true;
+        }
+        catch { message = "Could not confirm the save. Reload to check the saved selection before trying again."; }
+        finally { busy = false; }
+    }
+
+    private static async Task<string> FailureAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            var result = await response.Content.ReadFromJsonAsync<EcsShareCapitalSetupSaveResultVM>();
+            if (!string.IsNullOrWhiteSpace(result?.Message)) return result.Message;
+        }
+        catch { }
+        return response.StatusCode switch
+        {
+            System.Net.HttpStatusCode.Unauthorized => "Your session has expired. Log in again.",
+            System.Net.HttpStatusCode.Forbidden => "You do not have permission to access or save this ECS setup.",
+            _ => "Setup could not be loaded or saved. Reload and try again."
+        };
+    }
+
+    private static string MatchingLabel(int mode) => mode switch
+    {
+        1 => "Member and surety", 2 => "Member only", 3 => "None", _ => "Not configured"
+    };
+}

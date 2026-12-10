@@ -2,6 +2,7 @@ using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.UI.Controllers; // ControllerExtensions.GetUserInfoDto
 using Infin8.Coapp.Utility.Enums;
+using Infin8.Coapp.Utility;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -103,6 +104,10 @@ namespace Infin8.Coapp.API.Controllers
         /// </summary>
         private ObjectResult ServerError(Exception ex)
         {
+            if (ex is EcsShareCapitalException)
+                return BadRequest(new SanctionSaveResultVM { Message = ex.Message });
+            if (ex.GetBaseException() is Npgsql.PostgresException { SqlState: "42P01" or "42703" })
+                return StatusCode(503, new SanctionSaveResultVM { Message = "Share-capital schema is unavailable. Apply 38-sharecapital-on-ecs-loans.sql to this database and reload." });
             Console.WriteLine(ex);
             return StatusCode(StatusCodes.Status500InternalServerError,
                 new SanctionSaveResultVM { Success = false, Message = ex.Message });
@@ -201,6 +206,7 @@ namespace Infin8.Coapp.API.Controllers
         public async Task<ActionResult<EcsRecoverablesVM>> GetRecoverables([FromBody] EcsRecoverablesRequestVM req)
         {
             var ctx = UserContext();
+            if (!await IsEcsAsync(ctx.BrCode)) return NotEcs();
             return Ok(await _sanctionHandler.GetRecoverablesAsync(req, ctx.CurrentDate, ctx.BrCode));
         }
 
@@ -346,7 +352,7 @@ namespace Infin8.Coapp.API.Controllers
         }
 
         /// <summary>
-        /// Office Note data (spec 06 §9) for the on-page HTML note. Works on any host, unlike the PDF below.
+        /// Office Note data (spec 06 §9) shared by the on-page note and cross-platform PDF/Excel exports.
         /// Signatures come from the reports_master row when present; a missing row just leaves them blank.
         /// </summary>
         [HttpGet]
@@ -373,45 +379,25 @@ namespace Infin8.Coapp.API.Controllers
             return Ok(note);
         }
 
-        /// <summary>Office Note PDF (spec 06 §9), returned as bytes (base64 in JSON) like the other report endpoints.</summary>
-        [HttpGet]
-        [Route("OfficeNote/{sanctionId:decimal}")]
+        /// <summary>Download the saved Office Note with identical PDF and Excel calculation rows.</summary>
+        [HttpGet("OfficeNoteExport/{sanctionId:decimal}")]
+        public async Task<IActionResult> OfficeNoteExport(decimal sanctionId, [FromQuery] string format = "pdf")
+        {
+            if (format is not ("pdf" or "xlsx")) return BadRequest("Select PDF or Excel.");
+            var result = await OfficeNoteData(sanctionId);
+            if (result.Result is not OkObjectResult { Value: OfficeNoteVM note }) return result.Result!;
+            var bytes = Infin8.Coapp.Reporting.EcsOfficeNoteExport.Write(format, note, UserContext().BrCode);
+            return File(bytes, format == "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                $"Office-Note-{sanctionId}.{format}");
+        }
+
+        /// <summary>Preserve the existing JSON/base64 PDF endpoint for existing clients.</summary>
+        [HttpGet("OfficeNote/{sanctionId:decimal}")]
         public async Task<ActionResult<byte[]>> OfficeNote(decimal sanctionId)
         {
-            var brCode = UserContext().BrCode;
-
-            Infin8.Coapp.Models.Reports_Master report;
-            try
-            {
-                report = await _reportsHandler.GetReportNameWithSignature(OfficeNoteReportName);
-            }
-            catch
-            {
-                return NotFound($"No '{OfficeNoteReportName}' row in reports_master. Add it to enable printing.");
-            }
-
-            var path = Path.Combine(_webHostEnvironment.ContentRootPath, "Reports", report.ReportFileName ?? "OfficeNote.rdlc");
-            if (!System.IO.File.Exists(path)) return NotFound($"Report file {report.ReportFileName} not found.");
-
-            var parameters = new Dictionary<string, string>
-            {
-                { "paramSocietyName", await _generalHandler.GetSocietyName(brCode) ?? "" },
-                { "ParamFirstSignature", report.FirstSignature ?? "" },
-                { "ParamSecondSignature", report.SecondSignature ?? "" },
-                { "ParamThirdSignature", report.ThirdSignature ?? "" },
-            };
-
-            byte[]? pdf;
-            using (var stream = System.IO.File.OpenRead(path))
-                pdf = await _sanctionHandler.GetOfficeNotePdfAsync(sanctionId, brCode, stream, parameters);
-            if (pdf == null) return NotFound("Sanction not found.");
-            // MicrosoftReport swallows render exceptions and returns an empty array. The usual cause is a
-            // non-Windows host: ReportViewerCore's PDF renderer needs GDI+/Uniscribe (Windows only).
-            if (pdf.Length == 0)
-                return StatusCode(StatusCodes.Status500InternalServerError,
-                    "The PDF could not be rendered on this server. RDLC PDF reports need a Windows host; " +
-                    "see the server console for the error.");
-            return Ok(pdf);
+            var result = await OfficeNoteData(sanctionId);
+            if (result.Result is not OkObjectResult { Value: OfficeNoteVM note }) return result.Result!;
+            return Ok(Infin8.Coapp.Reporting.EcsOfficeNoteExport.Write("pdf", note, UserContext().BrCode));
         }
     }
 }

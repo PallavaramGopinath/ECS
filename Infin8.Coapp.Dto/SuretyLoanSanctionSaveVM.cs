@@ -8,9 +8,11 @@ namespace Infin8.Coapp.Dto
     /// </summary>
     public class SuretyLoanSanctionSaveVM
     {
+        public List<EcsShareCapitalRecoveryChoiceVM> ShareCapitalChoices { get; set; } = new();
         /// <summary>0 = create; otherwise the sanction being modified (it is soft-deleted and re-issued).</summary>
         public decimal LoanSanction_Id { get; set; }
         public bool OverrideStipulatedPeriod { get; set; }
+        public string? ShareCapitalFingerprint { get; set; }
 
         public decimal Mem_Id { get; set; }
         public decimal SuretyMem_Id { get; set; }
