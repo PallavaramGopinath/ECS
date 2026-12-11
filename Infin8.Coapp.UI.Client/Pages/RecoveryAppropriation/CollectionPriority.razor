@@ -1,0 +1,235 @@
+@page "/collection-priority"
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.Utility
+@using Infin8.Coapp.Utility.Enums
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@inject HttpClient Http
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@rendermode InteractiveWebAssembly
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Collection Priorities</PageTitle>
+
+<div class="container-fluid mt-4">
+    <h1 class="h4">Priority Setup for ECS Recovery</h1>
+    @if (!Ready || Loading)
+    {
+        <p role="status">Loading collection priorities...</p>
+    }
+    else if (!IsEcs)
+    {
+        <div class="alert alert-warning">Collection priorities are available only to ECS societies.</div>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(Error))
+        {
+            <div class="alert alert-danger" role="alert">@Error</div>
+        }
+        @if (!string.IsNullOrEmpty(Message))
+        {
+            <div class="alert alert-success" role="status">@Message</div>
+        }
+        <div class="card shadow-sm">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h2 class="h5 mb-0">Collection Priorities</h2>
+                <button class="btn btn-primary" @onclick="Open" disabled="@(Busy || string.IsNullOrEmpty(State.Version))"><i class="bi bi-plus-circle" aria-hidden="true"></i> Add New Priority</button>
+            </div>
+            <div class="card-body">
+                <p class="text-muted">Recovery follows this order. Lower priority numbers are collected first.</p>
+                <div class="d-flex flex-wrap gap-2 mb-3 align-items-end">
+                    <div class="flex-grow-1">
+                        <label class="form-label" for="priority-search">Search priorities</label>
+                        <input id="priority-search" type="search" class="form-control" placeholder="Search name, type, priority number, scheme, deposit or ledger..." @bind="Search" @bind:event="oninput" />
+                    </div>
+                    <div>
+                        <label class="form-label" for="priority-type">Type</label>
+                        <select id="priority-type" class="form-select" @bind="TypeFilter">
+                            <option value="">All types</option>
+                            @foreach (var type in State.Priorities.Select(p => p.Type).Distinct().Order())
+                            {
+                                <option value="@type">@type — @TypeName(type)</option>
+                            }
+                        </select>
+                    </div>
+                    <button class="btn btn-outline-secondary" @onclick="Refresh" disabled="@Busy">Refresh</button>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-striped table-hover align-middle">
+                        <thead><tr><th scope="col">Priority No.</th><th scope="col">Priority Name</th><th scope="col">Type</th><th scope="col">Scheme ID</th><th scope="col">Deposit ID</th><th scope="col">Ledger</th></tr></thead>
+                        <tbody>
+                            @foreach (var row in Filtered)
+                            {
+                                <tr @key="row.Id">
+                                    <td>@row.Number</td><td>@row.Name</td><td><span class="badge bg-secondary">@row.Type</span> @TypeName(row.Type)</td>
+                                    <td>@(row.SchemeId == 0 ? "—" : row.SchemeId.ToString())</td>
+                                    <td>@(row.DepositId == 0 ? "—" : row.DepositId.ToString())</td>
+                                    <td>@row.LedgerId @if (!string.IsNullOrEmpty(row.LedgerName)) { <span class="text-muted">— @row.LedgerName</span> }</td>
+                                </tr>
+                            }
+                            @if (!Filtered.Any())
+                            {
+                                <tr><td colspan="6" class="text-center text-muted">@(State.Priorities.Count == 0 ? "No collection priorities have been set up." : "No priorities match your search.")</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <small class="text-muted">@Filtered.Count() of @State.Priorities.Count priorities</small>
+            </div>
+        </div>
+    }
+</div>
+
+@if (DialogOpen)
+{
+    <div class="modal-backdrop show"></div>
+    <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="priority-dialog-title">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 id="priority-dialog-title" class="modal-title fs-5">Add New Priority</h2>
+                    <button class="btn-close" type="button" aria-label="Close" @onclick="Close" disabled="@Busy"></button>
+                </div>
+                <EditForm Model="Request" OnValidSubmit="Save" FormName="collection-priority">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        @if (!string.IsNullOrEmpty(DialogError)) { <div class="alert alert-danger" role="alert">@DialogError</div> }
+                        <ValidationSummary />
+                        <fieldset disabled="@Busy">
+                            <div class="mb-3">
+                                <label for="priority-category" class="form-label">Category</label>
+                                <select id="priority-category" class="form-select" @bind="Category" @bind:after="CategoryChanged">
+                                    @foreach (var category in State.Options.Select(o => o.Category).Distinct())
+                                    {
+                                        <option value="@category">@category</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label for="priority-option" class="form-label">Priority *</label>
+                                <InputSelect id="priority-option" class="form-select" @bind-Value="Request.OptionKey" @bind-Value:after="OptionChanged">
+                                    <option value="">Select a priority</option>
+                                    @foreach (var option in State.Options.Where(o => o.Category == Category))
+                                    {
+                                        <option value="@option.Key">@option.Name</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                            <div class="mb-3">
+                                <label for="priority-position" class="form-label">Insert at priority number *</label>
+                                <InputNumber id="priority-position" class="form-control" @bind-Value="Request.Position" min="1" />
+                                <div class="form-text">Existing priorities at this position and below move down. Excess recovery must follow the other collection heads.</div>
+                            </div>
+                            @if (Selected is { } selected)
+                            {
+                                <p class="mb-2">The following @selected.Rows.Count priority row(s) will be added:</p>
+                                <ul class="list-group">
+                                    @foreach (var row in selected.Rows)
+                                    {
+                                        <li class="list-group-item">@row.Type — @TypeName(row.Type) <span class="text-muted">(@row.LedgerId — @row.LedgerName)</span></li>
+                                    }
+                                </ul>
+                            }
+                        </fieldset>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="Close" disabled="@Busy">Cancel</button>
+                        <button type="submit" class="btn btn-primary" disabled="@(Busy || Selected is null)">@(Busy ? "Saving..." : "Save Priority")</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    CollectionPriorityStateVM State = new();
+    AddCollectionPriorityVM Request = new();
+    string Search = "", TypeFilter = "", Category = "", Error = "", Message = "", DialogError = "";
+    bool Ready, IsEcs, Loading, Busy, DialogOpen;
+    CollectionPriorityOptionVM? Selected => State.Options.FirstOrDefault(o => o.Key == Request.OptionKey);
+    IEnumerable<CollectionPriorityRowVM> Filtered => State.Priorities.Where(p =>
+        (TypeFilter.Length == 0 || p.Type == TypeFilter) &&
+        (Search.Trim().Length == 0 || $"{p.Number} {p.Name} {p.Type} {TypeName(p.Type)} {p.SchemeId} {p.DepositId} {p.LedgerId} {p.LedgerName}"
+            .Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var user = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            IsEcs = user.SocietyType.ToInstitutionType() == InstitutionType.ECS;
+            if (IsEcs) await Load();
+        }
+        catch { Error = "Unable to load collection priorities. Please refresh and try again."; }
+        finally { Ready = true; }
+    }
+
+    async Task Load()
+    {
+        Loading = true;
+        Error = "";
+        try
+        {
+            using var response = await Http.GetAsync("api/collectionpriority");
+            if (!response.IsSuccessStatusCode) { Error = await ResponseError(response); return; }
+            State = await response.Content.ReadFromJsonAsync<CollectionPriorityStateVM>() ?? new();
+        }
+        catch { Error = "Unable to load collection priorities. Please refresh and try again."; }
+        finally { Loading = false; }
+    }
+
+    async Task Refresh() { Message = ""; await Load(); }
+    void Open()
+    {
+        Request = new() { Version = State.Version };
+        Category = State.Options.FirstOrDefault()?.Category ?? "";
+        DialogError = "";
+        Message = "";
+        SetPosition();
+        DialogOpen = true;
+    }
+    void Close() { if (!Busy) DialogOpen = false; }
+    void CategoryChanged() { Request.OptionKey = ""; SetPosition(); }
+    void OptionChanged() => SetPosition();
+    void SetPosition()
+    {
+        int last = State.Priorities.Select(p => p.Number).DefaultIfEmpty().Max();
+        Request.Position = Selected?.Rows.Any(r => r.Type == "DBY") == true ? last + 1 :
+            State.Priorities.Where(p => p.Type == "DBY").Select(p => p.Number).DefaultIfEmpty(last + 1).Min();
+    }
+    async Task Save()
+    {
+        if (Busy) return;
+        Busy = true;
+        DialogError = "";
+        try
+        {
+            using var response = await Http.PostAsJsonAsync("api/collectionpriority", Request);
+            if (!response.IsSuccessStatusCode) { DialogError = await ResponseError(response); return; }
+            DialogOpen = false;
+            Search = "";
+            TypeFilter = "";
+            Message = "Collection priority saved.";
+            await Load();
+        }
+        catch { DialogError = "Unable to save the priority. Refresh the list before trying again."; }
+        finally { Busy = false; }
+    }
+    static async Task<string> ResponseError(HttpResponseMessage response)
+    {
+        if (response.Content.Headers.ContentType?.MediaType == "text/plain")
+            return await response.Content.ReadAsStringAsync();
+        return $"The request could not be completed ({(int)response.StatusCode}). Refresh and try again.";
+    }
+    static string TypeName(string type) => type switch
+    {
+        "LPI" => "Loan penal interest", "LI" => "Loan interest", "LP" => "Loan principal",
+        "LP1" or "LP2" or "LP3" => "Loan principal in advance", "DPI" => "Deposit penal interest",
+        "D" => "Deposit", "DTO" => "Due to", "DBY" => "Due by / excess recovery",
+        "RD" => "Recurring deposit", "LPA" => "Advance loan collection",
+        "DBD" => "Group insurance (legacy)", "SCD" => "Share capital (legacy)", "RDI" => "RD penal interest (legacy)",
+        _ => "Legacy collection head"
+    };
+}

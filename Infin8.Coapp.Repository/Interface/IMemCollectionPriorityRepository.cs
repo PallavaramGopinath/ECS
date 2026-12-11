@@ -1,15 +1,13 @@
-﻿using Infin8.Coapp.Models;
-using System;
-using System.Collections.Generic;
-using System.Text;
+using Infin8.Coapp.Dto;
+using Infin8.Coapp.Models;
 
-namespace Infin8.Coapp.Repository
+namespace Infin8.Coapp.Repository;
+
+public interface IMemCollectionPriorityRepository
 {
-    public interface IMemCollectionPriorityRepository
-    {
-        Task<List<Mem_CollectionPriority>> AddMemCollectionPriorityAsync(Mem_CollectionPriority memCollectionPriority);
-        Task<List<Mem_CollectionPriority>> EditMemCollectionPriorityAsync(Mem_CollectionPriority memCollectionPriority);
-        Task<List<Mem_CollectionPriority>> GetMemCollectionPriorityAsync(string brCode);
-
-    }
+    Task<List<Mem_CollectionPriority>> GetMemCollectionPriorityAsync(string brCode);
+    Task<List<CollectionPriorityOptionVM>> GetOptionsAsync(string brCode);
+    Task LockAsync(string brCode);
+    Task InsertAsync(List<Mem_CollectionPriority> existing, List<CollectionPriorityRowVM> rows,
+        int position, string brCode, decimal userId);
 }

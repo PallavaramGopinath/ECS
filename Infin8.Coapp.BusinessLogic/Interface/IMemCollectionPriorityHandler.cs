@@ -1,14 +1,9 @@
-﻿using Infin8.Coapp.Models;
-using System;
-using System.Collections.Generic;
-using System.Text;
+using Infin8.Coapp.Dto;
 
-namespace Infin8.Coapp.BusinessLogic
+namespace Infin8.Coapp.BusinessLogic;
+
+public interface IMemCollectionPriorityHandler
 {
-    public  interface IMemCollectionPriorityHandler
-    {
-        Task<List<Mem_CollectionPriority>> AddMemCollectionPriorityAsync(Mem_CollectionPriority memCollectionPriority);
-        Task<List<Mem_CollectionPriority>> EditMemCollectionPriorityAsync(Mem_CollectionPriority memCollectionPriority);
-        Task<List<Mem_CollectionPriority>> GetMemCollectionPriorityAsync(string brCode);
-    }
+    Task<CollectionPriorityStateVM> GetStateAsync(string brCode);
+    Task AddAsync(AddCollectionPriorityVM request, string brCode, decimal userId);
 }
