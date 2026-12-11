@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<title>Thrift &amp; Credit Society — ECS brochure (A5)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="brochure.css">
+<script>if (location.search.includes('bleed')) document.addEventListener('DOMContentLoaded', () => document.body.classList.add('bleed'));</script>
+</head>
+<body>
+
+<!-- =====================================================================  1  FRONT COVER -->
+<section class="page odd cover" id="p1">
+  <div class="bg"></div>
+  <div class="safe">
+    <div class="top">
+      <div class="ph" style="width:34mm;height:16mm">Infin8 Software<br>logo</div>
+      <div class="eyebrow" style="text-align:right">Product brochure</div>
+    </div>
+    <div>
+      <div class="eyebrow">Thrift &amp; Credit Society</div>
+      <h1>Core banking for Employees’ Co-operative Thrift and Credit Societies</h1>
+      <p class="tag">Members, deposits, loans, salary recovery, staff payroll and the books of accounts — in one web application.</p>
+    </div>
+    <div class="collage">
+      <img src="img/shot-recovery-appropriation.jpg" alt="" style="width:92mm;left:0;top:4mm;transform:rotate(-4deg)">
+      <img src="img/shot-loan-sanction.jpg" alt="" style="width:80mm;right:0;top:0;transform:rotate(3deg)">
+      <img src="img/shot-portfolio.jpg" alt="" style="width:78mm;left:22mm;top:36mm;transform:rotate(-1deg)">
+    </div>
+    <div class="by">
+      <div><span class="muted" style="color:rgba(255,255,255,.8)">Powered by</span><strong>Infin8 Software</strong></div>
+      <div style="text-align:right;opacity:.85">ECS edition</div>
+    </div>
+  </div>
+</section>
+
+<!-- =====================================================================  2  WELCOME AND CONTENTS -->
+<section class="page even" id="p2">
+  <div class="safe">
+    <div class="body" style="padding-top:0">
+      <h2 class="intro-h">One system for the <span>whole society</span></h2>
+      <p class="summary">Thrift &amp; Credit Society is a web-based core banking system for Employees’ Co-operative Thrift and Credit Societies. Office bearers and staff work in a browser; the society’s data is kept in one central database.</p>
+      <ul class="pillars">
+        <li><b>Three roles</b>Admin, Maker and Checker. Each user sees only the screens of their role.</li>
+        <li><b>Maker and Checker</b>A Maker enters a member transaction; a Checker reviews it and approves or rejects it.</li>
+        <li><b>Business day</b>Work is dated on the society’s business day, opened by Day Begin and closed by Day End.</li>
+        <li><b>Reports</b>Registers, statements and the books of accounts on screen, in PDF and in Excel.</li>
+      </ul>
+      <p class="label" style="margin-top:1mm">Contents</p>
+      <ol class="toc">
+        <li style="--c:var(--s1)"><span class="n">1</span><span class="t">Member Admission</span><span class="p">3</span></li>
+        <li style="--c:var(--s2)"><span class="n">2</span><span class="t">Member Funds<small>Share Capital and Dividend · Thrift Deposit, FWD and Surety Relief Fund</small></span><span class="p">4</span></li>
+        <li style="--c:var(--s3)"><span class="n">3</span><span class="t">Fixed Deposits and Recurring Deposits</span><span class="p">6</span></li>
+        <li style="--c:var(--s4)"><span class="n">4</span><span class="t">Member Transactions</span><span class="p">8</span></li>
+        <li style="--c:var(--s5)"><span class="n">5</span><span class="t">ECS Loans<small>Sanction · Disbursement · Demand · Recovery appropriation</small></span><span class="p">9</span></li>
+        <li style="--c:var(--s6)"><span class="n">6</span><span class="t">Loans on Fixed Deposits</span><span class="p">13</span></li>
+        <li style="--c:var(--s7)"><span class="n">7</span><span class="t">Loans on Recurring Deposits</span><span class="p">14</span></li>
+        <li style="--c:var(--s8)"><span class="n">8</span><span class="t">Employees<small>Payroll · Staff loans · EPF · Suspense account</small></span><span class="p">15</span></li>
+        <li style="--c:var(--s9)"><span class="n">9</span><span class="t">Books of Accounts</span><span class="p">17</span></li>
+        <li style="--c:var(--s10)"><span class="n">10</span><span class="t">Ledgers and Reports (MIS)</span><span class="p">18</span></li>
+        <li style="--c:var(--s0)"><span class="n"><svg viewBox="0 0 10 10" width="3mm" height="3mm" aria-hidden="true"><path d="M1 5h7M5.2 2 8.2 5 5.2 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="t">How a society goes live</span><span class="p">19</span></li>
+      </ol>
+      <p class="muted" style="font-size:6.6pt;margin:auto 0 0">All names, numbers and amounts in the screenshots are fictitious.</p>
+    </div>
+    <footer class="foot"><span class="sec">Welcome</span><span class="pn">2</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  3  MEMBER ADMISSION -->
+<section class="page odd" id="p3" data-sec="1">
+  <div class="band" data-num="01"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">1</span>Member Admission</div><h1>Admitting a new member</h1></header>
+    <div class="body">
+      <p class="summary">A new member is admitted through one form in four tabs: <b>Basic Information</b>, <b>Contact &amp; Address</b>, <b>Membership &amp; Nominee</b> and <b>Bank &amp; Documents</b>. The member number is given by the system.</p>
+      <ul class="features two">
+        <li><b>Member number</b> — the next number in the member type chosen: A-Class Member, Associate Member or Non-Member.</li>
+        <li><b>Nominee</b> — name, age and relationship.</li>
+        <li><b>KYC documents</b> — member photo, e-signature and Aadhaar card (image or PDF).</li>
+        <li><b>Member KYC</b> report for the member’s file.</li>
+        <li><b>Member Register</b> — one member per page, with photo; Aadhaar masked to the last four digits.</li>
+        <li><b>Members List, Voters List</b> and <b>Members Cancellation</b> in PDF and Excel.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:80%"><img class="shot" src="img/shot-admission-basic.jpg" alt=""><figcaption><b>Fig. 1.1</b>Member admission, Basic Information tab.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Member Admission</span><span class="pn">3</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  4  SHARE CAPITAL AND DIVIDEND -->
+<section class="page even" id="p4" data-sec="2">
+  <div class="band" data-num="02"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">2</span>Member Funds</div><h1>Share Capital and Dividend</h1></header>
+    <div class="body">
+      <p class="summary">Share capital is received and refunded at the counter, and the shortfall is collected from the proceeds when an ECS loan is paid out. Dividend is paid to members year by year.</p>
+      <ul class="features">
+        <li><b>Receipt and refund</b> of share capital as lines on Member Transactions; a refund is limited to the member’s share balance.</li>
+        <li><b>Share capital on loans</b> — the society chooses the loan schemes that count and the percentage to hold; any shortfall is deducted from the loan, for the borrower and, where the scheme requires it, for the surety.</li>
+        <li><b>Dividend payment</b> — the member’s dividend payable list, one line for each year, paid at the counter.</li>
+        <li><b>Reports</b> — Dividend Pending List (also member-wise and year-wise), Dividend Paid Statement and Dividend Payment List.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-sharecapital-selection.jpg" alt=""><figcaption><b>Fig. 2.1</b>The loan schemes that count towards share capital.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Member Funds</span><span class="pn">4</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  5  THRIFT, FWD, SRF -->
+<section class="page odd" id="p5" data-sec="2">
+  <div class="band" data-num="02"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">2</span>Member Funds</div><h1>Thrift Deposit, FWD and Surety Relief Fund</h1></header>
+    <div class="body">
+      <p class="summary">Members’ regular contributions to the Thrift Deposit, the Family Welfare Deposit (FWD) and the Surety Relief Fund are raised in the monthly demand and recovered from salary, together with loan dues.</p>
+      <ul class="features">
+        <li><b>Amount demanded</b> — the member’s chosen amount; otherwise a percentage of basic pay; otherwise a fixed amount; never above the set maximum.</li>
+        <li><b>Monthly or yearly</b> — each fund is demanded every month, or once a year in a set month.</li>
+        <li><b>Arrears</b> carried forward, with penal interest where the fund has a penal rate, as the FWD does.</li>
+        <li><b>Salary recovery</b> split in the society’s collection priority order.</li>
+        <li><b>From loan proceeds</b> — pending contributions can be recovered when a loan is paid out; Thrift and FWD balances are shown at sanction.</li>
+        <li><b>Personal Register to Members</b> — a statement of all the member’s accounts.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-demand-member.jpg" alt=""><figcaption><b>Fig. 2.2</b>One member’s monthly demand: two loans, Thrift Deposit and FWD.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Member Funds</span><span class="pn">5</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  6  FIXED DEPOSITS -->
+<section class="page even" id="p6" data-sec="3">
+  <div class="band" data-num="03"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">3</span>Deposits</div><h1>Fixed Deposits</h1></header>
+    <div class="body">
+      <p class="summary">Fixed deposits are opened, paid and renewed from Member Transactions. The rate is taken from the scheme’s rate table, and the maturity date and amount are worked out on screen.</p>
+      <ul class="features two">
+        <li><b>Opening</b> — scheme, amount, period in months or days, mode of operation and two nominees.</li>
+        <li><b>Rate</b> from the scheme’s rate table for the period.</li>
+        <li><b>Interest</b> paid monthly, quarterly, half-yearly, yearly or at maturity; a discounted rate for monthly payment.</li>
+        <li><b>Interest Payment, Refund</b> and <b>Renewal</b> at the counter.</li>
+        <li><b>Loans on the FD</b> recovered from the proceeds on refund or renewal.</li>
+        <li><b>FD Bond</b>, the FD register and outstanding, maturity and refund reports.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-fd-open.jpg" alt=""><figcaption><b>Fig. 3.1</b>Opening a fixed deposit: the rate, maturity amount and date come from the scheme.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Fixed Deposits</span><span class="pn">6</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  7  RECURRING DEPOSITS -->
+<section class="page odd" id="p7" data-sec="3">
+  <div class="band" data-num="03"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">3</span>Deposits</div><h1>Recurring Deposits</h1></header>
+    <div class="body">
+      <p class="summary">A recurring deposit is opened with its first instalment. Instalments are received at the counter or recovered from salary, and the deposit is refunded with interest at maturity or earlier.</p>
+      <ul class="features two">
+        <li><b>Opening</b> — maturity date and amount worked out; RD number given on approval.</li>
+        <li><b>Demand</b> — each RD included in the monthly demand or left out.</li>
+        <li><b>Receipt</b> — penal first, then whole instalments; advance up to maturity.</li>
+        <li><b>Refund</b> — premature interest at the band rate less the foreclosure rate; pending penal deducted.</li>
+        <li><b>Safeguards</b> — an RD under lien or with a pending entry cannot be refunded.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-rd-receipt.jpg" alt=""><figcaption><b>Fig. 3.2</b>RD receipt: the amount received is spread over the member’s RDs, penal first.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Recurring Deposits</span><span class="pn">7</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  8  MEMBER TRANSACTIONS -->
+<section class="page even" id="p8" data-sec="4">
+  <div class="band" data-num="04"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">4</span>Member Transactions</div><h1>Every member account, one screen</h1></header>
+    <div class="body">
+      <p class="summary">A member’s deposits, loans and share capital are received and paid on one screen. A Maker prepares the voucher; a Checker approves or rejects it.</p>
+      <ul class="features two">
+        <li><b>Cash or adjustment</b>, receipt or payment.</li>
+        <li><b>Several accounts</b> in one voucher.</li>
+        <li><b>Checker Dashboard</b> to approve or reject.</li>
+        <li><b>Printed voucher</b> — customer and office copies.</li>
+        <li><b>Member Account Portfolio</b> — every account of a member for a period.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-checker.jpg" alt=""><figcaption><b>Fig. 4.1</b>Checker Dashboard: a member voucher with two accounts, under review.</figcaption></figure>
+        <figure style="--w:86%"><img class="shot" src="img/shot-voucher-print.jpg" alt=""><figcaption><b>Fig. 4.2</b>The same voucher, printed (customer copy).</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Member Transactions</span><span class="pn">8</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  9  ECS LOAN SANCTION -->
+<section class="page odd" id="p9" data-sec="5">
+  <div class="band" data-num="05"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">5</span>ECS Loans</div><h1>Loan sanction</h1></header>
+    <div class="body">
+      <p class="summary">An ECS loan is sanctioned in five steps: member and pay, loan and eligibility, recoverables, loans not deducted, and pending deposits. An Office Note is printed for the committee.</p>
+      <ul class="features">
+        <li><b>Salary rules</b>, where the scheme applies them — total deductions within 50% of gross pay, and take-home pay at least 25% of gross pay.</li>
+        <li><b>Service</b> — the member’s remaining service must cover the loan period.</li>
+        <li><b>Sureties</b> — required where the scheme says so; a surety with an overdue ECS loan stops the sanction.</li>
+        <li><b>Limits</b> — the scheme maximum and the society’s loan limit.</li>
+        <li><b>Recoverables</b>, share capital shortfall and pending deposits worked out for deduction.</li>
+        <li><b>Print Office Note</b> for the committee.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-loan-sanction.jpg" alt=""><figcaption><b>Fig. 5.1</b>Loan &amp; Eligibility: share capital, deposits and the salary tests.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">ECS Loans</span><span class="pn">9</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  10  DISBURSEMENT AND COUNTER RECOVERY -->
+<section class="page even" id="p10" data-sec="5">
+  <div class="band" data-num="05"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">5</span>ECS Loans</div><h1>Disbursement and counter recovery</h1></header>
+    <div class="body">
+      <p class="summary">Sanctioned loans are paid out in one voucher after a preview. Repayments made at the counter are split over the member’s loans in a fixed order.</p>
+      <ul class="features">
+        <li><b>Disbursement</b> — several sanctioned loans in one voucher, by cheque or NEFT; <b>Preview Voucher</b> before <b>Disburse</b>.</li>
+        <li><b>Deductions</b> from the proceeds — recoverables, share capital and pending deposits.</li>
+        <li><b>Counter recovery</b> — penal, then interest, then overdue principal, then principal in advance; oldest loan first.</li>
+        <li><b>Interest</b> on the reducing balance, period by period.</li>
+        <li><b>Rechecked on approval</b> — the Checker cannot approve if any figure has changed.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-loan-disbursement.jpg" alt=""><figcaption><b>Fig. 5.2</b>Voucher preview for two loans, with share capital and an old loan recovered.</figcaption></figure>
+        <figure style="--w:100%"><img class="shot" src="img/shot-loan-recovery.jpg" alt=""><figcaption><b>Fig. 5.3</b>A counter repayment split over two loans.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">ECS Loans</span><span class="pn">10</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  11  MONTHLY DEMAND -->
+<section class="page odd" id="p11" data-sec="5">
+  <div class="band" data-num="05"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">5</span>ECS Loans</div><h1>Monthly demand</h1></header>
+    <div class="body">
+      <p class="summary">Each month the society works out what every member owes — loan instalments, interest and contributions — and the list for each pay office.</p>
+      <ul class="features two">
+        <li><b>Calculate, save</b> and <b>post</b> the demand; a calculated or posted demand can be deleted.</li>
+        <li><b>Whole society</b> in one run; view by pay office or member.</li>
+        <li><b>Day End</b> calculates the demand on the last business day of the month.</li>
+        <li><b>Stop Demand</b> for chosen members.</li>
+        <li><b>Expired members</b> — their unpaid loan demand removed.</li>
+        <li><b>Reports</b> — vertical, horizontal, abstracts, list for recovery.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-demand.jpg" alt=""><figcaption><b>Fig. 5.4</b>A calculated demand, pay office by pay office, ready to post.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">ECS Loans</span><span class="pn">11</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  12  RECOVERY APPROPRIATION -->
+<section class="page even" id="p12" data-sec="5">
+  <div class="band" data-num="05"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">5</span>ECS Loans</div><h1>Recovery from the pay office</h1></header>
+    <div class="body">
+      <p class="summary">The amount each pay office recovers from salary is uploaded and split over every member’s loans and deposits, then saved as receipts in one voucher.</p>
+      <ul class="features two">
+        <li><b>Specimen sheet</b> per pay office, in Excel or CSV.</li>
+        <li><b>Upload</b> the amounts recovered.</li>
+        <li><b>Maker appropriates</b>; a Checker saves or rejects.</li>
+        <li><b>Collection priority</b> set by the society.</li>
+        <li><b>Excess</b> credited to the member.</li>
+        <li><b>Recovery Refund</b> of amounts to be returned.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-recovery-appropriation.jpg" alt=""><figcaption><b>Fig. 5.5</b>A pay office’s recovery, split member by member into loans and deposits.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">ECS Loans</span><span class="pn">12</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  13  LOANS ON FD -->
+<section class="page odd" id="p13" data-sec="6">
+  <div class="band" data-num="06"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">6</span>Loans on Fixed Deposits</div><h1>Borrowing against an FD</h1></header>
+    <div class="body">
+      <p class="summary">A member can borrow against one or more fixed deposits. The deposits are held under lien, and the loan is recovered when the deposit is refunded or renewed.</p>
+      <ul class="features">
+        <li><b>Eligible amount</b> — each FD’s amount × the eligibility percentage, less FD loans already taken.</li>
+        <li><b>Lien</b> recorded on each pledged deposit.</li>
+        <li><b>Rate</b> — the highest rate of the pledged deposits plus 2%.</li>
+        <li><b>Repayment</b> at the counter, or automatically on refund or renewal of the FD.</li>
+        <li><b>Reports</b> — FD Loan Outstanding and the interest certificate for the member.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-fd-loan.jpg" alt=""><figcaption><b>Fig. 6.1</b>Borrowing power at 85% of the pledged FD; the loan rate is the FD rate plus 2%.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Loans on Fixed Deposits</span><span class="pn">13</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  14  LOANS ON RD -->
+<section class="page even" id="p14" data-sec="7">
+  <div class="band" data-num="07"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">7</span>Loans on Recurring Deposits</div><h1>Borrowing against RDs</h1></header>
+    <div class="body">
+      <p class="summary">A member can borrow against the instalments already paid into open recurring deposits. The RDs stay under lien until the loan is repaid.</p>
+      <ul class="features two">
+        <li><b>Borrowing power</b> — amount received × the eligibility percentage, less loans already taken.</li>
+        <li><b>Rate</b> — the highest RD rate plus the society’s margin.</li>
+        <li><b>Due date</b> — the latest maturity date of the pledged RDs.</li>
+        <li><b>Repayment</b> — interest first, then principal; oldest loan first.</li>
+        <li><b>Lien released</b> when the loan is fully repaid. One open loan per RD.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-rd-loan.jpg" alt=""><figcaption><b>Fig. 7.1</b>Loan on recurring deposit: two RDs pledged, borrowing power and rate worked out.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Loans on Recurring Deposits</span><span class="pn">14</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  15  PAYROLL -->
+<section class="page odd" id="p15" data-sec="8">
+  <div class="band" data-num="08"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">8</span>Employees</div><h1>Payroll preparation</h1></header>
+    <div class="body">
+      <p class="summary">The society’s own staff are paid through payroll, from the monthly pay slip to the salary payment voucher.</p>
+      <ul class="features">
+        <li><b>Pay slip</b> for each employee, with holidays and casual, medical and earned leave.</li>
+        <li><b>Allowances</b> — DA from the DA table; HRA and CCA as a percentage of basic pay, with a cap; PF on basic pay plus DA.</li>
+        <li><b>Deductions</b> — staff loan instalments and suspense amounts.</li>
+        <li><b>Calculate Net Pay</b> and <b>Generate Pay</b>; salary paid by a Pay Slip Payment voucher.</li>
+        <li><b>Arrears</b> of DA and salary; <b>bonus</b> and <b>ex-gratia</b> payments.</li>
+        <li><b>Pay Bill</b> and Pay Bill Office Note.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-payroll.jpg" alt=""><figcaption><b>Fig. 8.1</b>An employee’s pay slip after Calculate Net Pay.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Employees</span><span class="pn">15</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  16  STAFF LOANS, EPF, SUSPENSE -->
+<section class="page even" id="p16" data-sec="8">
+  <div class="band" data-num="08"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">8</span>Employees</div><h1>Staff loans, EPF and suspense</h1></header>
+    <div class="body">
+      <p class="summary">Loans to employees, their provident fund and the employees’ suspense account are kept with payroll.</p>
+      <ul class="features">
+        <li><b>Staff loans</b> — paid out and repaid on Employee Transactions; instalments deducted in payroll.</li>
+        <li><b>EPF</b> — contributions, withdrawals, year-end interest calculation and the Employee Provident Fund Register.</li>
+        <li><b>Suspense account</b> — staff suspense creditor and debtor; amounts owed deducted in payroll; outstanding reports.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-staff-loan.jpg" alt=""><figcaption><b>Fig. 8.2</b>Staff loan disbursement on Employee Transactions.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Employees</span><span class="pn">16</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  17  BOOKS OF ACCOUNTS -->
+<section class="page odd" id="p17" data-sec="9">
+  <div class="band" data-num="09"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">9</span>Books of Accounts</div><h1>Society accounts and the business day</h1></header>
+    <div class="body">
+      <p class="summary">Transactions other than member and employee transactions — income, expenses, bank and other ledgers — are entered as accounts vouchers. Each business day is opened and closed in the system.</p>
+      <ul class="features">
+        <li><b>Accounts transactions</b> — cash or adjustment, receipt or payment; cheque number and date for bank ledgers.</li>
+        <li><b>Maker and Checker</b> — every voucher is approved by a Checker; vouchers can be printed again.</li>
+        <li><b>Day Begin</b> and <b>Day End</b> — Day End moves the day’s vouchers to the books, accrues FD interest, calculates the demand at month end and closes the date.</li>
+        <li><b>New financial year</b> and the business calendar.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-accounting.jpg" alt=""><figcaption><b>Fig. 9.1</b>An accounts payment voucher with two expense lines.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Books of Accounts</span><span class="pn">17</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  18  LEDGERS AND REPORTS -->
+<section class="page even" id="p18" data-sec="10">
+  <div class="band" data-num="10"></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip">10</span>Ledgers and Reports</div><h1>Ledgers, statements and MIS</h1></header>
+    <div class="body">
+      <p class="summary">Every figure in the books can be traced from the summary down to the voucher. Statements and registers are shown on screen and printed in PDF or downloaded in Excel.</p>
+      <ul class="features">
+        <li><b>Account Transaction Explorer</b> — account groups, ledger balances, months, days, vouchers and voucher detail.</li>
+        <li><b>Balance Sheet</b> and <b>Loss and Profit Statement</b>.</li>
+        <li><b>Day Book</b>, <b>General Ledger</b>, Chitta Book and Receipt and Charges.</li>
+        <li><b>Report groups</b> — members, deposits, loans, ECS demand, dividend, employees, income tax, final accounts and audit.</li>
+      </ul>
+      <div class="figs">
+        <figure style="--w:100%"><img class="shot" src="img/shot-explorer.jpg" alt=""><figcaption><b>Fig. 10.1</b>Account Transaction Explorer: ledger balances in a group, each opening to its months, days and vouchers.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Ledgers and Reports</span><span class="pn">18</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  19  GOING LIVE -->
+<section class="page odd" id="p19">
+  <div class="band" data-num=""></div>
+  <div class="safe">
+    <header class="head"><div class="kicker"><span class="chip"><svg viewBox="0 0 10 10" width="3mm" height="3mm" aria-hidden="true"><path d="M1 5h7M5.2 2 8.2 5 5.2 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Getting started</div><h1>How a society goes live</h1></header>
+    <div class="body">
+      <p class="summary"><span class="confirm">Infin8’s team takes the society to go-live as a guided service, in four steps.</span> Until the society is live, its users see only the onboarding screens.</p>
+      <ol class="steps">
+        <li><b>Society information</b>The society’s details and settings, in the Setup workbook. The template comes filled in with standard settings.</li>
+        <li><b>Data capture as on a cut-off date</b>Opening balances in Infin8’s Excel formats, starting with the ledger openings. <span class="confirm">Members, loans, deposits and staff data are taken in by Infin8’s team.</span></li>
+        <li><b>Tallying with the books</b>Each upload is checked at once: ledger debits must equal credits, and every issue is listed in a discrepancy report.</li>
+        <li><b>Go-live</b><span class="confirm">When the figures agree with the society’s books, the society starts work in the system.</span></li>
+      </ol>
+      <div class="figs">
+        <figure><img class="shot" src="img/shot-onboarding.jpg" alt=""><figcaption><b>Onboarding</b>The society onboarding screen: download the template, upload the workbook and see the issues.</figcaption></figure>
+      </div>
+    </div>
+    <footer class="foot"><span class="sec">Going live</span><span class="pn">19</span></footer>
+  </div>
+</section>
+
+<!-- =====================================================================  20  BACK COVER -->
+<section class="page even cover back" id="p20">
+  <div class="bg"></div>
+  <div class="safe">
+    <div>
+      <div class="ph" style="width:40mm;height:18mm;justify-items:center;text-align:center">Infin8 Software<br>logo</div>
+    </div>
+    <div>
+      <div class="eyebrow" style="font-size:7.2pt;font-weight:700;letter-spacing:.18em;text-transform:uppercase;opacity:.92">Talk to us</div>
+      <h2 style="font-size:20pt;font-weight:800;line-height:1.1;margin:2mm 0 5mm">Infin8 Software</h2>
+      <div class="contact">
+        <div class="row"><span class="k">Address</span><span class="ph" style="min-height:14mm">Street, area<br>City – PIN</span></div>
+        <div class="row"><span class="k">Phone</span><span class="ph">+91 00000 00000</span></div>
+        <div class="row"><span class="k">Email</span><span class="ph">name@company.example</span></div>
+        <div class="row"><span class="k">Website</span><span class="ph">www.company.example</span></div>
+      </div>
+    </div>
+    <p style="font-size:7.4pt;opacity:.9;margin:0">Thrift &amp; Credit Society — core banking for Employees’ Co-operative Thrift and Credit Societies.<br>Screenshots show fictitious data.</p>
+  </div>
+</section>
+
+<script>
+/* Fit each topic page: while a page's text and figures overflow its body, narrow that page's figures
+   in 2% steps, never below 72% of their set width (so the screen text stays readable).
+   export.mjs calls fitPages() again after switching bleed on or off. */
+window.fitPages = async () => {
+  await document.fonts.ready;
+  await Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+  for (const body of document.querySelectorAll('.page .body')) {
+    const figs = [...body.querySelectorAll('figure')];
+    if (!figs.length) continue;
+    figs.forEach(f => { if (!f.dataset.w) f.dataset.w = parseFloat(f.style.getPropertyValue('--w')) || 100; });
+    const base = figs.map(f => Number(f.dataset.w));
+    for (let k = 1; ; k -= 0.02) {
+      figs.forEach((f, i) => f.style.setProperty('--w', (base[i] * k).toFixed(1) + '%'));
+      if (body.scrollHeight <= body.clientHeight + 0.5 || k <= 0.72) break;
+    }
+  }
+  document.body.dataset.fitted = '1';
+};
+document.addEventListener('DOMContentLoaded', () => window.fitPages());
+</script>
+</body>
+</html>
