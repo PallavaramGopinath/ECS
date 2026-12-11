@@ -26,12 +26,16 @@
                         <h5 class="mb-0">
                             <i class="bi bi-percent"></i> Rate of Interest Templates
                         </h5>
-                        <button class="btn btn-light btn-sm" @onclick="ShowCreateModal">
+                        <button class="btn btn-light btn-sm" @onclick="ShowCreateModal" disabled="@Deleting">
                             <i class="bi bi-plus-circle"></i> New Template
                         </button>
                     </div>
                 </div>
                 <div class="card-body">
+                    @if (!string.IsNullOrWhiteSpace(DeleteMessage))
+                    {
+                        <div class="alert @(DeleteFailed ? "alert-danger" : "alert-success")" role="alert">@DeleteMessage</div>
+                    }
                     <!-- Filters -->
                     <div class="row mb-3 g-3">
                         <div class="col-md-3">
@@ -142,12 +146,14 @@
                                             <td>
                                                 <div class="btn-group btn-group-sm">
                                                     <button class="btn btn-outline-primary"
+                                                            disabled="@Deleting"
                                                             @onclick="() => ShowEditModal(item)">
                                                         <i class="bi bi-pencil"></i>
                                                     </button>
                                                     @if (!item.TDRoi_Delete)
                                                     {
                                                         <button class="btn btn-outline-danger"
+                                                                disabled="@Deleting"
                                                                 @onclick="() => ConfirmDelete(item)">
                                                             <i class="bi bi-trash"></i>
                                                         </button>
@@ -396,6 +402,9 @@
     private TermDeposit_Roi_Template SelectedTemplate = new();
     private bool IsEditMode = false;
     private bool Loading = true;
+    private bool Deleting;
+    private bool DeleteFailed;
+    private string? DeleteMessage;
     private string BrCode = "11005";
     private decimal UserId = 0;
     private decimal YrId = 0;
@@ -626,43 +635,44 @@
 
     private async Task ConfirmDelete(TermDeposit_Roi_Template template)
     {
-        if (await JSRuntime.InvokeAsync<bool>("confirm", $"Are you sure you want to delete template for period {template.PeriodBegin}-{template.PeriodEnd} {template.PeriodType}?"))
+        if (Deleting) return;
+        Deleting = true;
+        try
         {
+            if (!await JSRuntime.InvokeAsync<bool>("confirm",
+                $"Delete the {GetSchemeName(template.TDScheme_Id)} template effective {template.Wef:dd-MMM-yyyy}, period {template.PeriodBegin}-{template.PeriodEnd} {template.PeriodType}, ROI {template.Roi:0.00}%?")) return;
 
-            var item = RoiTemplates.Find(x => x.Roi_Id == template.Roi_Id);
-            if (item != null && item.TDScheme_Id > 0)
+            var request = new TermDeposit_Roi_Template
             {
-                CurrentTemplate = new TermDeposit_Roi_Template
-                    {
-                        Roi_Id = item!.Roi_Id,
-                        TDScheme_Id = item.TDScheme_Id,
-                        Wef = item.Wef,
-                        Roi = item.Roi,
-                        PeriodType = item.PeriodType,
-                        PeriodBegin = item.PeriodBegin,
-                        PeriodEnd = item.PeriodEnd,
-                        PenalRateForRD = item.PenalRateForRD,
-                        TDRoi_Delete = true,
-                        Usr_Id = UserId,
-                        BrCode = item.BrCode,
-                        Yr_Id = item.Yr_Id
-                    };
-                var response = await _httpClient.PostAsJsonAsync("api/TermDeposit/EditTDTemplate", CurrentTemplate);
-                if (response.IsSuccessStatusCode)
-                {
-                    RoiTemplates = new();
-                    var result = await response.Content.ReadFromJsonAsync<List<TermDeposit_Roi_Template>>();
-                    if (result != null && result.Count > 0) RoiTemplates = result.ToList();
-                    StateHasChanged();
-                    await JSRuntime.InvokeVoidAsync("alert", "Template updated successfully!");
-                }
+                Roi_Id = template.Roi_Id, TDScheme_Id = template.TDScheme_Id,
+                TDHolderType = template.TDHolderType, Wef = template.Wef, Roi = template.Roi,
+                PeriodType = template.PeriodType, PeriodBegin = template.PeriodBegin, PeriodEnd = template.PeriodEnd,
+                PenalRateForRD = template.PenalRateForRD, TDRoi_Delete = true,
+                Usr_Id = UserId, Yr_Id = YrId, BrCode = BrCode
+            };
+            using var response = await _httpClient.PostAsJsonAsync("api/TermDeposit/EditTDTemplate", request);
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadData();
+                DeleteFailed = false;
+                DeleteMessage = "Interest template deleted successfully.";
             }
-            // if (item != null)
-            // {
-            //     item.TDRoi_Delete = true;
-            //     await LoadData();
-            //     await JSRuntime.InvokeVoidAsync("alert", "Template deleted successfully");
-            // }
+            else
+            {
+                DeleteFailed = true;
+                DeleteMessage = response.StatusCode == System.Net.HttpStatusCode.Conflict
+                    ? await response.Content.ReadAsStringAsync()
+                    : "Unable to delete the interest template. Please reload the page and try again.";
+            }
+        }
+        catch (Exception)
+        {
+            DeleteFailed = true;
+            DeleteMessage = "Unable to confirm deletion. Reload the list before trying again.";
+        }
+        finally
+        {
+            Deleting = false;
         }
     }
 

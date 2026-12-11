@@ -1,5 +1,6 @@
 ﻿using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
+using Infin8.Coapp.Utility;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections;
@@ -63,20 +64,76 @@ namespace Infin8.Coapp.Repository
 
         public async Task<List<TermDeposit_Roi_Template>> EditTermDepositROITemplateAsync(TermDeposit_Roi_Template termDepositROITemplate)
         {
-            List<TermDeposit_Roi_Template> roiList = new();
-            try
+            var current = await CSISContext.TermDeposit_Roi_Template.FromSqlInterpolated($"""
+                SELECT * FROM termdeposit_roi_template
+                WHERE roi_id = {termDepositROITemplate.Roi_Id} AND brcode = {termDepositROITemplate.BrCode}
+                FOR UPDATE
+                """).FirstOrDefaultAsync();
+            if (current == null)
+                throw new RoiTemplateMaintenanceException("Interest template not found. Reload the list.");
+
+            if (termDepositROITemplate.TDRoi_Delete && !current.TDRoi_Delete)
             {
-                //termDepositROITemplate.TDRoi_Delete = true;
-                await EditAsync(termDepositROITemplate);
-                await CSISContext.SaveChangesAsync();
-                var query = await CSISContext.TermDeposit_Roi_Template.Where(x => x.TDScheme_Id == termDepositROITemplate.TDScheme_Id).ToListAsync();
-                if (query != null && query.Count > 0) roiList = query.ToList();
+                if (current.TDScheme_Id != termDepositROITemplate.TDScheme_Id || current.Wef != termDepositROITemplate.Wef
+                    || current.PeriodType != termDepositROITemplate.PeriodType
+                    || current.PeriodBegin != termDepositROITemplate.PeriodBegin || current.PeriodEnd != termDepositROITemplate.PeriodEnd
+                    || current.Roi != termDepositROITemplate.Roi || current.PenalRateForRD != termDepositROITemplate.PenalRateForRD)
+                    throw new RoiTemplateMaintenanceException("This interest template has changed. Reload the list before deleting it.");
+
+                // Check the stored row, never the rates or scheme supplied in the request.
+                if (await IsTermDepositRoiTemplateAssignedAsync(current))
+                    throw new RoiTemplateMaintenanceException("This interest template is assigned to a deposit account and cannot be deleted.");
+
+                // Deletion changes only the flag and audit fields; preserve the original rates and band.
+                current.TDRoi_Delete = true;
             }
-            catch (Exception ex)
+            else
             {
-                roiList = new();
+                current.TDScheme_Id = termDepositROITemplate.TDScheme_Id;
+                current.TDHolderType = termDepositROITemplate.TDHolderType;
+                current.Wef = termDepositROITemplate.Wef;
+                current.Roi = termDepositROITemplate.Roi;
+                current.PeriodType = termDepositROITemplate.PeriodType;
+                current.PeriodBegin = termDepositROITemplate.PeriodBegin;
+                current.PeriodEnd = termDepositROITemplate.PeriodEnd;
+                current.PenalRateForRD = termDepositROITemplate.PenalRateForRD;
+                current.TDRoi_Delete = termDepositROITemplate.TDRoi_Delete;
             }
-            return roiList;
+            current.Usr_Id = termDepositROITemplate.Usr_Id;
+            current.Yr_Id = termDepositROITemplate.Yr_Id;
+            // The handler owns SaveChanges and the surrounding transaction.
+            return await CSISContext.TermDeposit_Roi_Template
+                .Where(t => t.BrCode == current.BrCode && t.TDScheme_Id == current.TDScheme_Id)
+                .OrderBy(t => t.Wef).ThenBy(t => t.Roi_Id).ToListAsync();
+        }
+
+        public async Task<bool> IsTermDepositRoiTemplateAssignedAsync(TermDeposit_Roi_Template template)
+        {
+            var branch = template.BrCode;
+            var periodType = template.PeriodType?.Trim().ToUpperInvariant();
+            var start = template.Wef.Date;
+            if (periodType != "D" && periodType != "M") return false;
+
+            // Deposit masters store the contracted rate, not the source template ID. Match
+            // the scheme, value date, applicable day/month band and saved interest rate.
+            // Holder type is ignored by the existing selectors. Closed/renewed accounts count.
+            // A newer row supersedes this one only for the particular account's period;
+            // an update to another band must not make a used template appear unused.
+            return await (from d in CSISContext.TermDeposit_Master
+                          where d.BrCode == branch && !d.TD_Delete && d.TDScheme_Id == template.TDScheme_Id
+                              && d.ValueDate >= start && d.RateOfInterest == template.Roi
+                              && ((periodType == "M" && d.PeriodInMonths > 0
+                                      && template.PeriodBegin <= d.PeriodInMonths && d.PeriodInMonths <= template.PeriodEnd)
+                                  || (periodType == "D" && d.PeriodInDays > 0
+                                      && template.PeriodBegin <= d.PeriodInDays && d.PeriodInDays <= template.PeriodEnd))
+                              && !(from next in CSISContext.TermDeposit_Roi_Template
+                                   where next.BrCode == branch && !next.TDRoi_Delete && next.TDScheme_Id == template.TDScheme_Id
+                                       && next.PeriodType != null && next.PeriodType.Trim().ToUpper() == periodType
+                                       && next.Wef.Date > start && next.Wef.Date <= d.ValueDate.Date
+                                       && ((periodType == "M" && next.PeriodBegin <= d.PeriodInMonths && d.PeriodInMonths <= next.PeriodEnd)
+                                           || (periodType == "D" && next.PeriodBegin <= d.PeriodInDays && d.PeriodInDays <= next.PeriodEnd))
+                                   select next.Roi_Id).Any()
+                          select d.TD_Id).AnyAsync();
         }
 
         public async Task<List<TDRateOfInterstDto>> GetTermDepositROITemplateListAsync(string[] tdSchemeTypeList)

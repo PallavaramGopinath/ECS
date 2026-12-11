@@ -12,6 +12,7 @@ namespace Infin8.Coapp.Repository
     {
         Task<bool> AddTermDepositROITemplateAsync(TermDeposit_Roi_Template termDepositROITemplate);
         Task<List<TermDeposit_Roi_Template>> EditTermDepositROITemplateAsync(TermDeposit_Roi_Template termDepositROITemplate);
+        Task<bool> IsTermDepositRoiTemplateAssignedAsync(TermDeposit_Roi_Template template);
         Task<List<TDRateOfInterstDto>> GetTermDepositROITemplateListAsync(string[] tdSchemeTypeList);
         Task<double> GetROIForTermDepositAsync(DateTime depositDate, long schemeId, int prdInMonths, int prdInDays,string brCode);
         Task<double> GetPIForRDAsync(DateTime depositDate, long schemeId, int prdInMonths, string brCode);

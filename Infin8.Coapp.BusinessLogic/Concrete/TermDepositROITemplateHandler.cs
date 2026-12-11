@@ -29,7 +29,19 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<List<TermDeposit_Roi_Template>> EditTermDepositROITemplateAsync(TermDeposit_Roi_Template termDepositROITemplate)
         {
-            return await _unitOfWork.TermDepositROITemplate.EditTermDepositROITemplateAsync(termDepositROITemplate);
+            _unitOfWork.BeginTransaction();
+            try
+            {
+                var templates = await _unitOfWork.TermDepositROITemplate.EditTermDepositROITemplateAsync(termDepositROITemplate);
+                await _unitOfWork.CompleteAsync();
+                _unitOfWork.CommitTransaction();
+                return templates;
+            }
+            catch
+            {
+                _unitOfWork.RollBack();
+                throw;
+            }
         }
 
         public async Task<double> GetROIForTermDepositAsync(DateTime depositDate, long schemeId, int prdInMonths, int prdInDays, string brCode)

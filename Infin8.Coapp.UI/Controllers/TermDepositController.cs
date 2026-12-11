@@ -1,6 +1,9 @@
 ﻿using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
+using Infin8.Coapp.Utility;
+using Infin8.Coapp.UI.Controllers;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.FileProviders;
@@ -193,12 +196,22 @@ namespace Infin8.Coapp.API.Controllers
 
         [HttpPost]
         [Route("EditTDTemplate")]
+        [Authorize(Roles = "Admin")]
         public async Task<ActionResult<List<TermDeposit_Roi_Template>>> EditTDTemplate([FromBody] TermDeposit_Roi_Template template)
         {
-            List<TermDeposit_Roi_Template> roiList = new();
-            var query = await _termDepositROITemplateHandler.EditTermDepositROITemplateAsync(template);
-            if (query != null && query.Count > 0) roiList = query.ToList();
-            return Ok(roiList);
+            var user = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode)) return Unauthorized();
+            template.BrCode = user.BrCode;
+            template.Usr_Id = user.UserId;
+            template.Yr_Id = user.YrId;
+            try
+            {
+                return Ok(await _termDepositROITemplateHandler.EditTermDepositROITemplateAsync(template));
+            }
+            catch (RoiTemplateMaintenanceException ex)
+            {
+                return Conflict(ex.Message);
+            }
         }
 
         #region Security Deposit
