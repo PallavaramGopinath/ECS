@@ -463,8 +463,10 @@ tally R1–R13, Verify, the declaration and the commit are not, so **nothing is 
 - The 34 controllers in `Infin8.Coapp.UI/Controllers/` are declared in namespace
   `Infin8.Coapp.API.Controllers` — they were copy-pasted from the dead API project. Don't let the
   namespace fool you into editing the wrong file.
-- `<RedirectToLogin />` in `Components/Routes.razor` **does not exist** as a component. Razor emits
-  only a warning, so unauthenticated users get an inert element instead of a redirect.
+- Browser page authentication challenges redirect to `/login?returnUrl=...` through
+  `UI/Authentication/BrowserAuthentication.cs`; APIs retain 401 for token refresh. Static SSR rejects
+  unauthorized requests before `Routes.razor` can run, so its `RedirectToLogin` component alone is not
+  sufficient. Login validates the session and returns only to a local URL with a full page load.
 - `NavMenu.razor` is the single component that injects a handler directly (`IMenuMainHandler`) and the
   only one running `@rendermode InteractiveServer` — the sidebar lives on a SignalR circuit while page
   bodies run in WASM. Do not treat it as a template for new pages.

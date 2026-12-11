@@ -66,10 +66,11 @@
             return new AuthenticationState(
                 new ClaimsPrincipal(new ClaimsIdentity()));
         }
-        public async Task NotifyUserAuthenticationAsync()
+        public async Task<bool> NotifyUserAuthenticationAsync()
         {
             var authState = await GetAuthenticationStateAsync();
             NotifyAuthenticationStateChanged(Task.FromResult(authState));
+            return authState.User.Identity?.IsAuthenticated == true;
         }
     }
 

@@ -39,8 +39,8 @@
                     <!-- Filters -->
                     <div class="row mb-3 g-3">
                         <div class="col-md-3">
-                            <label class="form-label">Scheme</label>
-                            <select @bind="FilterSchemeId" class="form-select">
+                            <label for="tdSchemeFilter" class="form-label">Scheme</label>
+                            <select id="tdSchemeFilter" @bind="FilterSchemeId" class="form-select">
                                 <option value="0">All Schemes</option>
                                 @foreach (var scheme in Schemes)
                                 {
@@ -112,7 +112,7 @@
                                         </td>
                                     </tr>
                                 }
-                                else if (!RoiTemplates.Any())
+                                else if (!FilteredTemplates.Any())
                                 {
                                     <tr>
                                         <td colspan="8" class="text-center text-muted">
@@ -422,7 +422,7 @@
     }
 
     // Filters
-    private int FilterSchemeId = 0;
+    private long FilterSchemeId = 0;
     private string FilterHolderType = "";
     private string FilterPeriodType = "";
     private string FilterStatus = "all";
@@ -468,12 +468,9 @@
     private async Task LoadData()
     {
         Loading = true;
-        var query = await _httpClient.GetFromJsonAsync<List<TermDeposit_Roi_Template>>($"api/TermDeposit/GetTDRateOfInterestList/{"F"}/{BrCode}");
-        if (query != null && query.Count > 0)
-            RoiTemplates = query!.ToList();
+        RoiTemplates = await _httpClient.GetFromJsonAsync<List<TermDeposit_Roi_Template>>($"api/TermDeposit/GetTDRateOfInterestList/F,C,S,R/{BrCode}") ?? new();
 
-        var result = await _httpClient.GetFromJsonAsync<List<TermDeposit_Schemes>>($"api/TermDeposit/GetTermDepositSchemeList/{BrCode}");
-        if (result != null && result.Count > 0) Schemes = result.ToList();
+        Schemes = await _httpClient.GetFromJsonAsync<List<TermDeposit_Schemes>>($"api/TermDeposit/GetTermDepositSchemeList/{BrCode}") ?? new();
 
         Loading = false;
         StateHasChanged();

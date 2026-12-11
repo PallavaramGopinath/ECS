@@ -12,6 +12,7 @@ using Infin8.Coapp.Repository.Entities;
 using Infin8.Coapp.UI.Client.Pages;
 using Infin8.Coapp.UI.Client.Providers;
 using Infin8.Coapp.UI.Components;
+using Infin8.Coapp.UI.Authentication;
 using Infin8.Coapp.Utility;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -103,6 +104,17 @@ builder.Services
             OnMessageReceived = context =>
             {
                 context.Token = context.Request.Cookies["auth-token"];
+                return Task.CompletedTask;
+            },
+            OnChallenge = context =>
+            {
+                // Static SSR authorization runs before the Blazor router can show its login redirect.
+                // API clients must continue to receive 401 so token refresh can work as before.
+                if (BrowserAuthentication.IsPageNavigation(context.Request))
+                {
+                    context.HandleResponse();
+                    BrowserAuthentication.RedirectToLogin(context.HttpContext);
+                }
                 return Task.CompletedTask;
             },
         };
@@ -355,7 +367,15 @@ app.Use(async (http, next) =>
             || !(user.Role ?? "").Split(',', StringSplitOptions.TrimEntries).SequenceEqual(
                 (http.User.FindFirstValue("Roles") ?? "").Split(',', StringSplitOptions.TrimEntries)))
         {
-            http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            // A revoked session must not prevent the user from signing in again.
+            http.User = new ClaimsPrincipal(new ClaimsIdentity());
+            BrowserAuthentication.ClearSession(http);
+            if (BrowserAuthentication.IsSignInOrOut(http.Request.Path))
+                await next();
+            else if (BrowserAuthentication.IsPageNavigation(http.Request))
+                BrowserAuthentication.RedirectToLogin(http);
+            else
+                http.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
         }
         if (user.Must_Change_Password)

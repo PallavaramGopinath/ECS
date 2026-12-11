@@ -12,9 +12,8 @@
     each one is made clickable by an invisible link positioned over it in percentages of the
     image (1672 x 941). If the banner is replaced, re-measure the tile boxes in `modules`.
 
-    Deliberately NOT [Authorize]: AuthorizeRouteView's <NotAuthorized> branch renders the
-    non-existent <RedirectToLogin /> component, which would leave anonymous visitors on a
-    blank page. Instead we check the auth state ourselves and redirect to /login.
+    The landing page checks auth after its first interactive render and sends anonymous
+    visitors to /login. Protected pages also have a server-side authentication redirect.
 *@
 
 <PageTitle>Society Home</PageTitle>

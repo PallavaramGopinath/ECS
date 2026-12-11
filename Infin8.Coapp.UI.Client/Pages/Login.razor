@@ -4,6 +4,7 @@
 @using Infin8.Coapp.Dto
 @using System.ComponentModel.DataAnnotations
 @using Infin8.Coapp.Models
+@using Infin8.Coapp.Utility
 @using Infin8.Coapp.UI.Client.Providers
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.Forms
@@ -116,6 +117,9 @@
 </div>
 
 @code {
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
     private string imagePath = "/uploads/app-images/Login4.png";
     private string password = "";
     private string inputType = "password";
@@ -250,14 +254,19 @@
             {
                 if (AuthProvider is CookieAuthStateProvider cookieProvider)
                 {
-                    await cookieProvider.NotifyUserAuthenticationAsync();
+                    if (!await cookieProvider.NotifyUserAuthenticationAsync())
+                    {
+                        errorMessage = "Your sign-in session could not be established. Please reload the page and try again.";
+                        return;
+                    }
                 }
                 using var loginResult = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>();
                 var changeRequired = loginResult?.RootElement.TryGetProperty("mustChangePassword", out var flag) == true && flag.GetBoolean();
                 // Spec 37 §4.3: a society that has not finished onboarding sees only the onboarding wizard.
                 var onboardingPending = loginResult?.RootElement.TryGetProperty("onboardingComplete", out var done) == true
                     && done.ValueKind == System.Text.Json.JsonValueKind.False;
-                NavigationManager.NavigateTo(changeRequired ? "/change-password" : onboardingPending ? "/onboarding" : "/");
+                NavigationManager.NavigateTo(changeRequired ? "/change-password" : onboardingPending ? "/onboarding"
+                    : LoginNavigation.GetSafeReturnUrl(ReturnUrl), forceLoad: true);
             }
             else
             {

@@ -315,12 +315,14 @@ namespace Infin8.Coapp.Repository
         public async Task<List<TermDeposit_Roi_Template>> GetTermDepositRateOfInterestList (string SchemeType, string brCode)
         {
             List<TermDeposit_Roi_Template> result = new();
+            // Accept one type for existing callers or a comma-separated list for maintenance.
+            var schemeTypes = SchemeType.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             try
             {
                 var roiList = await (from roi in CSISContext.TermDeposit_Roi_Template
                                      join scheme in CSISContext.TermDeposit_Schemes on roi.TDScheme_Id equals scheme.TDScheme_Id
-                                     where scheme.TDSchemeType == SchemeType && scheme.TDScheme_Delete == false
-                                     && roi.BrCode == brCode && roi.BrCode == brCode  
+                                     where schemeTypes.Contains(scheme.TDSchemeType) && scheme.TDScheme_Delete == false
+                                     && scheme.BrCode == brCode && roi.BrCode == brCode
                                      orderby roi.TDScheme_Id, roi.Wef, roi.PeriodType, roi.PeriodBegin
                                      select new TermDeposit_Roi_Template
                                      {
