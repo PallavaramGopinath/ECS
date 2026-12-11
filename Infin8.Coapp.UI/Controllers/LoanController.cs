@@ -2,6 +2,7 @@
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Utility;
+using Infin8.Coapp.UI.Controllers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -319,6 +320,28 @@ namespace Infin8.Coapp.API.Controllers
                 roiList = await _loanROITemplateHandler.GetLoanRateOfInterestTemplateList(roiTemplate.Scheme_Id, roiTemplate.BrCode!);
             }
             return Ok(roiList .ToArray());
+        }
+
+        [Authorize(Roles = "Admin")]
+        [HttpPut("RateOfInterest/{roiId:decimal}")]
+        public async Task<ActionResult<LoanRoiTemplateMaintenanceResult>> ModifyRateOfInterest(
+            decimal roiId, [FromBody] LoanRoiTemplateChangeRequest request)
+        {
+            if (request.Original == null || request.Updated == null || roiId != request.Original.Roi_Id)
+                return BadRequest(new LoanRoiTemplateMaintenanceResult { Message = "Loan interest template ID does not match." });
+            var result = await _loanROITemplateHandler.ModifyLoanTemplateAsync(request, this.GetUserInfoDto());
+            return result.Success ? Ok(result) : Conflict(result);
+        }
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost("DeleteRateOfInterest/{roiId:decimal}")]
+        public async Task<ActionResult<LoanRoiTemplateMaintenanceResult>> DeleteRateOfInterest(
+            decimal roiId, [FromBody] Loan_Roi_Template original)
+        {
+            if (roiId != original.Roi_Id)
+                return BadRequest(new LoanRoiTemplateMaintenanceResult { Message = "Loan interest template ID does not match." });
+            var result = await _loanROITemplateHandler.DeleteLoanTemplateAsync(original, this.GetUserInfoDto());
+            return result.Success ? Ok(result) : Conflict(result);
         }
 
         #endregion
