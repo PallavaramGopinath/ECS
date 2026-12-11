@@ -8,8 +8,9 @@ namespace Infin8.Coapp.Repository
         Task<List<DropdownItem>> GetReferenceItems(int refType, string brCode, bool factoryRec);
 
         Task<List<Refer_Data>> GetReferences(string brCode);
-        Task<List<Refer_Data>> AddReference(Refer_Data referData);
-        Task<List<Refer_Data>> EditReference(Refer_Data referData);
+        Task LockReferencesAsync();
+        Task AddReference(Refer_Data referData);
+        Task EditReference(Refer_Data referData);
 
     }
 }

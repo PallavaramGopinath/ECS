@@ -1,8 +1,10 @@
-﻿using Infin8.Coapp.BusinessLogic;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Microsoft.AspNetCore.Mvc;
 using System.Net;
+using Infin8.Coapp.UI.Controllers;
+using Microsoft.AspNetCore.Authorization;
 namespace API.Controllers
 {
     [Route("api/[controller]")]
@@ -79,34 +81,41 @@ namespace API.Controllers
         }
 
         #region Reference Data
-        [HttpGet]
-        [Route("GetReferenceData/{brCode}")]
+        [Authorize(Roles = "Admin")]
+        [HttpGet("GetReferenceData/{brCode}")]
         public async Task<ActionResult<List<Refer_Data>>> GetReferenceData(string brCode)
         {
-            List<Refer_Data> items = new();
-            var response = await _referenceHandler.GetReferences(brCode);
-            if (response != null && response.Count > 0) items = response.ToList();
-            return Ok(items);
+            var branch = this.GetUserInfoDto().BrCode;
+            if (string.IsNullOrWhiteSpace(branch) || branch != brCode) return Forbid();
+            return Ok(await _referenceHandler.GetReferences(branch));
         }
 
-        [HttpPost]
-        [Route("AddReferenceData")]
-        public async Task<ActionResult<List<Refer_Data>>> AddReferenceData([FromBody] Refer_Data referData)
-        {
-            List<Refer_Data> items = new();
-            var response = await _referenceHandler.AddReference(referData);
-             if (response != null && response.Count > 0) items = response.ToList();
-            return Ok(items);
-        }
+        [Authorize(Roles = "Admin")]
+        [HttpPost("AddReferenceData")]
+        public Task<ActionResult<List<Refer_Data>>> AddReferenceData([FromBody] Refer_Data referData) =>
+            SaveReferenceData(referData, true);
 
-        [HttpPost]
-        [Route("EditReferenceData")]
-        public async Task<ActionResult<List<Refer_Data>>> EditReferenceData([FromBody] Refer_Data referData)
+        [Authorize(Roles = "Admin")]
+        [HttpPost("EditReferenceData")]
+        public Task<ActionResult<List<Refer_Data>>> EditReferenceData([FromBody] Refer_Data referData) =>
+            SaveReferenceData(referData, false);
+
+        private async Task<ActionResult<List<Refer_Data>>> SaveReferenceData(Refer_Data data, bool create)
         {
-            List<Refer_Data> items = new();
-            var response = await _referenceHandler.EditReference (referData);
-            if (response != null && response.Count > 0) items = response.ToList();
-            return Ok(items);
+            var branch = this.GetUserInfoDto().BrCode;
+            if (string.IsNullOrWhiteSpace(branch)) return Forbid();
+            data.BrCode = branch;
+            try
+            {
+                return Ok(create ? await _referenceHandler.AddReference(data) : await _referenceHandler.EditReference(data));
+            }
+            catch (ArgumentException ex) { return BadRequest(new { Message = ex.Message }); }
+            catch (KeyNotFoundException ex) { return NotFound(new { Message = ex.Message }); }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex);
+                return StatusCode(500, new { Message = "Unable to save the reference. Please try again." });
+            }
         }
         #endregion
 
