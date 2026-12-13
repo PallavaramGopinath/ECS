@@ -55,23 +55,8 @@ Some pages allow more than one role. Access to a page does not itself mean every
 
 ## 4. Deposits and savings
 
-### Product setup — Admin
-
-Use **Term Deposit Schemes**, **Savings Bank Account Product** and **Term Deposit ROI Templates** to inspect or maintain schemes and rates. Confirm effective dates, maturity rules, ledger mapping and branch applicability before changing a live product.
-
-### Member transaction procedures — Maker and Checker
-
-| Account selected in Member Transactions | Maker action | Checker focus |
-| --- | --- | --- |
-| **Recurring Deposit New Account** | Select scheme, instalment, term, holders and nominees; review maturity preview; initiate the first instalment. | Holder eligibility, scheme, instalment, term and opening receipt. The displayed RD number may be provisional until approval. |
-| **RD Receipt** | Select an open RD and enter the receipt; review instalments, pending amount and penal. | Exact RD, amount, penal allocation and duplicate pending receipt/refund. |
-| **Recurring Deposit Refund** | Select eligible RD; review received amount, interest, penal and net payable. | Net payment, maturity/premature basis, liens, pending demand and disabled-row reason. Approval closes the RD. |
-| **Loan on Recurring Deposit** | Select eligible RD collateral and enter the proposed loan amount. | Eligibility, loan value, due date, lien and payout. |
-| **Recurring Deposit Loan Receipt** | Select loan against RD and enter a recovery. | Loan balance and split among dues before approval. |
-
-The RD receipt and refund screens may show an account as blocked because of a lien, an unresolved demand, another pending transaction or missing rate setup. Read that reason before changing source data. Whole-instalment rules and the current-month grace treatment are applied by the app; use its calculated breakdown rather than a manual approximation.
-
-Other savings, fixed deposit and term deposit account transactions are selected through the same Member Transactions host. Their visible components depend on account master data. Confirm the exact procedure and reversal controls during operator review.
+<!-- This chapter is written as HTML in help/chapters/deposits.html (worked examples and the
+     RD calculator do not fit Markdown). build.py uses that file instead of this section. -->
 
 ## 5. Transactions, accounting and ledgers
 

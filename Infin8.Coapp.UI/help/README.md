@@ -18,7 +18,7 @@ home page, and local search index. Commit the generated files with source change
 ## Chapters written in HTML
 
 A chapter that needs worked examples, diagrams or a calculator is written as an HTML
-fragment in `chapters/<page>.html` (for example `chapters/loans.html`). When that file
+fragment in `chapters/<page>.html` (today `chapters/loans.html` and `chapters/deposits.html`). When that file
 exists, `build.py` uses it instead of the Markdown section; keep the numbered `##`
 heading in `content.md` (the build counts chapters) with a comment pointing to the
 fragment. The fragment starts with its `<h1>` inside `<article class="chapter">`.
@@ -30,12 +30,15 @@ Components are styled in `wwwroot/help/guide.css` (the "Chapter components" bloc
 (`info`/`tip`/`warn`/`example`), `formula`, `rules` + `rule`, `worked` +
 `sample-badge` + `facts` (worked examples), `table.calc`, `badge` (`pass`/`fail`/`info`),
 `verdict`, `split-bar`, `task` (procedure card with `steps` and `checks`), `ui` (screen
-buttons and tabs), `glossary`, `<details>` with `details-body`, and `calculator`.
+buttons and tabs), `glossary`, `<details>` with `details-body`, `calculator`, and `months`
+(a strip of instalment months marked `paid`/`late`/`current`; write the status as text too).
 
 All figures in worked examples must be fictitious and labelled **Sample data**, and must
 be checked against the code that produces them. `wwwroot/help/loan-calculator.js` repeats
-`LoanEligibilityHandler.Calculate` and `EcsLoanInstalment.Calculate`; change it if those
-rules change.
+`LoanEligibilityHandler.Calculate` and `EcsLoanInstalment.Calculate`, and
+`wwwroot/help/rd-calculator.js` repeats the RD rules in `Utility/EcsRdCreateCalculator`,
+`EcsRdReceiptAppropriator`, `EcsRdRefundCalculator` and `EcsRdLoanCalculator`; change them
+if those rules change.
 The host serves `/help/index.html` as a static page; the application top bar opens
 it in a separate tab. No customer or branch records are used in the guide or index.
 

@@ -1,0 +1,597 @@
+<article class="chapter">
+<h1>Deposits and savings</h1>
+<p class="lead">Members of an Employees' Thrift and Credit Society save with the society every month. Some deposits are <strong>compulsory</strong> and are recovered from salary with the monthly demand. A <strong>Recurring Deposit (RD)</strong> is voluntary: the member chooses a monthly instalment and a period, and receives the savings with interest at the end. This chapter shows how the application works out <strong>maturity</strong>, <strong>arrears and penal interest</strong>, <strong>loans against RDs</strong> and <strong>refunds</strong>. One sample member is followed through every step.</p>
+<div class="page-meta"><span>For:</span><span class="chip">Maker</span><span class="chip checker">Checker</span><span class="chip admin">Society Admin</span><span>· ECS (Thrift &amp; Credit Society) deposits · About 20 minutes to read</span></div>
+
+<ul class="learn">
+  <li><a href="#rd-life">The life of a recurring deposit</a></li>
+  <li><a href="#opening">How the rate, maturity date and maturity amount are fixed</a></li>
+  <li><a href="#instalments-and-penal">How arrears and penal interest are worked out</a></li>
+  <li><a href="#practice-calculator">Practise with your own figures</a></li>
+  <li><a href="#loan-on-rd">How much a member can borrow against RDs</a></li>
+  <li><a href="#refund">What a member receives when an RD is closed</a></li>
+  <li><a href="#procedures">Step-by-step screens for every RD transaction</a></li>
+  <li><a href="#troubleshooting">What each refusal message means</a></li>
+</ul>
+
+<div class="callout warn"><strong>About the figures on this page</strong><p>Every name, number, rate and amount below is <strong>sample data</strong>, made up for training. Your society's rates, penal rate, foreclosure deduction and loan percentage are set by the Admin and may differ. The application's own figures are always final.</p></div>
+
+<!-- ============================================================= -->
+<h2 id="kinds-of-deposit">The deposits a society runs</h2>
+<p class="section-intro">Each kind of deposit reaches the society in its own way and earns interest in its own way.</p>
+<table>
+  <thead><tr><th style="width:22%">Deposit</th><th>How money comes in</th><th>Interest</th><th>Where you work with it</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Thrift Deposit</strong> and other compulsory deposits (for example Family Welfare Deposit)</td><td>Every month, through the salary demand. The amount is a percentage of basic pay, a fixed amount, or the member's own option.</td><td>Calculated by the Admin on <span class="ui">Dividend Calculation</span>.</td><td><a href="#compulsory-deposits">Compulsory deposits</a> and <a href="demand-recovery.html">Demand and recovery</a></td></tr>
+    <tr><td><strong>Recurring Deposit (RD)</strong></td><td>A fixed instalment every month for 12, 24, 36… months: through the salary demand, at the counter, or both.</td><td>Simple interest on the growing balance, paid at closure. Penal interest is charged on late instalments.</td><td>Member Transactions: five RD accounts (this chapter)</td></tr>
+    <tr><td><strong>Fixed Deposit</strong>, Cash Certificate, Security Deposit</td><td>A lump sum, once.</td><td>As set on the scheme.</td><td><a href="#other-deposits">Other deposits</a></td></tr>
+    <tr><td><strong>Share capital</strong></td><td>At admission, and when a loan needs more shares.</td><td>Dividend.</td><td><a href="members.html">Members</a> and <a href="loans.html#share-capital">Loans</a></td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================= -->
+<h2 id="rd-life">The life of a recurring deposit</h2>
+<p class="section-intro">Every RD transaction is entered by a Maker on <span class="ui">Member Transactions</span> and posted only when a Checker approves it.</p>
+<ol class="lifecycle">
+  <li><strong>Set up the scheme and rates</strong>Create the RD scheme with its ledgers, and enter the rate of interest and penal rate for each period band.<span class="who">Admin · Term Deposit Schemes, Term Deposit ROI Templates</span></li>
+  <li><strong>Open the RD</strong>Choose the scheme, instalment and period. The screen fixes the rate, maturity date and maturity amount. The first instalment is received now.<span class="who">Maker → Checker · Recurring Deposit New Account</span></li>
+  <li><strong>Pay every month</strong>Instalments come through the salary demand, if the RD is included in it, or at the counter. Late instalments attract penal interest.<span class="who">Admin (demand) · Maker → Checker (RD Receipt)</span></li>
+  <li><strong>Borrow against RDs (optional)</strong>The member can take a loan of up to a percentage of what has been paid in. The RDs are marked as pledged (lien).<span class="who">Maker → Checker · Loan on Recurring Deposit</span></li>
+  <li><strong>Repay the loan</strong>Interest first, then principal. When the loan is fully repaid, the lien is released automatically.<span class="who">Maker → Checker · Recurring Deposit Loan Receipt</span></li>
+  <li><strong>Close the RD</strong>At maturity the member receives the maturity amount. Before maturity, interest is paid at a reduced rate. Pending penal is deducted.<span class="who">Maker → Checker · Recurring Deposit Refund</span></li>
+</ol>
+<div class="callout info"><strong>Approve on the same day</strong><p>The Checker must approve an RD transaction on the business day it was initiated. On approval the application works out every figure again and refuses if anything has changed. A refused item is rejected and entered again with today's figures.</p></div>
+
+<!-- ============================================================= -->
+<h2 id="key-terms">Key terms</h2>
+<p class="section-intro">These words appear on the RD screens.</p>
+<dl class="glossary">
+  <div><dt>Instalment</dt><dd>The fixed amount paid every month, in whole rupees.</dd></div>
+  <div><dt>Value date</dt><dd>The date the RD starts. It must fall in the current month and not after the business day. The first instalment is due in this month.</dd></div>
+  <div><dt>Period</dt><dd>The number of monthly instalments: 12, 24, 36… The screen offers only periods for which a rate is defined.</dd></div>
+  <div><dt>Rate of interest (ROI)</dt><dd>The yearly rate for the period's band (for example 13–24 months), as in force on the value date. It never changes for that RD.</dd></div>
+  <div><dt>Penal rate</dt><dd>A rate <strong>per month</strong>, charged on instalments paid late. Shown as <em>Penal % p.m.</em></dd></div>
+  <div><dt>Maturity date and amount</dt><dd>When the RD ends, and what the member receives then if every instalment has been paid.</dd></div>
+  <div><dt>Instalments due</dt><dd>How many instalments should have been paid by today, counting this month's. <span class="num">Due = months since the value date + 1</span>, up to the period.</dd></div>
+  <div><dt>RD pending / Advance</dt><dd>What is still owed for the instalments due, or what has been paid ahead of them.</dd></div>
+  <div><dt>PI arrear / PI current / PI pending</dt><dd>Penal interest already booked but unpaid, penal for the months since then, and their total.</dd></div>
+  <div><dt>Months run</dt><dd>On an early refund, the number of months for which interest is paid.</dd></div>
+  <div><dt>Foreclosure deduction</dt><dd>The points taken off the rate when an RD is closed before maturity.</dd></div>
+  <div><dt>Lien (pledged RD)</dt><dd>An RD held as security for a loan. It cannot be refunded or pledged again until the loan is closed.</dd></div>
+  <div><dt>Drawing power / Borrowing power</dt><dd>How much one RD supports (amount received × loan percentage), and the total over the selected RDs.</dd></div>
+  <div><dt>Include in monthly demand</dt><dd>When chosen, the RD instalment is added to the member's salary demand every month.</dd></div>
+  <div><dt>Mode of operation</dt><dd>Who may operate a joint RD: Single, Either or Survivor, and so on. Single allows only one holder.</dd></div>
+  <div><dt>Provisional number</dt><dd>The RD No or Loan No the Maker sees. The final number is given when the Checker approves.</dd></div>
+</dl>
+
+<!-- ============================================================= -->
+<h2 id="opening">Opening an RD: rate, maturity date and maturity amount</h2>
+<p class="section-intro">When the Maker chooses the scheme, instalment and period on <span class="ui">Recurring Deposit New Account</span>, the screen fills in the rate, penal rate, maturity date and maturity amount. They are fixed for the life of the RD.</p>
+
+<h3 id="rate-table">How the rate is chosen</h3>
+<p>Each RD scheme has a rate table on <span class="ui">Term Deposit ROI Templates</span>, with one row per band of months. The application picks the row whose band contains the RD's period. If the rate has been changed over the years, it uses the row with the latest <em>Effective From</em> date on or before the value date.</p>
+<div class="worked">
+  <div class="worked-head"><strong>Rate table of the sample RD scheme</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <table class="calc">
+      <thead><tr><th>Period band (months)</th><th class="num">Rate of interest (% a year)</th><th class="num">Penal rate (% a month)</th><th>Periods offered</th></tr></thead>
+      <tbody>
+        <tr><td>1 – 12</td><td class="num">8.00</td><td class="num">2.00</td><td>12 months</td></tr>
+        <tr><td>13 – 24</td><td class="num">9.00</td><td class="num">2.00</td><td>24 months</td></tr>
+        <tr><td>25 – 36</td><td class="num">10.00</td><td class="num">2.00</td><td>36 months</td></tr>
+      </tbody>
+    </table>
+    <p>The <strong>Period (months)</strong> list offers multiples of 12, up to 120, that have a rate above zero. With this table that is 12, 24 and 36. The same table also gives the rate for an early refund (see <a href="#refund">Closing an RD</a>).</p>
+  </div>
+</div>
+
+<h3 id="maturity">How maturity is worked out</h3>
+<div class="formula"><b>Maturity date</b>     = Value date + Period months   <span class="note">(a value date on the last day of a month stays at month end)</span>
+<b>Month i interest</b>  = (i × Instalment) × Rate ÷ 1200, rounded to the rupee
+<b>Interest</b>          = Sum of the monthly interest for months 1 to Period
+<b>Maturity amount</b>   = Instalment × Period + Interest</div>
+<p>In words: in month 1 the balance is one instalment, in month 2 it is two, and so on. Each month earns one month's simple interest on that balance.</p>
+
+<h3 id="worked-example-opening">Worked example: the sample member opens two RDs</h3>
+<div class="worked">
+  <div class="worked-head"><strong>Member S-0125 opens RD-1 on 05-01-2026</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <div class="facts">
+      <div class="fact"><span>Instalment</span><b>₹1,000</b></div>
+      <div class="fact"><span>Period</span><b>24 months</b></div>
+      <div class="fact"><span>Rate (band 13–24)</span><b>9.00%</b></div>
+      <div class="fact"><span>Penal</span><b>2.00% p.m.</b></div>
+    </div>
+    <table class="calc">
+      <thead><tr><th class="step">Month</th><th>Balance</th><th class="how">Interest for the month</th><th class="num">Rounded</th></tr></thead>
+      <tbody>
+        <tr><td class="step">1</td><td class="num">₹1,000</td><td class="how">1,000 × 9 ÷ 1200 = 7.50</td><td class="num">₹8</td></tr>
+        <tr><td class="step">2</td><td class="num">₹2,000</td><td class="how">2,000 × 9 ÷ 1200 = 15.00</td><td class="num">₹15</td></tr>
+        <tr><td class="step">3</td><td class="num">₹3,000</td><td class="how">3,000 × 9 ÷ 1200 = 22.50</td><td class="num">₹23</td></tr>
+        <tr><td class="step">…</td><td class="how">…</td><td class="how">…</td><td class="num">…</td></tr>
+        <tr><td class="step">24</td><td class="num">₹24,000</td><td class="how">24,000 × 9 ÷ 1200 = 180.00</td><td class="num">₹180</td></tr>
+        <tr><td class="step"></td><td>Interest</td><td class="how">Sum of the 24 rounded amounts</td><td class="num">₹2,256</td></tr>
+        <tr><td class="step"></td><td>Instalments</td><td class="how">₹1,000 × 24</td><td class="num">₹24,000</td></tr>
+        <tr class="total"><td class="step"></td><td>Maturity amount</td><td class="how">Payable on the maturity date, 05-01-2028</td><td class="num">₹26,256</td></tr>
+      </tbody>
+    </table>
+    <p>On <strong>06-07-2026</strong> the member opens <strong>RD-2</strong>: ₹500 a month for 12 months at 8% (band 1–12). Its monthly interest is ₹3, 7, 10 … 40, a total of ₹260. The maturity amount is ₹6,000 + ₹260 = <span class="num">₹6,260</span> on 06-07-2027.</p>
+    <p>On both days the Maker initiates the opening with <strong>one instalment</strong> received (₹1,000 and ₹500). The RD numbers are allocated when the Checker approves.</p>
+  </div>
+</div>
+
+<details>
+  <summary>Show the exact rules: rounding, month-end dates and the RD number</summary>
+  <div class="details-body">
+    <h4>Why ₹2,256 and not ₹2,250?</h4>
+    <p>The textbook formula <span class="num">Instalment × Period × (Period + 1) × Rate ÷ 2400</span> gives 1,000 × 24 × 25 × 9 ÷ 2400 = ₹2,250. The application rounds <em>each month's</em> interest to the rupee, as the society's earlier system did. Half a rupee rounds up, so the twelve odd months (₹7.50, ₹22.50 …) add ₹0.50 each: ₹2,256. When no month has a fraction, both methods agree, as for RD-2.</p>
+    <h4>Month-end value dates</h4>
+    <p>A value date on the last day of a month gives a maturity date on the last day of the month: 30-04-2026 + 1 month is 31-05-2026, and 28-02-2027 + 12 months is 29-02-2028. Any other day keeps its day number.</p>
+    <h4>RD number</h4>
+    <div class="formula"><b>RD No</b> = branch code (5 digits) + 4 + running number (7 digits)   <span class="note">e.g. 12345 4 0000027 → 1234540000027</span></div>
+    <p>The number on the Maker's screen is provisional. Two Makers opening RDs at the same time may see the same number; each gets its own when approved.</p>
+  </div>
+</details>
+
+<!-- ============================================================= -->
+<h2 id="instalments-and-penal">Instalments due, arrears and penal interest</h2>
+<p class="section-intro">The <span class="ui">RD Receipt</span> screen works out, for each RD, what should have been paid by the business day, what is missing, and the penal interest on it.</p>
+<div class="rules">
+  <div class="rule"><span class="tag">Rule 1 · Due date</span><h4>One instalment a month</h4><span class="cond">Instalments due = months since the value date + 1</span><p>Each month's instalment falls due on the 1st, counting the value date's month as the first. After maturity, all instalments are due.</p></div>
+  <div class="rule"><span class="tag">Rule 2 · Grace</span><h4>The current month is free</h4><span class="cond">This month's instalment is never penalised</span><p>The member has the whole current month to pay it. Penal starts only in the following month.</p></div>
+  <div class="rule"><span class="tag">Rule 3 · Penal</span><h4>Every late instalment, every month</h4><span class="cond">Each month: unpaid earlier instalments × Instalment × Penal % p.m.</span><p>An instalment two months late is charged twice. Penal is rounded once, to the rupee.</p></div>
+</div>
+<div class="formula"><b>RD pending</b>   = Instalments due × Instalment − Received so far   <span class="note">(never below 0)</span>
+<b>Advance</b>      = Received so far − Instalments due × Instalment   <span class="note">(when paid ahead)</span>
+<b>PI pending</b>   = PI arrear (already booked, unpaid) + PI current (months since the last penal)
+<b>Total pending</b> = RD pending + PI pending</div>
+
+<h3 id="worked-example-receipt">Worked example: the member missed two instalments</h3>
+<div class="worked">
+  <div class="worked-head"><strong>RD-1 on business day 18-06-2026: received so far ₹3,000</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <p>The member paid January, February and March, then missed April and May. June's instalment is due this month.</p>
+    <ol class="months" aria-label="Instalments of RD-1, January to June 2026">
+      <li class="paid"><b>Jan 2026</b><span>Paid</span><small>Instalment 1</small></li>
+      <li class="paid"><b>Feb 2026</b><span>Paid</span><small>Instalment 2</small></li>
+      <li class="paid"><b>Mar 2026</b><span>Paid</span><small>Instalment 3</small></li>
+      <li class="late"><b>Apr 2026</b><span>Unpaid · late</span><small>Penal in May and June</small></li>
+      <li class="late"><b>May 2026</b><span>Unpaid · late</span><small>Penal in June</small></li>
+      <li class="current"><b>Jun 2026</b><span>Due this month</span><small>No penal (grace)</small></li>
+    </ol>
+    <table class="calc">
+      <thead><tr><th class="step">#</th><th>Figure</th><th>How it is worked out</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+        <tr><td class="step">a</td><td>Instalments due</td><td class="how">January to June: 5 months since the value date + 1</td><td class="num">6</td></tr>
+        <tr><td class="step">b</td><td>RD pending</td><td class="how">6 × ₹1,000 − ₹3,000 received</td><td class="num">₹3,000</td></tr>
+        <tr><td class="step">c</td><td>Penal for May</td><td class="how">1 late instalment (April) × ₹1,000 × 2%</td><td class="num">₹20</td></tr>
+        <tr><td class="step">d</td><td>Penal for June</td><td class="how">2 late instalments (April, May) × ₹1,000 × 2%</td><td class="num">₹40</td></tr>
+        <tr><td class="step">e</td><td>PI pending</td><td class="how">c + d (no penal booked earlier)</td><td class="num">₹60</td></tr>
+        <tr class="total"><td class="step">f</td><td>Total pending</td><td class="how">b + e</td><td class="num">₹3,060</td></tr>
+      </tbody>
+    </table>
+    <p>Had the member also missed June and come in July, the penal would be ₹20 for May, ₹40 for June and ₹60 for July: ₹120. Penal grows quickly, so encourage members to clear arrears early.</p>
+  </div>
+</div>
+
+<h3 id="appropriation">How a counter receipt is split</h3>
+<p>The Maker enters the <strong>Total RD receipt</strong> and chooses <span class="ui">Appropriate</span>. With several RDs ticked, the amount is applied to them in RD No order:</p>
+<ol>
+  <li><strong>Penal pending</strong> of the RD first;</li>
+  <li>then <strong>whole instalments</strong> of the RD pending. A part instalment is never taken;</li>
+  <li>on the <strong>last</strong> ticked RD only, any remainder is taken as whole instalments <strong>in advance</strong>, up to the maturity amount of instalments.</li>
+</ol>
+<p>Anything left over is shown in red as <strong>Unallocated</strong>, and <span class="ui">Initiate</span> stays disabled until the amount is changed.</p>
+<div class="worked">
+  <div class="worked-head"><strong>Different amounts paid against RD-1 on 18-06-2026</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <table class="calc">
+      <thead><tr><th>Amount paid</th><th class="num">PI receipt</th><th class="num">RD receipt</th><th class="num">Unallocated</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td class="num">₹3,060</td><td class="num">₹60</td><td class="num">₹3,000</td><td class="num">₹0</td><td><span class="badge pass">Accepted</span> Up to date</td></tr>
+        <tr><td class="num">₹2,060</td><td class="num">₹60</td><td class="num">₹2,000</td><td class="num">₹0</td><td><span class="badge pass">Accepted</span> May still pending</td></tr>
+        <tr><td class="num">₹4,060</td><td class="num">₹60</td><td class="num">₹4,000</td><td class="num">₹0</td><td><span class="badge pass">Accepted</span> July paid in advance</td></tr>
+        <tr><td class="num">₹2,000</td><td class="num">₹60</td><td class="num">₹1,000</td><td class="num">₹940</td><td><span class="badge fail">Refused</span> Not whole instalments</td></tr>
+        <tr><td class="num">₹4,100</td><td class="num">₹60</td><td class="num">₹4,000</td><td class="num">₹40</td><td><span class="badge fail">Refused</span> Not whole instalments</td></tr>
+      </tbody>
+    </table>
+    <p>A refused amount shows <em>"₹40.00 is not allocated; change the amount"</em>. Ask the member for an amount that leaves nothing over: penal plus a whole number of instalments.</p>
+  </div>
+</div>
+
+<!-- ============================================================= -->
+<h2 id="practice-calculator">Try it: RD practice calculator</h2>
+<p class="section-intro">Enter an RD and a date to see its maturity, its dues on that date, what a refund on that date would pay, and how much could be borrowed against it. The calculator uses the same rules and rounding as the application, and starts with RD-1 on 18-06-2026.</p>
+<div class="callout warn"><strong>Practice only</strong><p>Nothing you type here is saved or sent anywhere. The calculator assumes no penal was booked earlier (by an earlier receipt or demand), so the real screen may show a higher PI arrear.</p></div>
+<form class="calculator" id="rd-calc" autocomplete="off" novalidate>
+  <div class="calc-inputs">
+    <fieldset>
+      <legend>The RD</legend>
+      <div class="field-grid">
+        <div class="field"><label for="rc-inst">Instalment (₹ a month)</label><input id="rc-inst" type="number" min="1" step="1" inputmode="numeric" value="1000"></div>
+        <div class="field"><label for="rc-period">Period (months)</label><select id="rc-period"><option value="12">12</option><option value="24" selected>24</option><option value="36">36</option></select></div>
+        <div class="field wide"><label for="rc-value">Value date</label><input id="rc-value" type="date" value="2026-01-05"></div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Position on a date</legend>
+      <div class="field-grid">
+        <div class="field"><label for="rc-asof">As on (business day)</label><input id="rc-asof" type="date" value="2026-06-18"></div>
+        <div class="field"><label for="rc-received">Received so far (₹)</label><input id="rc-received" type="number" min="0" step="1" inputmode="numeric" value="3000"><small>All instalments received, including the first</small></div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Scheme rates (sample)</legend>
+      <div class="field-grid">
+        <div class="field"><label for="rc-r1">Rate, 1–12 months (%)</label><input id="rc-r1" type="number" min="0" step="0.01" inputmode="decimal" value="8"></div>
+        <div class="field"><label for="rc-r2">Rate, 13–24 months (%)</label><input id="rc-r2" type="number" min="0" step="0.01" inputmode="decimal" value="9"></div>
+        <div class="field"><label for="rc-r3">Rate, 25–36 months (%)</label><input id="rc-r3" type="number" min="0" step="0.01" inputmode="decimal" value="10"></div>
+        <div class="field"><label for="rc-penal">Penal (% a month)</label><input id="rc-penal" type="number" min="0" step="0.01" inputmode="decimal" value="2"></div>
+        <div class="field"><label for="rc-fc">Foreclosure deduction (%)</label><input id="rc-fc" type="number" min="0" step="0.01" inputmode="decimal" value="2"><small>Taken off the rate on an early refund</small></div>
+        <div class="field"><label for="rc-elig">Loan on RD (% of received)</label><input id="rc-elig" type="number" min="0" step="0.01" inputmode="decimal" value="85"></div>
+      </div>
+    </fieldset>
+    <div class="calc-actions"><button type="button" id="rc-reset">Reset to sample</button><button type="button" id="rc-refund">Load the refund example</button></div>
+  </div>
+  <div class="calc-output">
+    <h4>At opening</h4>
+    <table class="calc">
+      <tbody>
+        <tr><td>Rate of interest</td><td class="num" id="rc-o-roi">—</td></tr>
+        <tr><td>Maturity date</td><td class="num" id="rc-o-matdate">—</td></tr>
+        <tr class="total"><td>Maturity amount <span class="how" id="rc-o-matint"></span></td><td class="num" id="rc-o-matamt">—</td></tr>
+      </tbody>
+    </table>
+    <h4>Dues on the as-on date</h4>
+    <table class="calc">
+      <tbody>
+        <tr><td>Instalments due / received</td><td class="num" id="rc-o-due">—</td></tr>
+        <tr><td>RD pending</td><td class="num" id="rc-o-pending">—</td></tr>
+        <tr><td>Advance</td><td class="num" id="rc-o-adv">—</td></tr>
+        <tr><td>PI pending (penal)</td><td class="num" id="rc-o-pi">—</td></tr>
+        <tr class="total"><td>Total pending</td><td class="num" id="rc-o-total">—</td></tr>
+      </tbody>
+    </table>
+    <h4>If refunded on the as-on date</h4>
+    <table class="calc">
+      <tbody>
+        <tr><td>Basis</td><td class="num" id="rc-o-basis">—</td></tr>
+        <tr><td>Months run</td><td class="num" id="rc-o-n">—</td></tr>
+        <tr><td>Applied ROI</td><td class="num" id="rc-o-applied">—</td></tr>
+        <tr><td>Interest payable</td><td class="num" id="rc-o-int">—</td></tr>
+        <tr><td>Penal deducted</td><td class="num" id="rc-o-pded">—</td></tr>
+        <tr class="total"><td>Total payable</td><td class="num" id="rc-o-pay">—</td></tr>
+      </tbody>
+    </table>
+    <h4>Loan against this RD</h4>
+    <table class="calc">
+      <tbody>
+        <tr class="total"><td>Borrowing power</td><td class="num" id="rc-o-bp">—</td></tr>
+      </tbody>
+    </table>
+    <div id="rc-verdict" class="verdict" role="status" aria-live="polite"><p>Enter the figures to see the result.</p></div>
+    <p class="calc-note">The application also checks liens, pending transactions and unrecovered demands, which depend on the member's records. With several RDs, the counter receipt and the loan are worked out over all ticked RDs.</p>
+  </div>
+</form>
+<script src="rd-calculator.js" defer></script>
+
+<!-- ============================================================= -->
+<h2 id="loan-on-rd">Borrowing against recurring deposits</h2>
+<p class="section-intro">A member can borrow against the money already paid into one or more open RDs, on <span class="ui">Loan on Recurring Deposit</span>. The RDs are pledged until the loan is repaid.</p>
+<div class="formula"><b>Drawing power</b> (each RD) = Received × Loan percentage ÷ 100
+<b>Borrowing power</b>          = Total received of the ticked RDs × Loan percentage ÷ 100, rounded to the rupee
+<b>Eligible amount</b>          = Borrowing power − Existing loan outstanding on those RDs
+<b>Loan ROI</b>                 = Highest rate among the ticked RDs + Margin
+<b>Loan due date</b>            = Latest maturity date among the ticked RDs</div>
+<p>The loan percentage and the margin are society settings. Penal pending on an RD does not reduce its drawing power. An RD already pledged for another loan cannot be ticked.</p>
+
+<h3 id="worked-example-loan">Worked example: a loan against both RDs</h3>
+<div class="worked">
+  <div class="worked-head"><strong>Member S-0125 applies for a loan on RD on 20-11-2026</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <p>All instalments are now paid up to date: RD-1 January to November (11 × ₹1,000), RD-2 July to November (5 × ₹500). The society lends 85% of the amount received, at the RD rate plus a 2% margin.</p>
+    <table class="calc">
+      <thead><tr><th>Figure</th><th class="num">RD-1</th><th class="num">RD-2</th><th class="num">Total</th></tr></thead>
+      <tbody>
+        <tr><td>Received</td><td class="num">₹11,000</td><td class="num">₹2,500</td><td class="num">₹13,500</td></tr>
+        <tr><td>Drawing power (85%)</td><td class="num">₹9,350</td><td class="num">₹2,125</td><td class="num">₹11,475</td></tr>
+        <tr><td>Existing loan outstanding</td><td class="num"></td><td class="num"></td><td class="num">₹0</td></tr>
+        <tr class="total"><td>Eligible amount</td><td class="num"></td><td class="num"></td><td class="num">₹11,475</td></tr>
+        <tr><td>RD rate</td><td class="num">9%</td><td class="num">8%</td><td class="num">Loan ROI 9 + 2 = 11%</td></tr>
+        <tr><td>Maturity</td><td class="num">05-01-2028</td><td class="num">06-07-2027</td><td class="num">Due 05-01-2028</td></tr>
+        <tr><td>Lien for a ₹10,000 loan</td><td class="num">₹8,148</td><td class="num">₹1,852</td><td class="num">₹10,000</td></tr>
+      </tbody>
+    </table>
+    <div class="verdict pass"><p><strong>₹10,000 is within the eligible ₹11,475.</strong> On approval the loan opens at 11%, both RDs are marked as pledged, and the ₹10,000 is paid out. The loan is shared between the RDs in proportion to their drawing power (10,000 × 9,350 ÷ 11,475 = ₹8,148; RD-2 takes the rest).</p></div>
+    <p>A loan of ₹12,000 would be refused: <em>"Loan amount exceeds the eligible amount of ₹11,475"</em>.</p>
+  </div>
+</div>
+
+<h3 id="worked-example-loan-receipt">Worked example: repaying the loan</h3>
+<p>Interest is simple interest on the principal for the actual days, <span class="num">Principal × ROI × Days ÷ 36,500</span>, rounded once to the rupee. It runs from the last date interest was worked out up to the business day, but never past the loan due date. A receipt pays the interest of every loan first, then principal, oldest loan first.</p>
+<div class="worked">
+  <div class="worked-head"><strong>Two receipts on the ₹10,000 loan at 11%</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <table class="calc">
+      <thead><tr><th>Date</th><th>Interest working</th><th class="num">Interest</th><th class="num">Paid</th><th class="num">To principal</th><th class="num">Principal after</th></tr></thead>
+      <tbody>
+        <tr><td>20-05-2027</td><td class="how">10,000 × 11 × 181 days ÷ 36,500 = 545.48</td><td class="num">₹545</td><td class="num">₹3,000</td><td class="num">₹2,455</td><td class="num">₹7,545</td></tr>
+        <tr class="total"><td>21-06-2027</td><td class="how">7,545 × 11 × 32 days ÷ 36,500 = 72.76</td><td class="num">₹73</td><td class="num">₹7,618</td><td class="num">₹7,545</td><td class="num">₹0</td></tr>
+      </tbody>
+    </table>
+    <div class="verdict pass"><p><strong>The second receipt closes the loan.</strong> The grid shows <em>Closes the loan</em>, and on approval the lien on RD-1 and RD-2 is released. The RDs can now be refunded or pledged again.</p></div>
+    <p>The Maker may split a receipt by hand in whole rupees, but principal can be received only after the full interest due on that loan.</p>
+  </div>
+</div>
+
+<!-- ============================================================= -->
+<h2 id="refund">Closing an RD: refund and interest</h2>
+<p class="section-intro">On <span class="ui">Recurring Deposit Refund</span> the member receives everything paid in, plus interest, less any penal still pending. How the interest is worked out depends on when the RD is closed and whether every instalment was paid.</p>
+<div class="rules">
+  <div class="rule"><span class="tag">Matured · fully paid</span><h4>The promised maturity amount</h4><span class="cond">Interest = Maturity amount − Received</span><p>On or after the maturity date with every instalment paid, the member receives the maturity amount fixed at opening.</p></div>
+  <div class="rule"><span class="tag">Before maturity</span><h4>Reduced rate for the months run</h4><span class="cond">n = smallest of: instalments paid, completed months, period</span><p>Interest at the rate for <em>n</em> months, less the foreclosure deduction. Paying in advance earns nothing for months not yet run.</p></div>
+  <div class="rule"><span class="tag">Matured · short</span><h4>Only for what was paid</h4><span class="cond">n = instalments paid, full band rate</span><p>A matured RD with missed instalments earns interest only on the instalments paid, without the foreclosure deduction.</p></div>
+</div>
+<div class="formula"><b>Applied ROI</b>     = Rate for n months (from the rate table, as on the value date) − Foreclosure deduction
+<b>Interest</b>        = Instalment × n × (n + 1) × Applied ROI ÷ 2400, rounded to the rupee
+<b>Total payable</b>   = Received + Interest − Penal pending</div>
+<p>No interest is paid for time after the maturity date.</p>
+
+<h3 id="worked-example-refund">Worked example: three refunds</h3>
+<div class="worked">
+  <div class="worked-head"><strong>After the loan is closed, the member closes the RDs</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <p>The society's foreclosure deduction is 2%. Case B shows what would happen if the member had missed two instalments.</p>
+    <table class="calc">
+      <thead><tr><th>Figure</th><th class="num">A · RD-1 early, all paid</th><th class="num">B · RD-1 early, two missed</th><th class="num">C · RD-2 matured</th></tr></thead>
+      <tbody>
+        <tr><td>Closed on</td><td class="num">25-06-2027</td><td class="num">25-06-2027</td><td class="num">08-07-2027</td></tr>
+        <tr><td>Instalments paid</td><td class="num">18</td><td class="num">16</td><td class="num">12 of 12</td></tr>
+        <tr><td>Months completed</td><td class="num">17</td><td class="num">17</td><td class="num">Matured</td></tr>
+        <tr><td>Months run (n)</td><td class="num">17</td><td class="num">16</td><td class="num">—</td></tr>
+        <tr><td>Applied ROI</td><td class="num">9 − 2 = 7%</td><td class="num">9 − 2 = 7%</td><td class="num">8%</td></tr>
+        <tr><td>Received</td><td class="num">₹18,000</td><td class="num">₹16,000</td><td class="num">₹6,000</td></tr>
+        <tr><td>Interest payable</td><td class="num">₹893</td><td class="num">₹793</td><td class="num">₹260</td></tr>
+        <tr class="minus"><td>Penal deducted</td><td class="num">—</td><td class="num">− ₹20</td><td class="num">—</td></tr>
+        <tr class="total"><td>Total payable</td><td class="num">₹18,893</td><td class="num">₹16,773</td><td class="num">₹6,260</td></tr>
+      </tbody>
+    </table>
+    <div class="formula"><b>A</b>  1,000 × 17 × 18 × 7 ÷ 2400 = 892.50 → ₹893   <span class="note">(half a rupee rounds up)</span>
+<b>B</b>  1,000 × 16 × 17 × 7 ÷ 2400 = 793.33 → ₹793
+<b>C</b>  Maturity amount 6,260 − received 6,000 = ₹260</div>
+    <p>In case A, 18 instalments are paid but only 17 whole months have passed since 05-01-2026 (the 18th month completes on 05-07-2027), so interest is paid for 17 months. In case B, the May instalment is a month late in June, so ₹20 penal is deducted. June is the current month and carries no penal.</p>
+  </div>
+</div>
+<div class="callout warn"><strong>When a refund is blocked</strong><p>An RD is shown with a reason under its number, and cannot be ticked, if it is pledged for a loan, is in another pending receipt, refund or loan, is in a posted demand whose pay-office recovery is not yet saved, or has no rate defined for its months run. See <a href="#troubleshooting">Why was it refused?</a></p></div>
+
+<!-- ============================================================= -->
+<h2 id="compulsory-deposits">Thrift Deposit and other compulsory deposits</h2>
+<p class="section-intro">Compulsory deposits are not opened on Member Transactions. Every member pays them through the monthly salary demand, unless the member's demand is stopped.</p>
+<div class="formula"><b>Monthly amount</b> = the member's own option, if one is recorded
+               otherwise  Percentage × Basic pay, rounded   <span class="note">(if it has one)</span>
+               otherwise  the deposit's Fixed amount
+<b>Annual deposits</b> are demanded only in their demand month.</div>
+<p>For some deposits, an unpaid demand is carried into the next month's demand as an arrear, and a deposit with a penal ledger also charges one month's penal on that arrear at its yearly rate ÷ 12.</p>
+<div class="worked">
+  <div class="worked-head"><strong>Deposits in the sample member's monthly demand</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <table class="calc">
+      <thead><tr><th>Deposit</th><th class="how">How it is worked out</th><th class="num">Demand</th></tr></thead>
+      <tbody>
+        <tr><td>Thrift Deposit</td><td class="how">4% of basic pay ₹30,000</td><td class="num">₹1,200</td></tr>
+        <tr><td>Family Welfare Deposit</td><td class="how">Fixed amount</td><td class="num">₹300</td></tr>
+        <tr><td>RD-1</td><td class="how">One instalment (RD included in monthly demand)</td><td class="num">₹1,000</td></tr>
+        <tr><td>RD-2</td><td class="how">One instalment (RD included in monthly demand)</td><td class="num">₹500</td></tr>
+        <tr class="total"><td>Total deposits in the demand</td><td class="how"></td><td class="num">₹3,000</td></tr>
+      </tbody>
+    </table>
+    <p>The ₹1,500 of compulsory deposits is the <em>deposit demand</em> used in the <a href="loans.html#worked-example-eligibility">loan eligibility example</a>. An RD whose demand option is <em>Do not include</em> is paid only at the counter.</p>
+  </div>
+</div>
+<p>The demand is raised and recovered as described in <a href="demand-recovery.html">Demand and recovery</a>. Interest on Thrift Deposit and Family Welfare Deposit is calculated by the Admin on <span class="ui">Dividend Calculation</span>.</p>
+
+<!-- ============================================================= -->
+<h2 id="procedures">Step-by-step procedures</h2>
+<p class="section-intro">All five RD transactions start the same way: open <span class="ui">Member Transactions</span>, enter the Member No, choose Receipt or Payment and Cash or Adjustment, then pick the account. The RD panel opens below. Screen names and buttons appear exactly as in the application.</p>
+
+<section class="task">
+  <div class="task-head"><h3 id="open-an-rd">Open a recurring deposit</h3><span class="where"><span class="chip">Maker</span> → <span class="chip checker">Checker</span> Receipt · Recurring Deposit New Account</span></div>
+  <div class="task-body">
+    <div>
+      <h4>Before you start</h4>
+      <p>Have the member's application with the instalment, period, joint holders and nominees. The first instalment is received now, in cash or by adjustment.</p>
+      <h4>Steps</h4>
+      <ol class="steps">
+        <li>Choose the <strong>RD scheme</strong>. The <strong>RD No</strong> shown is provisional.</li>
+        <li>Check the <strong>Value date</strong> (the business day by default). Enter the <strong>Instalment per month (₹)</strong> and choose the <strong>Period (months)</strong>. <strong>ROI % p.a.</strong>, <strong>Penal % p.m.</strong>, <strong>Maturity date</strong> and <strong>Maturity amount (₹)</strong> fill in.</li>
+        <li>Choose <strong>Demand</strong>: <em>Include in monthly demand</em> or <em>Do not include</em>.</li>
+        <li>To add a joint holder, type the <strong>Joint holder Mem No</strong> and choose <span class="ui">Add</span>. The mode of operation changes from Single to Either or Survivor; change it if needed. <strong>Name(s) on bond</strong> is built for you.</li>
+        <li>Enter the nominees, or use <span class="ui">Copy last nominee</span> to copy them from the member's latest RD.</li>
+        <li>Choose <span class="ui">Calculate</span>, check <em>Instalment received now</em>, and choose <span class="ui">Initiate</span>.</li>
+        <li><strong>Checker:</strong> on <span class="ui">Checker Dashboard</span>, open the item with <span class="ui">View</span>, check it and <span class="ui">Approve</span>. The RD No is allocated now.</li>
+      </ol>
+    </div>
+    <div class="side">
+      <h4>What to check</h4>
+      <ul class="checks">
+        <li>Instalment and period match the application</li>
+        <li>The maturity date and amount are what the member was told</li>
+        <li>Every holder is an active member</li>
+        <li>The mode of operation suits the holders</li>
+        <li>The demand option is what the member asked for</li>
+      </ul>
+      <h4>If it is refused</h4>
+      <ul class="checks refused">
+        <li>A period missing from the list has no rate: ask the Admin to add one.</li>
+        <li>Changed a field? Choose <span class="ui">Calculate</span> again.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="task">
+  <div class="task-head"><h3 id="receive-rd-instalments">Receive RD instalments at the counter</h3><span class="where"><span class="chip">Maker</span> → <span class="chip checker">Checker</span> Receipt · RD Receipt</span></div>
+  <div class="task-body">
+    <div>
+      <h4>Steps</h4>
+      <ol class="steps">
+        <li>The member's open RDs are listed and ticked. Untick, or <strong>Remove</strong>, any RD the member is not paying. Use <strong>View</strong> to see an RD's maturity details.</li>
+        <li>Read <strong>RD pending</strong> and <strong>PI pending</strong> for each RD, and <strong>Total Pending</strong> below the grid.</li>
+        <li>Enter the <strong>Total RD receipt</strong> and choose <span class="ui">Appropriate</span>. <strong>PI receipt</strong> and <strong>RD receipt</strong> fill in for each RD.</li>
+        <li>If <strong>Unallocated</strong> shows in red, change the amount to penal plus whole instalments.</li>
+        <li>Choose <span class="ui">Initiate</span>. The Checker reviews and approves it on the same business day.</li>
+      </ol>
+    </div>
+    <div class="side">
+      <h4>What to check</h4>
+      <ul class="checks">
+        <li>Penal is taken before instalments</li>
+        <li>Each RD receipt is a whole number of instalments</li>
+        <li>An advance appears only on the last RD</li>
+        <li>No RD shows <em>Pending approval</em></li>
+      </ul>
+      <p style="font-size:13.5px">Instalments recovered through the salary demand do not need this screen. See <a href="demand-recovery.html">Demand and recovery</a>.</p>
+    </div>
+  </div>
+</section>
+
+<section class="task">
+  <div class="task-head"><h3 id="refund-an-rd">Refund (close) a recurring deposit</h3><span class="where"><span class="chip">Maker</span> → <span class="chip checker">Checker</span> Payment · Recurring Deposit Refund</span></div>
+  <div class="task-body">
+    <div>
+      <h4>Steps</h4>
+      <ol class="steps">
+        <li>The member's open RDs are listed, unticked. Each row already shows <strong>Months run</strong>, <strong>Applied ROI %</strong>, <strong>Interest payable</strong>, <strong>Penal pending</strong> and <strong>Total payable</strong>. A matured RD is marked <em>Matured</em>.</li>
+        <li>Tick the RD(s) to close. A row with a reason under its RD No cannot be ticked.</li>
+        <li>Check <strong>Total RD payment</strong>, <strong>Total interest payment</strong>, <strong>Penal recovered</strong> and <strong>Net payable</strong>.</li>
+        <li>Choose <span class="ui">Initiate</span>. On approval the RD is closed and the net payable is paid.</li>
+      </ol>
+    </div>
+    <div class="side">
+      <h4>What to check</h4>
+      <ul class="checks">
+        <li>Premature or matured basis is right for the date</li>
+        <li>Months run and applied rate follow the rules above</li>
+        <li>Penal deducted matches the member's arrears</li>
+        <li>Net payable is what the member will receive</li>
+      </ul>
+      <h4>If it is blocked</h4>
+      <ul class="checks refused">
+        <li>Pledged RD: repay the loan on RD first.</li>
+        <li>In an unrecovered demand: save that office's recovery first.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="task">
+  <div class="task-head"><h3 id="lend-on-rd">Lend against RDs</h3><span class="where"><span class="chip">Maker</span> → <span class="chip checker">Checker</span> Payment · Loan on Recurring Deposit</span></div>
+  <div class="task-body">
+    <div>
+      <h4>Steps</h4>
+      <ol class="steps">
+        <li>Tick the RD(s) to pledge. Each shows <strong>Received</strong> and <strong>Drawing power</strong>.</li>
+        <li>Read <strong>Borrowing power</strong>, <strong>Eligible amount</strong>, <strong>Loan ROI</strong> and <strong>Loan due date</strong>. The <strong>Loan No</strong> shown is provisional.</li>
+        <li>Enter the <strong>Loan amount (₹, whole rupees)</strong>, no more than the eligible amount.</li>
+        <li>Choose <span class="ui">Initiate</span>. On approval the loan opens, the RDs are pledged and the amount is paid.</li>
+      </ol>
+    </div>
+    <div class="side">
+      <h4>What to check</h4>
+      <ul class="checks">
+        <li>Only RDs the member wants to pledge are ticked</li>
+        <li>Loan ROI = highest RD rate + margin</li>
+        <li>The member understands the RDs cannot be closed until the loan is repaid</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="task">
+  <div class="task-head"><h3 id="repay-loan-on-rd">Receive a repayment of a loan on RD</h3><span class="where"><span class="chip">Maker</span> → <span class="chip checker">Checker</span> Receipt · Recurring Deposit Loan Receipt</span></div>
+  <div class="task-body">
+    <div>
+      <h4>Steps</h4>
+      <ol class="steps">
+        <li>The member's open loans on RD are listed with <strong>Pledged RDs</strong>, <strong>Principal outstanding</strong>, <strong>Interest due</strong> and <strong>Total due</strong>. <em>Interest to</em> shows the date interest runs to.</li>
+        <li>Enter the <strong>Amount received (₹, whole rupees)</strong> and choose <span class="ui">Appropriate</span>. Interest of every loan is paid first, then principal, oldest loan first.</li>
+        <li>To split by hand, edit <strong>Interest received</strong> and <strong>Principal received</strong> in the grid.</li>
+        <li>Check <strong>Closes the loan</strong>, then choose <span class="ui">Initiate</span>.</li>
+      </ol>
+    </div>
+    <div class="side">
+      <h4>What to check</h4>
+      <ul class="checks">
+        <li>The amount is not more than the total due</li>
+        <li>Full interest is received before any principal</li>
+        <li>A loan marked <em>Closes the loan</em> will release its RDs on approval</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="task">
+  <div class="task-head"><h3 id="rd-setup">Set up RD schemes and rates</h3><span class="where"><span class="chip admin">Admin</span> Term Deposit Schemes · Term Deposit ROI Templates</span></div>
+  <div class="task-body">
+    <div>
+      <table>
+        <thead><tr><th>Setting</th><th>Effect on RDs</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Scheme Type</strong> on Term Deposit Schemes</td><td>Recurring Deposit (RD) makes the scheme appear on the RD screens. Fixed Deposit (FD), Cash Certificates and Security Deposits are other kinds.</td></tr>
+          <tr><td><strong>Principal GL</strong>, <strong>Interest GL</strong>, <strong>Penal Interest GL</strong></td><td>Instalments, interest paid on refund, and penal received are posted to these ledgers. A missing ledger stops approval.</td></tr>
+          <tr><td><strong>Minimum / Maximum Period</strong></td><td>Not used for RDs. The periods offered come from the rate table.</td></tr>
+          <tr><td>Rate rows on <strong>Term Deposit ROI Templates</strong>: Period Type <em>Months</em>, <strong>Period From / To</strong>, <strong>Rate of Interest (%)</strong>, <strong>Penal Rate for RD (%)</strong>, <strong>Effective From</strong></td><td>Each 12-month multiple covered by a row with a rate above zero becomes a period choice. A new row applies to RDs whose value date is on or after its Effective From date; existing RDs keep their rates. Holder Type does not affect RDs.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="side">
+      <h4>Other society settings</h4>
+      <ul class="checks">
+        <li>Foreclosure deduction for early RD refunds</li>
+        <li>Loan percentage on RD received</li>
+        <li>The Loan on RD scheme, and its rate margin on <span class="ui">Rate of Interest for Loan Products</span></li>
+      </ul>
+      <p style="font-size:13.5px">The first two have no screen yet; the implementation team maintains them. Without a foreclosure deduction, early refunds earn the full band rate.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================= -->
+<h2 id="troubleshooting">Why was it refused?</h2>
+<p class="section-intro">These are the messages the RD screens show, what they mean, and what to do next. "…" stands for figures the application fills in.</p>
+<table>
+  <thead><tr><th style="width:40%">Message</th><th>What it means</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td><em>Rate of interest is not defined for … for … months</em></td><td>No rate row covers that period (or the months run on a refund).</td><td>Choose another period, or ask the Admin to add the rate.</td></tr>
+    <tr><td><em>Maturity figures are out of date; press Calculate</em></td><td>A field changed after the figures were worked out.</td><td>Choose <span class="ui">Calculate</span>, then <span class="ui">Initiate</span>.</td></tr>
+    <tr><td><em>Value date must be in the current month and not after the business day</em></td><td>An RD cannot start in another month or in the future.</td><td>Use a date in the current month, up to today.</td></tr>
+    <tr><td><em>Instalment must be in whole rupees</em></td><td>Paise were entered.</td><td>Round the instalment.</td></tr>
+    <tr><td><em>Mode of operation 'Single' allows only one holder</em> / <em>… needs two or more holders</em></td><td>The mode does not suit the number of holders.</td><td>Change the mode, or add or remove a holder.</td></tr>
+    <tr><td><em>Member No … is not an active member</em></td><td>A holder is inactive, expired or deleted.</td><td>Remove that holder.</td></tr>
+    <tr><td><em>₹… is not allocated; change the amount</em></td><td>The amount is not penal plus whole instalments.</td><td>Change the Total RD receipt.</td></tr>
+    <tr><td><em>RD No … is in another pending transaction</em>, or <em>Pending approval</em> in the grid</td><td>The RD is in a receipt, refund or loan not yet approved.</td><td>The Checker approves or rejects that item first.</td></tr>
+    <tr><td><em>RD No … is pledged for a loan; close the loan first</em></td><td>The RD is security for a loan on RD.</td><td>Repay the loan on <span class="ui">Recurring Deposit Loan Receipt</span>.</td></tr>
+    <tr><td><em>RD No … is already pledged for loan No …</em></td><td>The RD already secures a loan.</td><td>Pledge other RDs, or close that loan first.</td></tr>
+    <tr><td><em>RD No … is in the demand of …, not yet recovered</em></td><td>The RD's instalment is in a posted demand whose pay-office recovery is not saved.</td><td>Save that office's recovery on <span class="ui">Recovery Appropriation</span>, then try again.</td></tr>
+    <tr><td><em>Penal on RD No … exceeds the amount payable</em></td><td>Penal is larger than what the RD would pay.</td><td>Collect the penal on RD Receipt first, or refer to the Secretary.</td></tr>
+    <tr><td><em>Refund amount is nil</em></td><td>Nothing is payable on the ticked RDs.</td><td>Check the RD: it may have no receipts.</td></tr>
+    <tr><td><em>Loan amount exceeds the eligible amount of ₹…</em></td><td>More than the borrowing power less existing loans.</td><td>Reduce the amount, or tick more RDs.</td></tr>
+    <tr><td><em>Loan eligibility percentage for RD is not defined</em> / <em>Rate of interest margin for Loan on RD is not defined</em> / <em>Loan on RD scheme is not set up</em></td><td>A society setting for loans on RD is missing.</td><td>Ask the Admin or implementation team to set it up.</td></tr>
+    <tr><td><em>Amount received exceeds the total due of ₹…</em></td><td>More than the loans on RD owe.</td><td>Enter no more than the total due.</td></tr>
+    <tr><td><em>Loan No …: receive the full interest due (₹…) before principal</em></td><td>A manual split took principal before interest.</td><td>Put the full interest due first.</td></tr>
+    <tr><td><em>RD … staged on … must be approved on the same business day (open business day: …). Reject it and re-initiate.</em></td><td>The item was left overnight.</td><td>Checker rejects it; Maker enters it again.</td></tr>
+    <tr><td><em>… has changed since this … was initiated. Reject it and re-initiate.</em></td><td>Something moved between Initiate and approval (another receipt, a demand, a rate).</td><td>Checker rejects it; Maker enters it again with today's figures.</td></tr>
+    <tr><td><em>The business day has changed since you logged in (…). Log in again.</em></td><td>Day End or Day Begin happened after you logged in.</td><td>Sign out, sign in again, and repeat the entry.</td></tr>
+    <tr><td><em>… is available only for Employees' Society (ECS) institutions.</em></td><td>These RD screens are for ECS societies only.</td><td>Check that you are logged in to the right branch.</td></tr>
+  </tbody>
+</table>
+<p>If a message is not listed here, or the figures look wrong, raise a ticket from <a href="support.html">Support</a>. Do not include passwords or a member's full financial details in the ticket.</p>
+
+<!-- ============================================================= -->
+<h2 id="other-deposits">Other deposits</h2>
+<ul>
+  <li><strong>Fixed deposits, cash certificates and security deposits</strong> are set up on <span class="ui">Term Deposit Schemes</span> with their own rate rows. Their Member Transactions accounts appear only where the society's account setup includes them. Check the exact account name and your society's procedure before using one.</li>
+  <li><strong>Savings bank</strong> products are maintained on <span class="ui">Savings Bank Account Product</span>, where the society offers savings accounts.</li>
+  <li><strong>Loans on deposits</strong> other than RDs (for example on a fixed deposit) follow the same pledge idea. See <a href="loans.html#other-loans">Other loan types</a>.</li>
+</ul>
+</article>
