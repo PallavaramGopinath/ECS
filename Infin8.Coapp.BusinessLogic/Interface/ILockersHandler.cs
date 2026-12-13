@@ -10,9 +10,15 @@ namespace Infin8.Coapp.BusinessLogic
 {
     public  interface ILockersHandler
     {
-        Task<List<Lockers>> AddLocker(Lockers locker);
-        Task<List<Lockers>> EditLocker(Lockers locker);
         Task<List<LockerLookupDto>> GetAvailableLockerList(string brCode);
         Task<bool> UpdateLockerStatusAsAllotted(decimal lockerId, string brCode);
+
+        #region Locker Master
+        /// <summary>Lockers, sizes and statuses of the branch for the Locker Master page.</summary>
+        Task<LockerMasterDataDto> GetLockerMasterDataAsync(string brCode);
+        Task AddLockerAsync(LockerMasterDto locker, string brCode, decimal userId);
+        Task EditLockerAsync(LockerMasterDto locker, string brCode);
+        Task DeleteLockerAsync(decimal lockerId, string brCode);
+        #endregion
     }
 }

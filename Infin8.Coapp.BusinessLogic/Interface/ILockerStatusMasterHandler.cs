@@ -9,8 +9,7 @@ namespace Infin8.Coapp.BusinessLogic
 {
     public  interface ILockerStatusMasterHandler
     {
-        Task<List<Locker_Status_Master>> GetLockerStatusMasterListAsync(string brCode);
-        Task<List<Locker_Status_Master>> AddLockerStatusMaster(Locker_Status_Master lockerStatusMaster);
-        Task<List<Locker_Status_Master>> EditLockerStatusMaster(Locker_Status_Master lockerStatusMaster);
+        /// <summary>Active statuses by display order; the table is shared by all branches.</summary>
+        Task<List<Locker_Status_Master>> GetLockerStatusesAsync();
     }
 }

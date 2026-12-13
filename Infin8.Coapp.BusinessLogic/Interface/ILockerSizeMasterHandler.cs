@@ -1,4 +1,4 @@
-﻿using Infin8.Coapp.Models;
+﻿using Infin8.Coapp.Dto;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,8 +9,7 @@ namespace Infin8.Coapp.BusinessLogic
 {
     public  interface ILockerSizeMasterHandler
     {
-        Task<List<Locker_Size_Master>> AddLockerSizeMaster(Locker_Size_Master lockerSizeMaster);
-        Task<List<Locker_Size_Master>> EditLockerSizeMaster(Locker_Size_Master lockerSizeMaster);
-        Task<List<Locker_Size_Master>> GetLockerSizeMasterListAsync(string brCode);
+        Task AddLockerSizeAsync(LockerSizeDto size, string brCode, decimal userId);
+        Task EditLockerSizeAsync(LockerSizeDto size, string brCode);
     }
 }

@@ -14,19 +14,10 @@ namespace Infin8.Coapp.Repository
         public LockerStatusMasterRepository(DbContext context) : base(context)
         {
         }
-        public Task<List<Locker_Status_Master>> AddLockerStatusMaster(Locker_Status_Master lockerStatusMaster)
-        {
-            throw new NotImplementedException();
-        }
-
-        public Task<List<Locker_Status_Master>> EditLockerStatusMaster(Locker_Status_Master lockerStatusMaster)
-        {
-            throw new NotImplementedException();
-        }
-
-        public Task<List<Locker_Status_Master>> GetLockerStatusMasterListAsync(string brCode)
-        {
-            throw new NotImplementedException();
-        }
+        public Task<List<Locker_Status_Master>> GetLockerStatusesAsync() =>
+            (from s in CSISContext.Locker_Status_Master
+             where s.Is_Active
+             orderby s.Display_Order, s.Status_Name
+             select s).AsNoTracking().ToListAsync();
     }
 }

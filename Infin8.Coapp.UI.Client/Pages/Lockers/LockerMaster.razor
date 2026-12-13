@@ -1,0 +1,587 @@
+@page "/locker-master"
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.Utility
+@using Microsoft.AspNetCore.Authorization
+@using System.Globalization
+@using System.Text.Json
+@inject HttpClient Http
+@rendermode InteractiveWebAssembly
+@attribute [Authorize(Roles = "Admin")]
+
+<PageTitle>Locker Master</PageTitle>
+
+<div class="container-fluid mt-4">
+    <div class="card shadow-sm">
+        <div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+            <h1 class="h5 mb-0"><i class="bi bi-safe2" aria-hidden="true"></i> Locker Master</h1>
+            <div class="d-flex gap-2">
+                @if (ActiveTab == Tab.Lockers)
+                {
+                    <button class="btn btn-primary btn-sm" @onclick="CreateLocker" disabled="@(Loading || Busy || !ActiveSizes.Any())"
+                            title="@(ActiveSizes.Any() ? null : "Add an active size first")">
+                        <i class="bi bi-plus-circle" aria-hidden="true"></i> Add New Locker
+                    </button>
+                }
+                else
+                {
+                    <button class="btn btn-primary btn-sm" @onclick="CreateSize" disabled="@(Loading || Busy)">
+                        <i class="bi bi-plus-circle" aria-hidden="true"></i> Add New Size
+                    </button>
+                }
+                <button class="btn btn-outline-secondary btn-sm" @onclick="Load" disabled="@(Loading || Busy)" title="Refresh" aria-label="Refresh lockers and sizes">
+                    <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+                </button>
+            </div>
+        </div>
+        <div class="card-body">
+            @if (!string.IsNullOrEmpty(Error))
+            {
+                <div class="alert alert-danger" role="alert">@Error</div>
+            }
+            @if (!string.IsNullOrEmpty(Message))
+            {
+                <div class="alert alert-success" role="status">@Message</div>
+            }
+
+            <ul class="nav nav-tabs mb-3" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button type="button" role="tab" class="nav-link @(ActiveTab == Tab.Lockers ? "active" : "")" aria-selected="@(ActiveTab == Tab.Lockers)"
+                            @onclick="() => ActiveTab = Tab.Lockers">
+                        Lockers <span class="badge bg-secondary">@Data.Lockers.Count</span>
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button type="button" role="tab" class="nav-link @(ActiveTab == Tab.Sizes ? "active" : "")" aria-selected="@(ActiveTab == Tab.Sizes)"
+                            @onclick="() => ActiveTab = Tab.Sizes">
+                        Sizes <span class="badge bg-secondary">@Data.Sizes.Count</span>
+                    </button>
+                </li>
+            </ul>
+
+            @if (ActiveTab == Tab.Lockers)
+            {
+                @if (!Loading && !ActiveSizes.Any())
+                {
+                    <div class="alert alert-info" role="status">
+                        This branch has no active locker size. Add one on the <button type="button" class="btn btn-link p-0 align-baseline" @onclick="() => ActiveTab = Tab.Sizes">Sizes</button> tab before adding lockers.
+                    </div>
+                }
+                <div class="d-flex flex-wrap gap-2 mb-3" aria-label="Lockers by status">
+                    @foreach (var status in Data.Statuses)
+                    {
+                        <span class="badge @StatusBadge(status.Status_Code) fs-6 fw-normal">@status.Status_Name: @Data.Lockers.Count(x => x.Status == status.Status_Code)</span>
+                    }
+                </div>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-3">
+                        <label for="locker-search" class="form-label">Search</label>
+                        <input id="locker-search" type="search" class="form-control" placeholder="Locker number..." @bind="Search" @bind:event="oninput" />
+                    </div>
+                    <div class="col-md-3">
+                        <label for="locker-size-filter" class="form-label">Size</label>
+                        <select id="locker-size-filter" class="form-select" @bind="SizeFilter">
+                            <option value="0">All Sizes</option>
+                            @foreach (var size in Data.Sizes)
+                            {
+                                <option value="@size.Id">@size.SizeName@(size.IsActive ? "" : " (inactive)")</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label for="locker-status-filter" class="form-label">Status</label>
+                        <select id="locker-status-filter" class="form-select" @bind="StatusFilter">
+                            <option value="">All Statuses</option>
+                            @foreach (var status in Data.Statuses)
+                            {
+                                <option value="@status.Status_Code">@status.Status_Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end">
+                        <button class="btn btn-outline-secondary" @onclick="ClearFilters">Clear Filters</button>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover table-striped align-middle">
+                        <thead>
+                            <tr><th>Locker No</th><th>Size</th><th class="text-end">Deposit (₹)</th><th class="text-end">Annual Rent (₹)</th><th>Status</th><th>Notes</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody>
+                            @if (Loading)
+                            {
+                                <tr><td colspan="7" class="text-center" role="status">Loading lockers...</td></tr>
+                            }
+                            else if (!FilteredLockers.Any())
+                            {
+                                <tr><td colspan="7" class="text-center text-muted">No lockers found.</td></tr>
+                            }
+                            else
+                            {
+                                @foreach (var item in FilteredLockers)
+                                {
+                                    <tr @key="item.Id">
+                                        <td class="fw-semibold">@item.LockerNumber</td>
+                                        <td>@(item.SizeName ?? "—")</td>
+                                        <td class="text-end">@item.DepositAmount.ToString("N2")</td>
+                                        <td class="text-end">@item.RentAmount.ToString("N2")</td>
+                                        <td><span class="badge @StatusBadge(item.Status)">@item.StatusName</span></td>
+                                        <td class="small">
+                                            @if (item.HasActiveAllotment)
+                                            {
+                                                <div><i class="bi bi-lock" aria-hidden="true"></i> Active allotment</div>
+                                            }
+                                            @if (item.IsPendingAllotment)
+                                            {
+                                                <div><i class="bi bi-hourglass-split" aria-hidden="true"></i> Allotment awaiting approval</div>
+                                            }
+                                            @if (IsStaleAllotted(item))
+                                            {
+                                                <div class="text-warning-emphasis"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> Marked Allotted, no active allotment</div>
+                                            }
+                                            @if (!item.SizeIsActive)
+                                            {
+                                                <div class="text-muted">Size inactive</div>
+                                            }
+                                        </td>
+                                        <td class="text-nowrap">
+                                            <button class="btn btn-sm btn-outline-info" title="View" aria-label="View locker @item.LockerNumber" @onclick="() => OpenLocker(item, Mode.View)"><i class="bi bi-eye" aria-hidden="true"></i></button>
+                                            @if (!item.IsInUse)
+                                            {
+                                                <button class="btn btn-sm btn-outline-primary" title="Modify" aria-label="Modify locker @item.LockerNumber" @onclick="() => OpenLocker(item, Mode.Modify)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                                                @if (item.CanDelete)
+                                                {
+                                                    <button class="btn btn-sm btn-outline-danger" title="Delete" aria-label="Delete locker @item.LockerNumber" @onclick="() => OpenLocker(item, Mode.Delete)"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                                                }
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <small class="text-muted">@FilteredLockers.Count() of @Data.Lockers.Count locker(s)</small>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover table-striped align-middle">
+                        <thead>
+                            <tr><th>Order</th><th>Code</th><th>Name</th><th class="text-end">Deposit (₹)</th><th class="text-end">Annual Rent (₹)</th><th class="text-end">Interest (% p.a.)</th><th class="text-end">Lockers</th><th>Status</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody>
+                            @if (Loading)
+                            {
+                                <tr><td colspan="9" class="text-center" role="status">Loading sizes...</td></tr>
+                            }
+                            else if (!Data.Sizes.Any())
+                            {
+                                <tr><td colspan="9" class="text-center text-muted">No locker sizes yet.</td></tr>
+                            }
+                            else
+                            {
+                                @foreach (var item in Data.Sizes)
+                                {
+                                    <tr @key="item.Id">
+                                        <td>@item.DisplayOrder</td>
+                                        <td>@item.SizeCode</td>
+                                        <td class="fw-semibold">@item.SizeName</td>
+                                        <td class="text-end">@item.DepositAmount.ToString("N2")</td>
+                                        <td class="text-end">@item.RentAmount.ToString("N2")</td>
+                                        <td class="text-end">@item.InterestRate.ToString("0.##")</td>
+                                        <td class="text-end">@item.LockerCount</td>
+                                        <td><span class="badge @(item.IsActive ? "bg-success" : "bg-secondary")">@(item.IsActive ? "Active" : "Inactive")</span></td>
+                                        <td class="text-nowrap">
+                                            <button class="btn btn-sm btn-outline-info" title="View" aria-label="View size @item.SizeName" @onclick="() => OpenSize(item, Mode.View)"><i class="bi bi-eye" aria-hidden="true"></i></button>
+                                            <button class="btn btn-sm btn-outline-primary" title="Modify" aria-label="Modify size @item.SizeName" @onclick="() => OpenSize(item, Mode.Modify)"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <small class="text-muted">A size is never deleted: clear <em>Active</em> to retire it. Its lockers keep it, but it can no longer be chosen.</small>
+            }
+        </div>
+    </div>
+</div>
+
+@if (LockerDialogOpen)
+{
+    <div class="modal-backdrop show"></div>
+    <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="locker-dialog-title">
+        <div class="modal-dialog modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 id="locker-dialog-title" class="modal-title fs-5">@LockerDialogTitle</h2>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="Close" disabled="@Busy"></button>
+                </div>
+                <EditForm Model="CurrentLocker" OnSubmit="SaveLocker" FormName="locker-master-locker">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        @if (!string.IsNullOrEmpty(DialogError))
+                        {
+                            <div class="alert alert-danger" role="alert">@DialogError</div>
+                        }
+                        @if (DialogMode == Mode.Delete)
+                        {
+                            <div class="alert alert-warning">Delete locker @CurrentLocker.LockerNumber? This cannot be undone. Only a locker that was never allotted can be deleted.</div>
+                        }
+                        @if (DialogMode == Mode.View && CurrentLocker.IsInUse)
+                        {
+                            <div class="alert alert-info">
+                                @(CurrentLocker.HasActiveAllotment ? "This locker has an active allotment." : "An allotment of this locker is awaiting approval.")
+                                Its number, size and status cannot be changed until then.
+                            </div>
+                        }
+                        @if (DialogMode != Mode.View && IsStaleAllotted(CurrentLocker))
+                        {
+                            <div class="alert alert-warning">This locker is marked Allotted but has no active allotment. You can set it to another status.</div>
+                        }
+                        <ValidationSummary />
+                        <fieldset disabled="@(LockerReadOnly || Busy)">
+                            <div class="mb-3">
+                                <label for="locker-number" class="form-label">Locker Number *</label>
+                                <InputText id="locker-number" class="form-control" @bind-Value="CurrentLocker.LockerNumber" maxlength="10" />
+                                <ValidationMessage For="@(() => CurrentLocker.LockerNumber)" />
+                            </div>
+                            <div class="mb-3">
+                                <label for="locker-size" class="form-label">Size *</label>
+                                <InputSelect id="locker-size" class="form-select" @bind-Value="CurrentLocker.SizeId">
+                                    <option value="0">Select a size</option>
+                                    @foreach (var size in LockerSizeOptions)
+                                    {
+                                        <option value="@size.Id">@size.SizeName@(size.IsActive ? "" : " (inactive)")</option>
+                                    }
+                                </InputSelect>
+                                <ValidationMessage For="@(() => CurrentLocker.SizeId)" />
+                                @if (SelectedSize is { } selected)
+                                {
+                                    <div class="form-text">
+                                        Deposit ₹@(selected.DepositAmount.ToString("N2")) · Annual rent ₹@(selected.RentAmount.ToString("N2")) · Interest @(selected.InterestRate.ToString("0.##"))% p.a.
+                                    </div>
+                                }
+                            </div>
+                            <div class="mb-3">
+                                <label for="locker-status" class="form-label">Status *</label>
+                                <InputSelect id="locker-status" class="form-select" @bind-Value="CurrentLocker.Status">
+                                    @foreach (var status in LockerStatusOptions)
+                                    {
+                                        <option value="@status.Code">@status.Name</option>
+                                    }
+                                </InputSelect>
+                                <ValidationMessage For="@(() => CurrentLocker.Status)" />
+                                @if (!LockerReadOnly)
+                                {
+                                    <div class="form-text">Allotted is set only by approving an allotment.</div>
+                                }
+                            </div>
+                        </fieldset>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="Close" disabled="@Busy">@(DialogMode == Mode.View ? "Close" : "Cancel")</button>
+                        @if (DialogMode != Mode.View)
+                        {
+                            <button type="submit" class="btn @(DialogMode == Mode.Delete ? "btn-danger" : "btn-primary")" disabled="@Busy">
+                                <i class="bi @(DialogMode == Mode.Delete ? "bi-trash" : "bi-save")" aria-hidden="true"></i>
+                                @(Busy ? "Saving..." : DialogMode == Mode.Delete ? "Delete" : "Save")
+                            </button>
+                        }
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@if (SizeDialogOpen)
+{
+    <div class="modal-backdrop show"></div>
+    <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="size-dialog-title">
+        <div class="modal-dialog modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 id="size-dialog-title" class="modal-title fs-5">@SizeDialogTitle</h2>
+                    <button type="button" class="btn-close" aria-label="Close" @onclick="Close" disabled="@Busy"></button>
+                </div>
+                <EditForm Model="CurrentSize" OnValidSubmit="SaveSize" FormName="locker-master-size">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        @if (!string.IsNullOrEmpty(DialogError))
+                        {
+                            <div class="alert alert-danger" role="alert">@DialogError</div>
+                        }
+                        @if (DialogMode == Mode.Modify && CurrentSize.LockerCount > 0)
+                        {
+                            <div class="alert alert-info small">
+                                @CurrentSize.LockerCount locker(s) have this size. A new rent applies to their future rent receipts, including lockers already allotted.
+                                Deposit and interest apply only to new allotments.
+                            </div>
+                        }
+                        <ValidationSummary />
+                        <fieldset disabled="@(DialogMode == Mode.View || Busy)">
+                            <div class="row g-3">
+                                <div class="col-md-8">
+                                    <label for="size-name" class="form-label">Size Name *</label>
+                                    <InputText id="size-name" class="form-control" @bind-Value="CurrentSize.SizeName" maxlength="50" />
+                                    <ValidationMessage For="@(() => CurrentSize.SizeName)" />
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="size-code" class="form-label">Code</label>
+                                    <InputText id="size-code" class="form-control" @bind-Value="CurrentSize.SizeCode" maxlength="20" />
+                                    <ValidationMessage For="@(() => CurrentSize.SizeCode)" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="size-deposit" class="form-label">Deposit (₹) *</label>
+                                    <InputNumber id="size-deposit" class="form-control text-end" @bind-Value="CurrentSize.DepositAmount" min="0" step="0.01" />
+                                    <ValidationMessage For="@(() => CurrentSize.DepositAmount)" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="size-rent" class="form-label">Annual Rent (₹) *</label>
+                                    <InputNumber id="size-rent" class="form-control text-end" @bind-Value="CurrentSize.RentAmount" min="0" step="0.01" />
+                                    <ValidationMessage For="@(() => CurrentSize.RentAmount)" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="size-interest" class="form-label">Deposit Interest (% p.a.)</label>
+                                    <InputNumber id="size-interest" class="form-control text-end" @bind-Value="CurrentSize.InterestRate" min="0" max="100" step="0.01" />
+                                    <ValidationMessage For="@(() => CurrentSize.InterestRate)" />
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="size-order" class="form-label">Display Order</label>
+                                    <InputNumber id="size-order" class="form-control text-end" @bind-Value="CurrentSize.DisplayOrder" min="0" max="9999" />
+                                    <ValidationMessage For="@(() => CurrentSize.DisplayOrder)" />
+                                </div>
+                                <div class="col-12">
+                                    <div class="form-check form-switch">
+                                        <InputCheckbox id="size-active" class="form-check-input" @bind-Value="CurrentSize.IsActive" />
+                                        <label for="size-active" class="form-check-label">Active (can be chosen for lockers)</label>
+                                    </div>
+                                    @if (!CurrentSize.IsActive && CurrentSize.LockerCount > 0)
+                                    {
+                                        <div class="form-text">Its @CurrentSize.LockerCount locker(s) keep this size, but no other locker can be given it.</div>
+                                    }
+                                </div>
+                            </div>
+                        </fieldset>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="Close" disabled="@Busy">@(DialogMode == Mode.View ? "Close" : "Cancel")</button>
+                        @if (DialogMode != Mode.View)
+                        {
+                            <button type="submit" class="btn btn-primary" disabled="@Busy">
+                                <i class="bi bi-save" aria-hidden="true"></i> @(Busy ? "Saving..." : "Save")
+                            </button>
+                        }
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private enum Tab { Lockers, Sizes }
+    private enum Mode { Create, View, Modify, Delete }
+
+    private LockerMasterDataDto Data = new();
+    private LockerMasterDto CurrentLocker = new();
+    private LockerSizeDto CurrentSize = new();
+    private Tab ActiveTab = Tab.Lockers;
+    private Mode DialogMode;
+    private bool Loading = true, Busy, LockerDialogOpen, SizeDialogOpen;
+    private string Error = "", Message = "", DialogError = "", Search = "", StatusFilter = "";
+    private decimal SizeFilter;
+    // The locker's size and status as loaded, so an inactive size or a stale Allotted status stays selectable.
+    private decimal OriginalSizeId;
+    private string OriginalStatus = "";
+
+    private IEnumerable<LockerSizeDto> ActiveSizes => Data.Sizes.Where(x => x.IsActive);
+    private bool LockerReadOnly => DialogMode is Mode.View or Mode.Delete;
+    private LockerSizeDto? SelectedSize => Data.Sizes.FirstOrDefault(x => x.Id == CurrentLocker.SizeId);
+
+    private IEnumerable<LockerMasterDto> FilteredLockers => Data.Lockers.Where(x =>
+        (SizeFilter == 0 || x.SizeId == SizeFilter)
+        && (StatusFilter == "" || x.Status == StatusFilter)
+        && (string.IsNullOrWhiteSpace(Search) || (x.LockerNumber ?? "").Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    private IEnumerable<LockerSizeDto> LockerSizeOptions => Data.Sizes.Where(x => x.IsActive || x.Id == OriginalSizeId);
+
+    private IEnumerable<(string Code, string Name)> LockerStatusOptions
+    {
+        get
+        {
+            var options = Data.Statuses
+                .Where(x => x.Status_Code != LockerStatuses.Allotted || x.Status_Code == OriginalStatus)
+                .Select(x => (x.Status_Code ?? "", x.Status_Name ?? x.Status_Code ?? "")).ToList();
+            if (OriginalStatus != "" && options.All(x => x.Item1 != OriginalStatus))
+                options.Insert(0, (OriginalStatus, OriginalStatus));
+            return options;
+        }
+    }
+
+    private string LockerDialogTitle => DialogMode switch
+    {
+        Mode.Create => "Add New Locker",
+        Mode.Modify => $"Modify Locker {CurrentLocker.LockerNumber}",
+        Mode.Delete => $"Delete Locker {CurrentLocker.LockerNumber}",
+        _ => $"Locker {CurrentLocker.LockerNumber}"
+    };
+
+    private string SizeDialogTitle => DialogMode switch
+    {
+        Mode.Create => "Add New Size",
+        Mode.Modify => $"Modify Size {CurrentSize.SizeName}",
+        _ => $"Size {CurrentSize.SizeName}"
+    };
+
+    private static bool IsStaleAllotted(LockerMasterDto locker) => locker.Status == LockerStatuses.Allotted && !locker.IsInUse;
+
+    private static string StatusBadge(string? status) => status switch
+    {
+        LockerStatuses.Vacant => "bg-success",
+        LockerStatuses.Allotted => "bg-primary",
+        "Under Maintenance" => "bg-warning text-dark",
+        _ => "bg-secondary"
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await Load();
+    }
+
+    private async Task Load()
+    {
+        Loading = true;
+        Error = "";
+        try
+        {
+            using var response = await Http.GetAsync("api/lockermaster/Data");
+            if (response.IsSuccessStatusCode)
+                Data = await response.Content.ReadFromJsonAsync<LockerMasterDataDto>() ?? new();
+            else
+                Error = await ReadError(response, "Unable to load the locker master. Please try again.");
+        }
+        catch { Error = "Unable to load the locker master. Please try again."; }
+        finally { Loading = false; StateHasChanged(); }
+    }
+
+    private void ClearFilters() { Search = ""; SizeFilter = 0; StatusFilter = ""; }
+
+    private void CreateLocker() => OpenLocker(new LockerMasterDto
+    {
+        Status = LockerStatuses.Vacant,
+        SizeId = ActiveSizes.Any(x => x.Id == SizeFilter) ? SizeFilter : 0
+    }, Mode.Create);
+
+    private void OpenLocker(LockerMasterDto item, Mode mode)
+    {
+        CurrentLocker = new LockerMasterDto
+        {
+            Id = item.Id, LockerNumber = item.LockerNumber, SizeId = item.SizeId, SizeName = item.SizeName,
+            SizeIsActive = item.SizeIsActive, DepositAmount = item.DepositAmount, RentAmount = item.RentAmount,
+            InterestRate = item.InterestRate, Status = item.Status, StatusName = item.StatusName,
+            HasActiveAllotment = item.HasActiveAllotment, HasAllotmentHistory = item.HasAllotmentHistory,
+            IsPendingAllotment = item.IsPendingAllotment
+        };
+        OriginalSizeId = mode == Mode.Create ? 0 : item.SizeId;
+        OriginalStatus = mode == Mode.Create ? "" : item.Status ?? "";
+        OpenDialog(mode);
+        LockerDialogOpen = true;
+    }
+
+    private void CreateSize() => OpenSize(new LockerSizeDto
+    {
+        IsActive = true,
+        DisplayOrder = Data.Sizes.Select(x => x.DisplayOrder).DefaultIfEmpty(0).Max() + 1
+    }, Mode.Create);
+
+    private void OpenSize(LockerSizeDto item, Mode mode)
+    {
+        CurrentSize = new LockerSizeDto
+        {
+            Id = item.Id, SizeCode = item.SizeCode, SizeName = item.SizeName, DepositAmount = item.DepositAmount,
+            InterestRate = item.InterestRate, RentAmount = item.RentAmount, IsActive = item.IsActive,
+            DisplayOrder = item.DisplayOrder, LockerCount = item.LockerCount
+        };
+        OpenDialog(mode);
+        SizeDialogOpen = true;
+    }
+
+    private void OpenDialog(Mode mode)
+    {
+        DialogMode = mode;
+        DialogError = "";
+        Message = "";
+    }
+
+    private void Close()
+    {
+        if (Busy) return;
+        LockerDialogOpen = false;
+        SizeDialogOpen = false;
+    }
+
+    private async Task SaveLocker(EditContext context)
+    {
+        if (Busy || DialogMode == Mode.View) return;
+        if (DialogMode != Mode.Delete && !context.Validate()) return;
+        var number = CurrentLocker.LockerNumber?.Trim();
+        var message = DialogMode switch
+        {
+            Mode.Create => $"Locker {number} added.",
+            Mode.Delete => $"Locker {number} deleted.",
+            _ => $"Locker {number} saved."
+        };
+        await SendAsync(() => DialogMode switch
+        {
+            Mode.Create => Http.PostAsJsonAsync("api/lockermaster/AddLocker", CurrentLocker),
+            Mode.Modify => Http.PostAsJsonAsync("api/lockermaster/EditLocker", CurrentLocker),
+            _ => Http.DeleteAsync($"api/lockermaster/DeleteLocker/{CurrentLocker.Id.ToString(CultureInfo.InvariantCulture)}")
+        }, message, "Unable to save the locker. Please try again.");
+    }
+
+    private async Task SaveSize()
+    {
+        if (Busy || DialogMode == Mode.View) return;
+        var message = $"Size {CurrentSize.SizeName?.Trim()} {(DialogMode == Mode.Create ? "added" : "saved")}.";
+        await SendAsync(() => Http.PostAsJsonAsync($"api/lockermaster/{(DialogMode == Mode.Create ? "AddSize" : "EditSize")}", CurrentSize),
+            message, "Unable to save the size. Please try again.");
+    }
+
+    private async Task SendAsync(Func<Task<HttpResponseMessage>> send, string success, string failure)
+    {
+        DialogError = "";
+        Busy = true;
+        try
+        {
+            using var response = await send();
+            if (!response.IsSuccessStatusCode)
+            {
+                DialogError = await ReadError(response, failure);
+                return;
+            }
+            Data = await response.Content.ReadFromJsonAsync<LockerMasterDataDto>() ?? new();
+            Message = success;
+            LockerDialogOpen = false;
+            SizeDialogOpen = false;
+        }
+        catch { DialogError = failure; }
+        finally { Busy = false; }
+    }
+
+    private static async Task<string> ReadError(HttpResponseMessage response, string fallback)
+    {
+        if (response.StatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.Unauthorized)
+            return "Your session does not allow this action. Please sign in as an administrator.";
+        try
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (json.RootElement.TryGetProperty("message", out var message)) return message.GetString() ?? fallback;
+            if (json.RootElement.TryGetProperty("errors", out var errors))
+                return string.Join(" ", errors.EnumerateObject().SelectMany(x => x.Value.EnumerateArray()).Select(x => x.GetString()));
+        }
+        catch (JsonException) { }
+        return fallback;
+    }
+}
