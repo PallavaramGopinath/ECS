@@ -1,0 +1,532 @@
+<article class="chapter">
+<h1>Loans and advances</h1>
+<p class="lead">An Employees' Thrift and Credit Society lends to its members, who are salaried employees. A loan is repaid every month by deduction from the member's salary, which the pay office sends to the society. This chapter shows how the application decides <strong>whether a member can borrow</strong>, <strong>how much cash the member actually receives</strong>, and <strong>how the loan is recovered</strong>. One sample member is followed through every step.</p>
+<div class="page-meta"><span>For:</span><span class="chip">Maker</span><span class="chip checker">Checker</span><span class="chip admin">Society Admin</span><span>· ECS (Thrift &amp; Credit Society) loans · About 20 minutes to read</span></div>
+
+<ul class="learn">
+  <li><a href="#how-a-loan-works">The life of a loan, from scheme setup to closure</a></li>
+  <li><a href="#eligibility">How eligibility is worked out from the salary</a></li>
+  <li><a href="#practice-calculator">Practise with your own figures</a></li>
+  <li><a href="#net-disbursement">Why the member receives less than the sanctioned amount</a></li>
+  <li><a href="#procedures">Step-by-step screens for sanction, disbursement and receipt</a></li>
+  <li><a href="#troubleshooting">What each refusal message means</a></li>
+</ul>
+
+<div class="callout warn"><strong>About the figures on this page</strong><p>Every name, number and amount below is <strong>sample data</strong>, made up for training. Rates, percentages and limits differ from society to society. The application's own figures are always final.</p></div>
+
+<!-- ============================================================= -->
+<h2 id="how-a-loan-works">How a society loan works</h2>
+<p class="section-intro">A loan passes through six stages. Each stage has its own screen, and some can only be done by certain roles.</p>
+<ol class="lifecycle">
+  <li><strong>Set up the loan product</strong>Define the scheme: maximum amount and period, interest and penal rates, instalment type, and the salary, surety and share-capital rules.<span class="who">Admin · Loan Products</span></li>
+  <li><strong>Sanction</strong>Enter the member's salary, choose the scheme and amount. The screen checks eligibility and lists what must be recovered. Save, then print the Office Note for the sanctioning authority.<span class="who">Maker · ECS Loan Sanction</span></li>
+  <li><strong>Disburse</strong>Pick one or more approved sanctions, choose Cheque or NEFT, preview the voucher and disburse. The loan account opens and old dues are recovered.<span class="who">Maker · ECS Loan Disbursement</span></li>
+  <li><strong>Monthly demand</strong>At month end the society raises a demand (instalment + interest + deposits) for each member and sends it to the pay office.<span class="who">Admin · ECS Demand Calculation</span></li>
+  <li><strong>Recovery</strong>The pay office deducts from salary and remits it. The society appropriates it to each member. A member can also pay at the counter as a <em>Loan Receipt</em>.<span class="who">Maker → Checker · Recovery Appropriation / Member Transactions</span></li>
+  <li><strong>Closure</strong>When the principal, interest and penal all reach zero, the loan closes automatically. A loan also closes when a new loan's proceeds repay it.<span class="who">Automatic</span></li>
+</ol>
+<div class="callout info"><strong>Where is the approval?</strong><p>A sanction is <strong>not</strong> sent to the Checker Dashboard. It is approved outside the application by your society's sanctioning authority (Secretary, President or Board), using the printed <strong>Office Note</strong>. Disburse only sanctions that have been approved this way. Counter receipts on Member Transactions <em>do</em> follow Maker → Checker.</p></div>
+
+<!-- ============================================================= -->
+<h2 id="key-terms">Key terms</h2>
+<p class="section-intro">These words appear on the loan screens and in the Office Note.</p>
+<dl class="glossary">
+  <div><dt>Scheme (loan product)</dt><dd>A type of loan, such as Surety Loan, Festival Loan or Education Loan. Each scheme has its own limits, rates and rules.</dd></div>
+  <div><dt>Gross pay</dt><dd>The member's total monthly earnings before any deduction, taken from the salary certificate.</dd></div>
+  <div><dt>Society deduction</dt><dd>What the society deducts from salary <em>today</em> (current loan instalments, interest and deposits). Shown on the salary certificate.</dd></div>
+  <div><dt>Other deductions</dt><dd>All non-society deductions: PF, tax, insurance, bank loans and so on. <span class="num">Other = Total deductions − Society deduction</span>.</dd></div>
+  <div><dt>Demand</dt><dd>What the society will deduct each month <em>after</em> this loan: the new instalment, the first month's interest and the monthly deposits.</dd></div>
+  <div><dt>Existing demand</dt><dd>Monthly instalments of the member's other loans that keep running (non-deductable loans).</dd></div>
+  <div><dt>Deductable / non-deductable loan</dt><dd>A <em>deductable</em> loan must be closed from the new loan's proceeds (the scheme says so). A <em>non-deductable</em> loan continues, and its instalment counts as existing demand.</dd></div>
+  <div><dt>Surety</dt><dd>Another member who guarantees the loan. Some schemes require one. A surety with overdue loans blocks the sanction.</dd></div>
+  <div><dt>Share capital matching</dt><dd>Borrowers (and sometimes their surety) must hold shares worth a set percentage of their loans. Any shortfall is collected from the loan.</dd></div>
+  <div><dt>Recoverables</dt><dd>Everything taken out of the loan amount before payment: old loan balances, share shortfall, pending deposits and other dues.</dd></div>
+  <div><dt>Net disbursable</dt><dd>The cash actually paid to the member: <span class="num">Loan amount − Total recoverable</span>.</dd></div>
+  <div><dt>Principal outstanding / overdue</dt><dd>Outstanding is everything still owed on the loan. Overdue is the part already demanded but not yet paid.</dd></div>
+  <div><dt>Penal interest</dt><dd>Extra interest charged on overdue amounts, at the scheme's penal rate, when the scheme applies penal interest.</dd></div>
+  <div><dt>Service in months</dt><dd>Completed months left before the member retires. A loan cannot run beyond it.</dd></div>
+</dl>
+
+<!-- ============================================================= -->
+<h2 id="eligibility">How loan eligibility is calculated</h2>
+<p class="section-intro">A society must make sure the member can repay from salary and still take home enough to live on. The application checks this on the <span class="ui">2. Loan &amp; Eligibility</span> tab, and checks it again when the sanction is saved.</p>
+
+<h3 id="the-eligibility-tests">The tests and limits</h3>
+<div class="rules">
+  <div class="rule"><span class="tag">Test 1 · Repayment burden</span><h4>Society deductions within half the salary</h4><span class="cond">Demand + Existing demand ≤ 50% of Gross pay</span><p>Everything the society will deduct each month must not exceed half of the gross pay.</p></div>
+  <div class="rule"><span class="tag">Test 2 · Take-home pay</span><h4>At least a quarter of salary reaches home</h4><span class="cond">Net pay ≥ 25% of Gross pay</span><p>After the society's new demand and all other deductions, the member must still take home at least a quarter of the gross pay.</p></div>
+  <div class="rule"><span class="tag">Test 3 · Service</span><h4>Repaid before retirement</h4><span class="cond">Loan period ≤ Service in months</span><p>The loan cannot run past retirement. The screen reduces a longer period to the remaining service.</p></div>
+</div>
+<div class="formula"><b>Net pay</b>          = Gross pay − Demand − Existing demand − Other deductions
+<b>Demand</b>           = Instalment + Interest in demand + Deposit demand
+<b>Other deductions</b> = Total deductions − Society deduction
+<b>Interest in demand</b> = Loan amount × Rate ÷ 1200   <span class="note">(one month's interest; not added for EMI schemes)</span></div>
+<div class="callout tip"><strong>Why today's society deduction drops out</strong><p>Today's society deduction is replaced by the new <em>Demand</em> and <em>Existing demand</em>, because old loans recovered from the new loan stop being deducted. That is why only <em>Other deductions</em> (PF, tax and so on) are carried over from the salary certificate.</p></div>
+
+<p>Besides the three tests, three amount limits are checked or shown:</p>
+<div class="rules">
+  <div class="rule limit"><span class="tag">Limit · Scheme</span><h4>This Loan Limit</h4><span class="cond">Loan amount ≤ scheme maximum</span><p>The scheme's <em>Maximum Loan Amount</em>. Always enforced.</p></div>
+  <div class="rule limit"><span class="tag">Limit · Society</span><h4>Maximum Loan Limit</h4><span class="cond">Loan + running loans within limit ≤ society maximum</span><p>Enforced only when the scheme's <em>Loan Limit Enforcement</em> is "Enforce Loan Limit".</p></div>
+  <div class="rule limit"><span class="tag">Reference only</span><h4>25 Times of Gross Pay</h4><span class="cond">Gross pay × 25</span><p>Shown on the screen and the Office Note for the sanctioning authority. The application does <strong>not</strong> refuse a loan on it. Follow your society's bye-laws.</p></div>
+</div>
+<div class="callout info"><strong>When do Tests 1 and 2 apply?</strong><p>Only when the scheme's <em>Salary Eligibility Basis</em> is <strong>Based on Salary</strong>. For a "Non-Salary Based" scheme the screen says <em>"Scheme does not adopt salary eligibility"</em>, and only the service test and the limits apply.</p></div>
+
+<h3 id="worked-example-eligibility">Worked example: is the sample member eligible?</h3>
+<div class="worked">
+  <div class="worked-head"><strong>Sample member S-0125 applies for a Surety Loan</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <h4>Step 1 · Read the salary certificate (tab 1. Member &amp; Pay)</h4>
+    <div class="facts">
+      <div class="fact"><span>Basic pay</span><b>₹30,000</b></div>
+      <div class="fact"><span>Gross pay</span><b>₹48,000</b></div>
+      <div class="fact"><span>Total deductions</span><b>₹21,000</b></div>
+      <div class="fact"><span>Society deduction</span><b>₹9,000</b></div>
+      <div class="fact"><span>Other deductions</span><b>₹12,000</b></div>
+      <div class="fact"><span>Take-home today</span><b>₹27,000</b></div>
+      <div class="fact"><span>Date of retirement</span><b>30-06-2038</b></div>
+      <div class="fact"><span>Service in months</span><b>138</b></div>
+    </div>
+    <p>Today's ₹9,000 society deduction is made up of the old Surety Loan (₹6,500), a Festival Loan (₹1,000) and deposits (₹1,500). Service in months is counted from the business day (13-12-2026) to retirement at 58 (date of birth 15-06-1980).</p>
+
+    <h4>Step 2 · Work out the new demand (tab 2. Loan &amp; Eligibility)</h4>
+    <p>The member asks for <strong>₹4,00,000</strong> over <strong>80 months</strong> at <strong>11%</strong>. The scheme uses <em>Equal Installments (Fixed Principal)</em>. The old Surety Loan will be closed from this loan; the Festival Loan keeps running.</p>
+    <table class="calc">
+      <thead><tr><th class="step">#</th><th>Figure</th><th>How it is worked out</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+        <tr><td class="step">a</td><td>Instalment</td><td class="how">₹4,00,000 ÷ 80 months</td><td class="num">₹5,000</td></tr>
+        <tr><td class="step">b</td><td>Interest in demand</td><td class="how">₹4,00,000 × 11 ÷ 1200 = 3,666.67, rounded</td><td class="num">₹3,667</td></tr>
+        <tr><td class="step">c</td><td>Deposit demand</td><td class="how">Thrift Deposit 4% of basic (₹1,200) + Family Welfare Deposit fixed (₹300)</td><td class="num">₹1,500</td></tr>
+        <tr class="total"><td class="step">d</td><td>Demand</td><td class="how">a + b + c</td><td class="num">₹10,167</td></tr>
+        <tr><td class="step">e</td><td>Existing demand</td><td class="how">Festival Loan instalment (it keeps running)</td><td class="num">₹1,000</td></tr>
+      </tbody>
+    </table>
+
+    <h4>Step 3 · Apply the tests</h4>
+    <table class="calc">
+      <thead><tr><th>Test</th><th>Working</th><th class="num">Limit</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>1 · Demand within 50%</td><td class="how">d + e = 10,167 + 1,000 = <span class="num">₹11,167</span></td><td class="num">≤ ₹24,000</td><td><span class="badge pass">Pass</span></td></tr>
+        <tr><td>2 · Net pay at least 25%</td><td class="how">48,000 − 10,167 − 1,000 − 12,000 = <span class="num">₹24,833</span></td><td class="num">≥ ₹12,000</td><td><span class="badge pass">Pass</span></td></tr>
+        <tr><td>3 · Service</td><td class="how">Period 80 months against 138 months of service</td><td class="num">80 ≤ 138</td><td><span class="badge pass">Pass</span></td></tr>
+        <tr><td>This Loan Limit</td><td class="how">Scheme maximum ₹5,00,000</td><td class="num">₹4,00,000</td><td><span class="badge pass">Pass</span></td></tr>
+        <tr><td>Maximum Loan Limit</td><td class="how">New loan + Festival Loan outstanding = 4,00,000 + 8,450</td><td class="num">₹4,08,450 ≤ ₹6,00,000</td><td><span class="badge pass">Pass</span></td></tr>
+        <tr><td>25 Times of Gross Pay</td><td class="how">48,000 × 25 (for reference)</td><td class="num">₹12,00,000</td><td><span class="badge info">Shown only</span></td></tr>
+      </tbody>
+    </table>
+    <div class="verdict pass"><p><strong>Eligible.</strong> The screen shows <em>"Loan applied amount (400,000.00) is eligible."</em> After this loan the member's take-home falls from ₹27,000 to ₹24,833, still about twice the ₹12,000 minimum.</p></div>
+  </div>
+</div>
+
+<h3 id="when-a-loan-fails">When a loan is not eligible, and how to fix it</h3>
+<div class="worked">
+  <div class="worked-head"><strong>Same member, but with a bank housing loan deducted from salary</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <p>Total deductions are now ₹35,000, so <strong>Other deductions = ₹35,000 − ₹9,000 = ₹26,000</strong>. Everything else is unchanged.</p>
+    <table class="calc">
+      <tbody>
+        <tr><td>Net pay</td><td class="how">48,000 − 10,167 − 1,000 − 26,000</td><td class="num">₹10,833</td><td><span class="badge fail">Below ₹12,000</span></td></tr>
+      </tbody>
+    </table>
+    <div class="verdict fail"><p><strong>Not eligible.</strong> The screen shows: <em>"Carry home salary (net pay 10,833.00) is less than 25% of gross pay (12,000.00)."</em> <span class="ui">Save Sanction</span> stays disabled.</p></div>
+    <p>To bring the net pay back above ₹12,000, lower the monthly demand. Either of these works:</p>
+    <table class="calc">
+      <thead><tr><th>Change</th><th>New demand</th><th class="num">New net pay</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>Reduce the loan to ₹3,00,000 (80 months)</td><td class="how">3,750 + 2,750 + 1,500 = ₹8,000</td><td class="num">₹13,000</td><td><span class="badge pass">Pass</span></td></tr>
+        <tr><td>Keep ₹4,00,000, lengthen to 120 months</td><td class="how">3,333 + 3,667 + 1,500 = ₹8,500</td><td class="num">₹12,500</td><td><span class="badge pass">Pass</span></td></tr>
+      </tbody>
+    </table>
+    <p>A third option is to move the running Festival Loan into recoverables with <span class="ui">Add to Recovery</span> (tab 4), which removes its ₹1,000 from existing demand. Here that alone would give ₹11,833, which is still not enough.</p>
+  </div>
+</div>
+
+<details>
+  <summary>Show the exact rules: instalment types, deposit demand and service months</summary>
+  <div class="details-body">
+    <h4>Instalment</h4>
+    <div class="formula"><b>Equal Installments (Fixed Principal)</b>: Instalment = Loan ÷ Period, rounded to the rupee
+<b>Equated Installments (EMI)</b>:         r = Rate ÷ 100 ÷ 12
+                                     Instalment = (r + r ÷ ((1 + r)^Period − 1)) × Loan, rounded</div>
+    <p>For the sample loan, EMI = <span class="num">₹7,077</span>. An EMI already contains the interest, so <em>Interest in demand</em> is 0 and Demand = 7,077 + 1,500 = <span class="num">₹8,577</span> (net pay ₹26,423). You may enter a higher instalment than the calculated one, but not a lower one.</p>
+    <h4>Deposit demand</h4>
+    <p>For each compulsory monthly deposit (such as Thrift Deposit and Family Welfare Deposit), the amount is either a percentage of <strong>basic pay</strong> or a fixed amount, as set for that deposit. An annual deposit counts only in its demand month. If the member has chosen a different amount, that amount is used. This is why basic pay must be entered even though the tests use gross pay.</p>
+    <h4>Service in months</h4>
+    <div class="formula"><b>Date of retirement</b> = last day of the month in which the member reaches the society's retirement age
+<b>Service in months</b>  = completed months from the business day to the date of retirement − reserve months</div>
+    <p>The retirement age (in months) and the reserve are society settings. If the date of birth is missing, enter it on tab 1 and choose <span class="ui">Save DOB</span>: the sanction is blocked until service can be worked out.</p>
+    <h4>Stipulated period between loans</h4>
+    <p>If the member took the same scheme fewer months ago than the society's stipulated period, the screen asks for confirmation before continuing. This is a warning you can accept, not a refusal.</p>
+  </div>
+</details>
+
+<!-- ============================================================= -->
+<h2 id="practice-calculator">Try it: eligibility practice calculator</h2>
+<p class="section-intro">Change any figure to see how the tests respond. The calculator uses the same rules and rounding as the application. It starts with the sample member's figures.</p>
+<div class="callout warn"><strong>Practice only</strong><p>Nothing you type here is saved or sent anywhere. Always enter the real sanction on <span class="ui">ECS Loan Sanction</span>; deposit demand and existing demand are worked out there from the member's records.</p></div>
+<form class="calculator" id="loan-calc" autocomplete="off" novalidate>
+  <div class="calc-inputs">
+    <fieldset>
+      <legend>Salary certificate</legend>
+      <div class="field-grid">
+        <div class="field"><label for="lc-gross">Gross pay (₹)</label><input id="lc-gross" type="number" min="0" step="1" inputmode="decimal" value="48000"></div>
+        <div class="field"><label for="lc-total">Total deductions (₹)</label><input id="lc-total" type="number" min="0" step="1" inputmode="decimal" value="21000"></div>
+        <div class="field"><label for="lc-society">Society deduction (₹)</label><input id="lc-society" type="number" min="0" step="1" inputmode="decimal" value="9000"><small>The part of total deductions that goes to the society today</small></div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Loan applied for</legend>
+      <div class="field-grid">
+        <div class="field"><label for="lc-loan">Loan amount (₹)</label><input id="lc-loan" type="number" min="0" step="1" inputmode="decimal" value="400000"></div>
+        <div class="field"><label for="lc-period">Period (months)</label><input id="lc-period" type="number" min="1" step="1" inputmode="numeric" value="80"></div>
+        <div class="field"><label for="lc-roi">Rate of interest (% a year)</label><input id="lc-roi" type="number" min="0" step="0.01" inputmode="decimal" value="11"></div>
+        <div class="field"><label for="lc-service">Service in months</label><input id="lc-service" type="number" min="0" step="1" inputmode="numeric" value="138"><small>The period cannot exceed this</small></div>
+        <div class="field wide"><label for="lc-type">Installment type</label><select id="lc-type"><option value="1" selected>Equal Installments (Fixed Principal)</option><option value="2">Equated Installments (EMI)</option></select></div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Other society deductions after the loan</legend>
+      <div class="field-grid">
+        <div class="field"><label for="lc-deposit">Deposit demand (₹ a month)</label><input id="lc-deposit" type="number" min="0" step="1" inputmode="decimal" value="1500"><small>Thrift, FWD and other monthly deposits</small></div>
+        <div class="field"><label for="lc-existing">Existing demand (₹ a month)</label><input id="lc-existing" type="number" min="0" step="1" inputmode="decimal" value="1000"><small>Instalments of loans that keep running</small></div>
+        <div class="field wide"><label class="check-row" for="lc-adopt"><input id="lc-adopt" type="checkbox" checked><span>Scheme's Salary Eligibility Basis is <strong>Based on Salary</strong> (apply Tests 1 and 2)</span></label></div>
+      </div>
+    </fieldset>
+    <div class="calc-actions"><button type="button" id="lc-reset">Reset to sample</button><button type="button" id="lc-fail">Load the failing example</button></div>
+  </div>
+  <div class="calc-output">
+    <h4>Result</h4>
+    <table class="calc">
+      <tbody>
+        <tr><td>Instalment</td><td class="num" id="lc-o-inst">—</td></tr>
+        <tr><td>Interest in demand</td><td class="num" id="lc-o-int">—</td></tr>
+        <tr><td>Deposit demand</td><td class="num" id="lc-o-dep">—</td></tr>
+        <tr class="total"><td>Demand</td><td class="num" id="lc-o-demand">—</td></tr>
+        <tr><td>Demand + Existing demand</td><td class="num" id="lc-o-burden">—</td></tr>
+        <tr><td>50% of Gross pay <span id="lc-b-fifty"></span></td><td class="num" id="lc-o-fifty">—</td></tr>
+        <tr><td>Other deductions</td><td class="num" id="lc-o-other">—</td></tr>
+        <tr class="total"><td>Net pay</td><td class="num" id="lc-o-net">—</td></tr>
+        <tr><td>25% of Gross pay <span id="lc-b-quarter"></span></td><td class="num" id="lc-o-quarter">—</td></tr>
+        <tr><td>Service check <span id="lc-b-service"></span></td><td class="num" id="lc-o-service">—</td></tr>
+        <tr><td>25 Times of Gross Pay <span class="badge info">Shown only</span></td><td class="num" id="lc-o-25x">—</td></tr>
+      </tbody>
+    </table>
+    <div id="lc-verdict" class="verdict" role="status" aria-live="polite"><p>Enter the figures to see the result.</p></div>
+    <p class="calc-note">The application also checks This Loan Limit, the Maximum Loan Limit, the surety and the loan balance after recoverables. Those depend on the member's records, so they are not part of this practice tool.</p>
+  </div>
+</form>
+<script src="loan-calculator.js" defer></script>
+
+<!-- ============================================================= -->
+<h2 id="net-disbursement">From loan amount to cash paid</h2>
+<p class="section-intro">A member who is sanctioned ₹4,00,000 does not receive ₹4,00,000 in the bank. Old dues are recovered from the loan first. The <span class="ui">3. Recoverables</span> tab lists every amount that will be taken out. Whatever is left is the <strong>Loan Balance (net disbursable)</strong>.</p>
+
+<h3 id="recoverable-codes">What can be recovered from a loan</h3>
+<table>
+  <thead><tr><th>Code</th><th>Recoverable</th><th>Where it comes from</th></tr></thead>
+  <tbody>
+    <tr><td><strong>P / I / PI</strong></td><td>Principal, interest and penal interest of a <em>deductable</em> old loan</td><td>Added automatically for loans the scheme says must be closed (<em>Deduct the following loans</em>). Interest and penal are worked out up to the business day.</td></tr>
+    <tr><td><strong>MS / SS</strong></td><td>Share-capital shortfall of the member (MS) or the surety (SS)</td><td>Worked out from the share-capital rule (see below). Can be modified or deleted where your society allows it.</td></tr>
+    <tr><td><strong>D</strong></td><td>Pending deposit instalments</td><td>Tab <span class="ui">5. Pending Deposits</span>, moved in with <span class="ui">Add to Recovery</span></td></tr>
+    <tr><td><strong>DTo / DBy</strong></td><td>Amounts due to or due by the member (sundry)</td><td>The member's sundry balances, or a manual row</td></tr>
+    <tr><td><strong>G</strong></td><td>Any other ledger, such as entrance fee or forms</td><td>Manual row: choose a ledger, enter the amount, and choose <span class="ui">Add</span></td></tr>
+  </tbody>
+</table>
+<p>A <em>non-deductable</em> loan (tab <span class="ui">4. Non-Deductable Loans</span>) is not recovered unless you choose to: enter the principal, interest or penal to recover and choose <span class="ui">Add to Recovery</span>. Its instalment then leaves the existing demand, and eligibility is worked out again.</p>
+
+<h3 id="worked-example-net">Worked example: what the sample member receives</h3>
+<div class="worked">
+  <div class="worked-head"><strong>Surety Loan ₹4,00,000 for member S-0125, surety S-0310</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <table class="calc">
+      <thead><tr><th class="step">Code</th><th>Recoverable</th><th class="how">Reason</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+        <tr><td class="step"></td><td><strong>Loan amount sanctioned</strong></td><td class="how"></td><td class="num">₹4,00,000</td></tr>
+        <tr class="minus"><td class="step">P</td><td>Old Surety Loan: principal</td><td class="how">Deductable: closed from the new loan</td><td class="num">− ₹1,20,000</td></tr>
+        <tr class="minus"><td class="step">I</td><td>Old Surety Loan: interest to date</td><td class="how">Interest since the last calculation</td><td class="num">− ₹950</td></tr>
+        <tr class="minus"><td class="step">MS</td><td>Share capital: member</td><td class="how">Shortfall against the required ₹40,850</td><td class="num">− ₹8,350</td></tr>
+        <tr class="minus"><td class="step">SS</td><td>Share capital: surety</td><td class="how">Surety's shortfall against the same ₹40,850</td><td class="num">− ₹2,850</td></tr>
+        <tr class="minus"><td class="step">D</td><td>Thrift Deposit pending</td><td class="how">Unpaid deposit instalment</td><td class="num">− ₹1,200</td></tr>
+        <tr><td class="step"></td><td>Total recoverable</td><td class="how"></td><td class="num">₹1,33,350</td></tr>
+        <tr class="total"><td class="step"></td><td>Loan Balance (net disbursable)</td><td class="how">Paid to the member's bank account</td><td class="num">₹2,66,650</td></tr>
+      </tbody>
+    </table>
+    <div class="split-bar" role="img" aria-label="Of ₹4,00,000, ₹1,33,350 (33%) is recovered and ₹2,66,650 (67%) is paid to the member">
+      <span class="seg-recov" style="flex:133350">Recovered 33%</span><span class="seg-net" style="flex:266650">Paid to member 67%</span>
+    </div>
+    <div class="split-legend"><span><i style="background:#b35c2e"></i>Recoverables ₹1,33,350</span><span><i style="background:#0b7275"></i>Net disbursable ₹2,66,650</span></div>
+    <p>If the recoverables were ₹4,00,000 or more, there would be nothing to pay. The screen then refuses with <em>"Member does not have adequate loan balance."</em></p>
+  </div>
+</div>
+
+<h3 id="share-capital">How the share-capital shortfall is worked out</h3>
+<p>A borrower must hold shares worth a set percentage (in this example, <strong>10%</strong>) of their loans. Only schemes ticked on <span class="ui">ECS Share Capital Loan Selection</span> count, and only principal is counted. Interest and penal are left out.</p>
+<div class="worked">
+  <div class="worked-head"><strong>Share capital for the sample loan</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <table class="calc">
+      <tbody>
+        <tr><td>Old Surety Loan principal ₹1,20,000, recovered in full from this loan</td><td class="num">₹0 left</td></tr>
+        <tr><td>Festival Loan principal still running</td><td class="num">₹8,450</td></tr>
+        <tr><td>New loan amount</td><td class="num">₹4,00,000</td></tr>
+        <tr class="total"><td>Qualifying base</td><td class="num">₹4,08,450</td></tr>
+        <tr><td>10% of the base</td><td class="num">₹40,845.00</td></tr>
+        <tr class="total"><td>Total required share capital (rounded to the nearest ₹10)</td><td class="num">₹40,850</td></tr>
+        <tr><td>Member holds ₹32,500, so MS = 40,850 − 32,500</td><td class="num">₹8,350</td></tr>
+        <tr><td>Surety holds ₹38,000, so SS = 40,850 − 38,000</td><td class="num">₹2,850</td></tr>
+      </tbody>
+    </table>
+    <p>The scheme's <em>Share Capital Requirement</em> decides who is checked:</p>
+    <ul>
+      <li><strong>Equal share capital for both member and surety</strong>: MS and SS</li>
+      <li><strong>Member only</strong>: MS only</li>
+      <li><strong>Not required</strong>: neither</li>
+    </ul>
+    <p>Use <span class="ui">Modify</span> or <span class="ui">Delete</span> on an MS or SS row to change it when your society allows; for example, when a member wants to buy more shares. <span class="ui">Restore calculated deductions</span> undoes the changes. The net disbursable must stay above zero.</p>
+  </div>
+</div>
+
+<!-- ============================================================= -->
+<h2 id="procedures">Step-by-step procedures</h2>
+<p class="section-intro">Screen names and buttons appear exactly as they do in the application. Your menu may show them under <em>Thrift Society Loan</em>.</p>
+
+<section class="task">
+  <div class="task-head"><h3 id="sanction-a-loan">Sanction a loan</h3><span class="where"><span class="chip">Maker</span> ECS Loan Sanction</span></div>
+  <div class="task-body">
+    <div>
+      <h4>Before you start</h4>
+      <p>Have the member's application, the salary certificate (basic, gross, total deductions, society deduction) and the surety's consent. Check the business date on the top bar.</p>
+      <h4>Steps</h4>
+      <ol class="steps">
+        <li>Open <span class="ui">ECS Loan Sanctions</span> and choose <span class="ui">Add New ECS Loan Sanction</span>. Type the <strong>Member No</strong> and press Tab. The member's name and surety appear, and the Member No box locks. To change the member, choose <span class="ui">Refresh</span>.</li>
+        <li>On <span class="ui">1. Member &amp; Pay</span>, enter <strong>Basic Pay</strong>, <strong>Gross Pay</strong>, <strong>Society Deduction</strong> and <strong>Total Deductions</strong> from the certificate. Check the <strong>Date of Retirement</strong> and <strong>Service in Months</strong>; if the date of birth is missing, enter it and choose <span class="ui">Save DOB</span>.</li>
+        <li>If the member has no surety and the scheme needs one, use <span class="ui">Find Surety</span>, pick the member and choose <span class="ui">Save Surety</span>.</li>
+        <li>On <span class="ui">2. Loan &amp; Eligibility</span>, choose the scheme in <strong>Select Loan</strong>. The rate, penal rate, period and limits fill in from the scheme. Enter the <strong>Loan Amount</strong> and <strong>Period (months)</strong>. The <strong>Instalment Amt</strong> is calculated for you.</li>
+        <li>Choose <span class="ui">Get Recoverables</span>. Review tabs <span class="ui">3. Recoverables</span>, <span class="ui">4. Non-Deductable Loans</span> and <span class="ui">5. Pending Deposits</span>. Add or move any extra recoveries.</li>
+        <li>Choose <span class="ui">Display Demand</span> to see how the demand is made up, and <span class="ui">Check Eligibility</span> to see the verdict.</li>
+        <li>Choose <span class="ui">Save Sanction</span>. The Office Note opens; print it for the sanctioning authority.</li>
+      </ol>
+    </div>
+    <div class="side">
+      <h4>What to check</h4>
+      <ul class="checks">
+        <li>Salary figures match the certificate exactly</li>
+        <li>The right scheme, amount and period</li>
+        <li>Each recoverable is genuine, and the right old loans are closed</li>
+        <li>Share-capital rows (MS/SS) match your society's rule</li>
+        <li>Loan Balance (net disbursable) is what the member expects</li>
+        <li>Eligibility shows green, with no red surety message</li>
+      </ul>
+      <h4>If it is refused</h4>
+      <ul class="checks refused">
+        <li>Changing the amount, period or scheme makes recoverables out of date. Choose <span class="ui">Get Recoverables</span> again.</li>
+        <li>See <a href="#troubleshooting">Why was it refused?</a></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="task">
+  <div class="task-head"><h3 id="manage-sanctions">Find, view, change or reprint a sanction</h3><span class="where"><span class="chip">Maker</span> ECS Loan Sanctions</span></div>
+  <div class="task-body">
+    <div>
+      <h4>Steps</h4>
+      <ol class="steps">
+        <li>Open <span class="ui">ECS Loan Sanctions</span>. Search by Sanction Id, Member No or date range, then choose <span class="ui">Search</span>. The list shows sanctions waiting for disbursement.</li>
+        <li><span class="ui">View</span> shows the saved figures. <span class="ui">Print Office Note</span> reprints the note.</li>
+        <li><span class="ui">Modify</span> opens the sanction for changes. Saving creates a <strong>new Sanction Id</strong>, and the old one is kept as history.</li>
+        <li><span class="ui">Delete</span> removes a sanction that will not be disbursed.</li>
+      </ol>
+    </div>
+    <div class="side">
+      <h4>Good to know</h4>
+      <ul class="checks">
+        <li>Only sanctions not yet disbursed can be changed or deleted.</li>
+        <li>If a recovered loan has had a transaction since the sanction, modify the sanction before disbursing it.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="task">
+  <div class="task-head"><h3 id="disburse-a-loan">Disburse approved loans</h3><span class="where"><span class="chip">Maker</span> ECS Loan Disbursement</span></div>
+  <div class="task-body">
+    <div>
+      <h4>Before you start</h4>
+      <p>Disburse only sanctions approved by the sanctioning authority. Have the cheque number or NEFT reference ready.</p>
+      <h4>Steps</h4>
+      <ol class="steps">
+        <li>Open <span class="ui">ECS Loan Disbursement</span> and search. Tick one or more sanctions. The totals show the loan amount, recoverables and net payable.</li>
+        <li>Choose <strong>Cheque</strong> (usual for one loan) or <strong>NEFT</strong> (usual for several), the bank ledger, the <strong>Cheque No</strong> or <strong>NEFT Ref</strong>, and the date.</li>
+        <li>Choose <span class="ui">Preview Voucher</span>. Check that the voucher balances and every line is right.</li>
+        <li>Choose <span class="ui">Disburse</span> and confirm. Note the voucher number, then use <span class="ui">Print Voucher</span>.</li>
+      </ol>
+    </div>
+    <div class="side">
+      <h4>What happens</h4>
+      <ul class="checks">
+        <li>The new loan account opens, and its first due date is set.</li>
+        <li>Old loans are credited, and a loan whose principal reaches zero is closed.</li>
+        <li>Share capital and deposits are credited to the member and surety.</li>
+        <li>One voucher is posted for the whole run, with one bank payment per member.</li>
+        <li>A disbursement cannot be reversed from the screen. Check the preview carefully.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<div class="worked">
+  <div class="worked-head"><strong>The voucher for the sample loan</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <table class="calc">
+      <thead><tr><th>Ledger</th><th class="step">Code</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+      <tbody>
+        <tr><td>Surety Loan: new loan given</td><td class="step">LA</td><td class="num">₹4,00,000</td><td class="num"></td></tr>
+        <tr><td>Surety Loan: old loan repaid</td><td class="step">P</td><td class="num"></td><td class="num">₹1,20,000</td></tr>
+        <tr><td>Interest received on Surety Loan</td><td class="step">I</td><td class="num"></td><td class="num">₹950</td></tr>
+        <tr><td>Share Capital (member)</td><td class="step">MS</td><td class="num"></td><td class="num">₹8,350</td></tr>
+        <tr><td>Share Capital (surety)</td><td class="step">SS</td><td class="num"></td><td class="num">₹2,850</td></tr>
+        <tr><td>Thrift Deposit</td><td class="step">D</td><td class="num"></td><td class="num">₹1,200</td></tr>
+        <tr><td>Bank: society's current account (cheque / NEFT to member)</td><td class="step"></td><td class="num"></td><td class="num">₹2,66,650</td></tr>
+        <tr class="total"><td>Total</td><td class="step"></td><td class="num">₹4,00,000</td><td class="num">₹4,00,000</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<section class="task">
+  <div class="task-head"><h3 id="monthly-recovery">Monthly recovery from salary</h3><span class="where"><span class="chip admin">Admin</span> <span class="chip">Maker</span> <span class="chip checker">Checker</span></span></div>
+  <div class="task-body">
+    <div>
+      <p>Every month the society raises a <strong>demand</strong> for each member. It is made up of the principal instalment, the interest since the last calculation, deposits and other loans. The pay office deducts it from salary and remits it, and the society appropriates the money to each member. The full procedure is in <a href="demand-recovery.html">Demand &amp; recovery</a>.</p>
+      <h4>How the interest in the monthly demand is worked out</h4>
+      <div class="formula"><b>Interest</b> = Balance × Rate × Days ÷ 36,500   <span class="note">(worked day by day; the balance falls as principal is repaid)</span></div>
+      <p>For example, ₹4,00,000 at 11% for a 31-day month: 4,00,000 × 11 × 31 ÷ 36,500 = 3,736.99, which is <span class="num">₹3,737</span>. Next month the balance is lower (₹3,95,000 after the first ₹5,000), so the interest is lower too. That is a diminishing balance.</p>
+    </div>
+    <div class="side">
+      <h4>Good to know</h4>
+      <ul class="checks">
+        <li>Unpaid principal becomes <em>overdue</em>. If the scheme applies penal interest, overdue amounts attract it.</li>
+        <li>The interest shown at sanction (₹3,667) is only an estimate for the eligibility test. Actual interest is worked out for the actual days.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="task">
+  <div class="task-head"><h3 id="counter-loan-receipt">Receive a loan payment at the counter</h3><span class="where"><span class="chip">Maker</span> → <span class="chip checker">Checker</span> Member Transactions · Loan Receipt</span></div>
+  <div class="task-body">
+    <div>
+      <h4>Steps</h4>
+      <ol class="steps">
+        <li><strong>Maker:</strong> open <span class="ui">Member Transactions</span>, enter the Member No, choose Receipt and Cash or Adjustment, and select the account <strong>Loan Receipt</strong>.</li>
+        <li>Tick the loan(s). For each loan the grid shows <strong>Recoverable</strong> (what is due now) and <strong>To close</strong> (what clears the loan).</li>
+        <li>Enter the amount. The split into penal, interest and principal updates as you type. Choose <span class="ui">Initiate</span>.</li>
+        <li><strong>Checker:</strong> on <span class="ui">Checker Dashboard</span>, open the item with <span class="ui">View</span>, check the split and <span class="ui">Approve</span>. The figures are worked out again at approval.</li>
+      </ol>
+    </div>
+    <div class="side">
+      <h4>Order in which money is applied</h4>
+      <ol>
+        <li>Penal interest</li>
+        <li>Interest</li>
+        <li>Principal overdue</li>
+        <li>Principal in advance (up to the closure amount)</li>
+      </ol>
+      <p style="font-size:13.5px">With several loans ticked, the oldest loan is filled first at each step. An amount above <em>To close</em> is refused.</p>
+    </div>
+  </div>
+</section>
+
+<div class="worked">
+  <div class="worked-head"><strong>A ₹3,000 counter receipt</strong><span class="sample-badge">Sample data</span></div>
+  <div class="worked-body">
+    <p>A loan of ₹1,00,000 was disbursed on 01-10 at <strong>12%</strong> interest and <strong>2%</strong> penal. On 31-10 a principal demand of ₹5,000 fell due and was not paid. The member pays ₹3,000 on 15-11. The scheme charges interest on non-overdue principal and penal on principal overdue.</p>
+    <table class="calc">
+      <thead><tr><th>Due now</th><th class="how">Working</th><th class="num">Amount</th></tr></thead>
+      <tbody>
+        <tr><td>Interest</td><td class="how">1,00,000 × 12 × 30 ÷ 36,500 = 986.30, then 95,000 × 12 × 15 ÷ 36,500 = 468.49</td><td class="num">₹1,455</td></tr>
+        <tr><td>Penal</td><td class="how">5,000 overdue × 2 × 15 ÷ 36,500 = 4.11</td><td class="num">₹4</td></tr>
+        <tr><td>Recoverable</td><td class="how">Principal overdue 5,000 + interest 1,455 + penal 4</td><td class="num">₹6,459</td></tr>
+        <tr><td>To close</td><td class="how">Principal 1,00,000 + interest 1,455 + penal 4</td><td class="num">₹1,01,459</td></tr>
+      </tbody>
+    </table>
+    <table class="calc">
+      <thead><tr><th>₹3,000 is applied as</th><th class="num">Amount</th><th>Left after</th></tr></thead>
+      <tbody>
+        <tr><td>1 · Penal</td><td class="num">₹4</td><td class="how">Penal cleared</td></tr>
+        <tr><td>2 · Interest</td><td class="num">₹1,455</td><td class="how">Interest cleared</td></tr>
+        <tr><td>3 · Principal overdue</td><td class="num">₹1,541</td><td class="how">₹3,459 principal still overdue</td></tr>
+        <tr class="total"><td>Total</td><td class="num">₹3,000</td><td></td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<section class="task">
+  <div class="task-head"><h3 id="loan-products">Set up loan products</h3><span class="where"><span class="chip admin">Admin</span> Loan Products · Rate of Interest for Loan Products</span></div>
+  <div class="task-body">
+    <div>
+      <p>Each scheme setting changes what the sanction screen does. Check them before the first sanction of a new scheme, and confirm the effective date of any rate change.</p>
+      <table>
+        <thead><tr><th>Setting on Loan Products</th><th>Effect on a sanction</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Maximum Loan Amount</strong> / <strong>Maximum Principal Period</strong></td><td>Become <em>This Loan Limit</em> and the default period.</td></tr>
+          <tr><td><strong>Installment Type</strong></td><td>Equal Installments (Fixed Principal) adds one month's interest to the demand. Equated Installments (EMI) includes the interest in the instalment.</td></tr>
+          <tr><td><strong>Salary Eligibility Basis</strong></td><td>"Based on Salary" applies Tests 1 and 2 (50% and 25%). "Non-Salary Based" skips them.</td></tr>
+          <tr><td><strong>Loan Limit Enforcement</strong></td><td>"Enforce Loan Limit" checks the loan plus running loans against the society's Maximum Loan Limit.</td></tr>
+          <tr><td><strong>Surety Requirement</strong></td><td>"Surety Required" blocks the save until a surety is registered. A surety with overdue loans also blocks it.</td></tr>
+          <tr><td><strong>Share Capital Requirement</strong></td><td>Member and surety, member only, or none (MS and SS rows).</td></tr>
+          <tr><td><strong>Deduct the following loans</strong></td><td>Those loans become <em>deductable</em> and are closed from this loan's proceeds. All other running loans are non-deductable.</td></tr>
+          <tr><td><strong>Interest Application</strong> / <strong>Penal Interest Application</strong></td><td>Interest on non-overdue principal or on all principal. Penal: none, on principal overdue, or on principal and interest overdue.</td></tr>
+        </tbody>
+      </table>
+      <p>Which schemes count towards share capital is set on <span class="ui">ECS Share Capital Loan Selection</span>. Rates come from <span class="ui">Rate of Interest for Loan Products</span>, using the rate in force on the sanction date.</p>
+    </div>
+    <div class="side">
+      <h4>Society-wide settings</h4>
+      <ul class="checks">
+        <li>Share-capital percentage on loans</li>
+        <li>Maximum Loan Limit per member</li>
+        <li>Retirement age, used for service in months</li>
+        <li>Stipulated period between two loans of the same scheme</li>
+      </ul>
+      <p style="font-size:13.5px">These are maintained by the society Admin or the implementation team. A change affects every later sanction.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================= -->
+<h2 id="troubleshooting">Why was it refused?</h2>
+<p class="section-intro">These are the messages the loan screens show, what they mean, and what to do next. "…" stands for figures the application fills in.</p>
+<table>
+  <thead><tr><th style="width:40%">Message</th><th>What it means</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td><em>Demand amount (…) is greater than 50% of gross pay (…).</em></td><td>Test 1 failed: the society would take more than half the salary.</td><td>Reduce the amount, lengthen the period, or recover a running loan from this one.</td></tr>
+    <tr><td><em>Carry home salary (net pay …) is less than 25% of gross pay (…).</em></td><td>Test 2 failed: take-home pay would be too low.</td><td>As above. Re-check that total and society deductions match the certificate.</td></tr>
+    <tr><td><em>Remaining service (… months) is less than the loan period (… months).</em></td><td>The loan would run past retirement.</td><td>Shorten the period to the service in months.</td></tr>
+    <tr><td><em>Service in months is not available. Enter the member's date of birth.</em></td><td>No date of birth on record.</td><td>Enter it on tab 1 and choose <span class="ui">Save DOB</span>.</td></tr>
+    <tr><td><em>Member does not have adequate loan balance.</em></td><td>Recoverables are equal to or more than the loan amount.</td><td>Review the recoverables, or sanction a larger amount within the limits.</td></tr>
+    <tr><td><em>Loan amount exceeds this loan's limit of …</em></td><td>Above the scheme's Maximum Loan Amount.</td><td>Reduce the amount.</td></tr>
+    <tr><td><em>Loan amount plus outstanding loans within the limit (…) exceeds the maximum loan limit of …</em></td><td>The member's total borrowing would cross the society limit.</td><td>Reduce the amount, or recover running loans from this one.</td></tr>
+    <tr><td><em>A surety is required for this loan scheme. Assign a surety to the member before saving.</em></td><td>The scheme needs a surety and none is registered.</td><td><span class="ui">Find Surety</span>, then <span class="ui">Save Surety</span>.</td></tr>
+    <tr><td><em>Surety … has overdue in loan(s) …. Loan sanction cannot be saved.</em></td><td>The guarantor is behind on their own loans.</td><td>The surety clears the overdue first, or the member chooses another surety.</td></tr>
+    <tr><td><em>This loan is already sanctioned to the member on this date and awaits disbursement.</em></td><td>A duplicate sanction for today.</td><td>Use the existing sanction on <span class="ui">ECS Loan Sanctions</span>.</td></tr>
+    <tr><td><em>Member had availed this loan only … month(s) ago against the stipulated period of … months. Continue?</em></td><td>A warning, not a refusal.</td><td>Continue only if the sanctioning authority allows it.</td></tr>
+    <tr><td><em>First due date must be the 1st of a month, on or after the sanction date.</em></td><td>Wrong first due date.</td><td>Pick the 1st of the next month.</td></tr>
+    <tr><td><em>Instalment amount cannot be less than the calculated instalment of …</em></td><td>The instalment was lowered by hand.</td><td>Use the calculated instalment or a higher one.</td></tr>
+    <tr><td><em>Share-capital inputs have changed or were not reviewed. Get recoverables again before saving.</em></td><td>Figures changed after recoverables were fetched.</td><td>Choose <span class="ui">Get Recoverables</span> and review the MS/SS rows.</td></tr>
+    <tr><td><em>Subsequent transaction made in loan account …</em></td><td>A loan being recovered has moved since the sanction was saved.</td><td>Modify the sanction so it uses the current balance, then disburse.</td></tr>
+    <tr><td><em>Amount exceeds the closure amount of the selected loans (₹…)</em></td><td>Loan Receipt: more than needed to close the loans.</td><td>Enter no more than <em>To close</em>.</td></tr>
+    <tr><td><em>The business day has changed since you logged in (…). Log in again.</em></td><td>Day End or Day Begin happened after you logged in.</td><td>Sign out, sign in again, and repeat the entry.</td></tr>
+    <tr><td><em>No ECS loans with dues for this member</em></td><td>Nothing is open or due.</td><td>Check the Member No.</td></tr>
+  </tbody>
+</table>
+<p>If a message is not listed here, or the figures look wrong, raise a ticket from <a href="support.html">Support</a>. Do not include passwords or a member's full financial details in the ticket.</p>
+
+<!-- ============================================================= -->
+<h2 id="other-loans">Other loan types</h2>
+<ul>
+  <li><strong>Loan on Recurring Deposit</strong> and <strong>Recurring Deposit Loan Receipt</strong> lend against a member's RDs and recover that loan. Borrowing power is a percentage of the RD instalments received. See <a href="deposits.html">Deposits</a>.</li>
+  <li><strong>Jewel loans, loans on fixed deposit and other PCARDB loans</strong> appear only where the society's account setup includes them. Check the exact account name and your society's procedure before using one.</li>
+</ul>
+</article>
