@@ -17,8 +17,7 @@
             <div class="d-flex gap-2">
                 @if (ActiveTab == Tab.Lockers)
                 {
-                    <button class="btn btn-primary btn-sm" @onclick="CreateLocker" disabled="@(Loading || Busy || !ActiveSizes.Any())"
-                            title="@(ActiveSizes.Any() ? null : "Add an active size first")">
+                    <button class="btn btn-primary btn-sm" @onclick="CreateLocker" disabled="@(Loading || Busy)">
                         <i class="bi bi-plus-circle" aria-hidden="true"></i> Add New Locker
                     </button>
                 }
@@ -63,7 +62,7 @@
                 @if (!Loading && !ActiveSizes.Any())
                 {
                     <div class="alert alert-info" role="status">
-                        This branch has no active locker size. Add one on the <button type="button" class="btn btn-link p-0 align-baseline" @onclick="() => ActiveTab = Tab.Sizes">Sizes</button> tab before adding lockers.
+                        This branch has no active locker size yet. Every locker needs one, so <strong>Add New Locker</strong> asks you to add a size first.
                     </div>
                 }
                 <div class="d-flex flex-wrap gap-2 mb-3" aria-label="Lockers by status">
@@ -312,6 +311,13 @@
                         {
                             <div class="alert alert-danger" role="alert">@DialogError</div>
                         }
+                        @if (SizeNeededFirst && DialogMode == Mode.Create)
+                        {
+                            <div class="alert alert-info small">
+                                This branch has no active locker size yet, and every locker needs one. Add a size here;
+                                when you save it, the Add New Locker dialog opens with this size selected.
+                            </div>
+                        }
                         @if (DialogMode == Mode.Modify && CurrentSize.LockerCount > 0)
                         {
                             <div class="alert alert-info small">
@@ -390,6 +396,8 @@
     private Tab ActiveTab = Tab.Lockers;
     private Mode DialogMode;
     private bool Loading = true, Busy, LockerDialogOpen, SizeDialogOpen;
+    // Add New Locker was clicked with no active size: the size dialog opens first, then the locker dialog.
+    private bool SizeNeededFirst;
     private string Error = "", Message = "", DialogError = "", Search = "", StatusFilter = "";
     private decimal SizeFilter;
     // The locker's size and status as loaded, so an inactive size or a stale Allotted status stays selectable.
@@ -468,11 +476,20 @@
 
     private void ClearFilters() { Search = ""; SizeFilter = 0; StatusFilter = ""; }
 
-    private void CreateLocker() => OpenLocker(new LockerMasterDto
+    private void CreateLocker()
     {
-        Status = LockerStatuses.Vacant,
-        SizeId = ActiveSizes.Any(x => x.Id == SizeFilter) ? SizeFilter : 0
-    }, Mode.Create);
+        if (!ActiveSizes.Any())
+        {
+            ActiveTab = Tab.Sizes;
+            CreateSize();
+            SizeNeededFirst = true;
+            return;
+        }
+        NewLocker(ActiveSizes.Any(x => x.Id == SizeFilter) ? SizeFilter : 0);
+    }
+
+    private void NewLocker(decimal sizeId) =>
+        OpenLocker(new LockerMasterDto { Status = LockerStatuses.Vacant, SizeId = sizeId }, Mode.Create);
 
     private void OpenLocker(LockerMasterDto item, Mode mode)
     {
@@ -505,6 +522,7 @@
             DisplayOrder = item.DisplayOrder, LockerCount = item.LockerCount
         };
         OpenDialog(mode);
+        SizeNeededFirst = false;
         SizeDialogOpen = true;
     }
 
@@ -520,6 +538,7 @@
         if (Busy) return;
         LockerDialogOpen = false;
         SizeDialogOpen = false;
+        SizeNeededFirst = false;
     }
 
     private async Task SaveLocker(EditContext context)
@@ -544,12 +563,24 @@
     private async Task SaveSize()
     {
         if (Busy || DialogMode == Mode.View) return;
-        var message = $"Size {CurrentSize.SizeName?.Trim()} {(DialogMode == Mode.Create ? "added" : "saved")}.";
-        await SendAsync(() => Http.PostAsJsonAsync($"api/lockermaster/{(DialogMode == Mode.Create ? "AddSize" : "EditSize")}", CurrentSize),
+        var name = CurrentSize.SizeName?.Trim();
+        var thenAddLocker = SizeNeededFirst && DialogMode == Mode.Create && CurrentSize.IsActive;
+        var message = $"Size {name} {(DialogMode == Mode.Create ? "added" : "saved")}.";
+        var saved = await SendAsync(() => Http.PostAsJsonAsync($"api/lockermaster/{(DialogMode == Mode.Create ? "AddSize" : "EditSize")}", CurrentSize),
             message, "Unable to save the size. Please try again.");
+        if (!saved) return;   // the dialog stays open with its error and note
+        SizeNeededFirst = false;
+        if (!thenAddLocker) return;
+
+        // Carry on with the locker the user set out to add, with the new size selected.
+        var size = ActiveSizes.FirstOrDefault(x => string.Equals(x.SizeName, name, StringComparison.OrdinalIgnoreCase));
+        ActiveTab = Tab.Lockers;
+        NewLocker(size?.Id ?? 0);
+        Message = $"Size {name} added. Now enter the locker.";
     }
 
-    private async Task SendAsync(Func<Task<HttpResponseMessage>> send, string success, string failure)
+    /// <summary>Sends one write; on success refreshes the page data, closes the dialog and returns true.</summary>
+    private async Task<bool> SendAsync(Func<Task<HttpResponseMessage>> send, string success, string failure)
     {
         DialogError = "";
         Busy = true;
@@ -559,14 +590,15 @@
             if (!response.IsSuccessStatusCode)
             {
                 DialogError = await ReadError(response, failure);
-                return;
+                return false;
             }
             Data = await response.Content.ReadFromJsonAsync<LockerMasterDataDto>() ?? new();
             Message = success;
             LockerDialogOpen = false;
             SizeDialogOpen = false;
+            return true;
         }
-        catch { DialogError = failure; }
+        catch { DialogError = failure; return false; }
         finally { Busy = false; }
     }
 
