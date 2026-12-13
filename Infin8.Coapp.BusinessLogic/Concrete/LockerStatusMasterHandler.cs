@@ -16,19 +16,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork = unitOfWork;
         }
 
-        public async Task<List<Locker_Status_Master>> AddLockerStatusMaster(Locker_Status_Master lockerStatusMaster)
-        {
-            return await _unitOfWork.LockerStatusMaster.AddLockerStatusMaster(lockerStatusMaster);
-        }
-
-        public async Task<List<Locker_Status_Master>> EditLockerStatusMaster(Locker_Status_Master lockerStatusMaster)
-        {
-            return await _unitOfWork.LockerStatusMaster.EditLockerStatusMaster(lockerStatusMaster);
-        }
-
-        public async Task<List<Locker_Status_Master>> GetLockerStatusMasterListAsync(string brCode)
-        {
-            return await _unitOfWork.LockerStatusMaster.GetLockerStatusMasterListAsync(brCode);
-        }
+        public Task<List<Locker_Status_Master>> GetLockerStatusesAsync() =>
+            _unitOfWork.LockerStatusMaster.GetLockerStatusesAsync();
     }
 }

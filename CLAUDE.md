@@ -434,6 +434,22 @@ tally R1–R13, Verify, the declaration and the commit are not, so **nothing is 
   value parser, validator, template and report writers, template defaults), so they can be checked with a script and no
   app. New workbooks go into `OnboardingSchema.Workbooks` and the handler's `Steps`.
 
+## Lockers
+
+**Locker Master** (`Pages/Lockers/LockerMaster.razor`, `/locker-master`, Admin; menu row 11005015 from
+`specs/lockers/01-locker-master.sql`) maintains `lockers` and `locker_size_master` for the claims' branch through
+`api/lockermaster/*` (`LockerMasterController` → `LockersHandler` / `LockerSizeMasterHandler`). Spec:
+`specs/lockers/01-locker-master.md`.
+
+- `locker_status_master` is **global** (no `BrCode`) and read-only here; code depends on the literals in
+  `Utility/LockerStatuses.cs`. Allotment lists only `Vacant` lockers, and approving acc 55 sets `Allotted`. Nothing sets
+  a locker back to `Vacant`: acc 57 (closure) has no case in `SaveTransaction`.
+- A locker is **in use** with an `Active` `locker_allotments` row or a pending (I/M) acc 55 staging line (its JSON's
+  `LockerId`). In use, it cannot be changed. It can be deleted only if it was never allotted, because `lockers` has
+  no soft-delete column. Sizes are never deleted; `Is_Active` retires them.
+- Ids are `brCode` + a 7-digit running number per branch (`Repository/Concrete/BranchSequence.cs`), under a table
+  lock. A size's `Rent_Amount` is read live by rent receipts of existing allotments.
+
 ## Gotchas
 
 - **`Infin8.Coapp.API` is not in the solution** and is not built. It is a stale parallel host: `net9.0`,
