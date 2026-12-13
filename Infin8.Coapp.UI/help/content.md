@@ -50,26 +50,8 @@ Some pages allow more than one role. Access to a page does not itself mean every
 
 ## 3. Loans and advances
 
-### Loan products and rates — Admin
-
-Open **Loan Products** to view, create or edit schemes, and **Rate of Interest for Loan Products** for rate templates. Check category, period, amount limits, rate and effective date before saving. ECS loans use the existing loan engine and are differentiated by scheme; do not infer product behavior from a scheme name alone. Some product categories differ between PCARDB, Housing and ECS societies.
-
-### ECS loan sanction — Maker / Checker / Admin
-
-1. Open **ECS Loan Sanction** and select the member and scheme. Enter the requested loan and surety details shown on the form.
-2. Review eligibility, limits, repayment terms and calculated figures. Save the sanction using the page action.
-3. Use **ECS Loan Sanctions** to find and review saved sanctions. Use the Office Note when required by local procedure.
-4. Confirm sanction approval and any required supporting documents before disbursement. The Checker should compare the proposal, approved amount, scheme and member identity.
-
-### ECS loan disbursement — Maker / Checker / Admin
-
-Open **ECS Loan Disbursement** for an eligible sanctioned loan. Check the member, sanction, amount, payment account and voucher details. Review the preview, submit, and verify the posted loan and ledger entries. If the system reports changed figures or an ineligible loan, resolve the source condition before retrying.
-
-### Loan receipt and recovery — Member Transactions
-
-Choose the relevant loan receipt account on **Member Transactions**. For ECS **Loan Receipt**, the screen shows eligible loans and applies receipts to penal, interest and principal according to the current account rules. Check the allocation by loan before **Initiate**. The Checker must reopen the staged detail and verify the recalculated allocation on approval. A loan already present in another pending ECS recovery is locked until that item is resolved.
-
-The app also contains jewel-loan, FD-loan, RD-loan and other legacy account components. Their availability depends on the society's account setup. Verify the exact account label and local procedure before using one.
+<!-- This chapter is written as HTML in help/chapters/loans.html (worked examples and the
+     eligibility calculator do not fit Markdown). build.py uses that file instead of this section. -->
 
 ## 4. Deposits and savings
 

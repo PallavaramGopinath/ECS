@@ -1,3 +1,7 @@
+// Print every collapsed "deep dive" too.
+window.addEventListener('beforeprint', () => document.querySelectorAll('details:not([open])').forEach(d => { d.dataset.printOpened = '1'; d.open = true; }));
+window.addEventListener('afterprint', () => document.querySelectorAll('details[data-print-opened]').forEach(d => { delete d.dataset.printOpened; d.open = false; }));
+
 (() => {
   const input = document.getElementById('guide-search');
   const results = document.getElementById('search-results');

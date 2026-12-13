@@ -14,6 +14,28 @@ python3 Infin8.Coapp.UI/help/build.py
 
 The generator expects eleven numbered `##` chapters. It builds the chapter pages,
 home page, and local search index. Commit the generated files with source changes.
+
+## Chapters written in HTML
+
+A chapter that needs worked examples, diagrams or a calculator is written as an HTML
+fragment in `chapters/<page>.html` (for example `chapters/loans.html`). When that file
+exists, `build.py` uses it instead of the Markdown section; keep the numbered `##`
+heading in `content.md` (the build counts chapters) with a comment pointing to the
+fragment. The fragment starts with its `<h1>` inside `<article class="chapter">`.
+Each `<h2 id="…">` becomes an entry in **On this page**; each `<h2>`/`<h3>` with an id
+becomes a search entry.
+
+Components are styled in `wwwroot/help/guide.css` (the "Chapter components" block):
+`lead`, `page-meta` + `chip`, `learn`, `lifecycle` (numbered stages), `callout`
+(`info`/`tip`/`warn`/`example`), `formula`, `rules` + `rule`, `worked` +
+`sample-badge` + `facts` (worked examples), `table.calc`, `badge` (`pass`/`fail`/`info`),
+`verdict`, `split-bar`, `task` (procedure card with `steps` and `checks`), `ui` (screen
+buttons and tabs), `glossary`, `<details>` with `details-body`, and `calculator`.
+
+All figures in worked examples must be fictitious and labelled **Sample data**, and must
+be checked against the code that produces them. `wwwroot/help/loan-calculator.js` repeats
+`LoanEligibilityHandler.Calculate` and `EcsLoanInstalment.Calculate`; change it if those
+rules change.
 The host serves `/help/index.html` as a static page; the application top bar opens
 it in a separate tab. No customer or branch records are used in the guide or index.
 

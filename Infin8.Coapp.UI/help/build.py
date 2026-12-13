@@ -2,6 +2,11 @@
 
 Run from the repository root: python3 Infin8.Coapp.UI/help/build.py
 Requires the Python-Markdown package with the tables extension.
+
+A chapter can instead be written as an HTML fragment in chapters/<page>.html
+(for worked examples, diagrams and calculators that Markdown cannot carry).
+The fragment starts with its <h1>; every <h2 id="..."> becomes an entry in the
+"On this page" list, and every <h2>/<h3> with an id becomes a search entry.
 """
 
 from html import escape, unescape
@@ -14,6 +19,7 @@ import markdown
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "wwwroot" / "help"
+FRAGMENTS = HERE / "chapters"
 SOURCE = (HERE / "content.md").read_text(encoding="utf-8")
 
 CHAPTERS = [
@@ -93,10 +99,31 @@ def page(title, active, content, toc):
 </html>'''
 
 
+def plain_text(html):
+    html = re.sub(r"<(script|style)\b.*?</\1>", " ", html, flags=re.DOTALL)
+    return unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))).strip()
+
+
+def build_fragment(filename, short_title, title, fragment):
+    """A chapter written in HTML: TOC from <h2 id>, search entries per <h2>/<h3> with an id."""
+    toc = [("content", title)]
+    toc += [(anchor, plain_text(label)) for anchor, label in re.findall(r'<h2 id="([^"]+)"[^>]*>(.*?)</h2>', fragment, re.DOTALL)]
+    (OUT / f"{filename}.html").write_text(page(title, filename, fragment, toc), encoding="utf-8")
+    search.append({"title": short_title, "url": f"{filename}.html", "text": plain_text(fragment)})
+    pieces = re.split(r'(?=<h[23] id=")', fragment)[1:]
+    for piece in pieces:
+        heading = re.match(r'<h[23] id="([^"]+)"[^>]*>(.*?)</h[23]>', piece, re.DOTALL)
+        search.append({"title": f"{short_title} · {plain_text(heading.group(2))}", "url": f"{filename}.html#{heading.group(1)}", "text": plain_text(piece[heading.end():])})
+
+
 search = []
 for (filename, short_title), section in zip(CHAPTERS, parts):
     heading = re.search(r"^## \d+\. (.+)$", section, re.MULTILINE)
     title = heading.group(1)
+    fragment = FRAGMENTS / f"{filename}.html"
+    if fragment.exists():
+        build_fragment(filename, short_title, title, fragment.read_text(encoding="utf-8").strip())
+        continue
     section = section.replace(heading.group(0), f"# {title}", 1)
     toc = [("content", title)]
     for subheading in re.findall(r"^### (.+)$", section, re.MULTILINE):
@@ -123,6 +150,6 @@ cards = "".join(
 home = f'''<div class="hero"><p class="hero-label">SOCIETY OPERATIONS</p><h1>Find the next step with confidence.</h1><p>Practical guidance for Makers, Checkers and Society Admins across PCARDB and ECS workflows.</p><div class="hero-actions"><a href="getting-started.html">Start here →</a><a href="support.html">Get help with a problem</a></div></div>
 <div class="notice"><strong>Before using this guide</strong><p>Available screens depend on your role, society type and branch setup. Some older screens and reports still need a live pilot. Verify amounts against the application and your society's approved procedure.</p></div>
 <h2 id="chapters">Browse by topic</h2><div class="chapter-grid">{cards}</div>
-<div class="quick-links"><h2 id="common-tasks">Common tasks</h2><a href="getting-started.html">Sign in and check the business date →</a><a href="getting-started.html#standard-maker-checker-procedure">Initiate and approve a transaction →</a><a href="deposits.html#member-transaction-procedures-maker-and-checker">Process an RD receipt or refund →</a><a href="demand-recovery.html#monthly-demand-admin">Run ECS monthly demand →</a><a href="support.html">Raise a support ticket →</a></div>'''
+<div class="quick-links"><h2 id="common-tasks">Common tasks</h2><a href="getting-started.html">Sign in and check the business date →</a><a href="getting-started.html#standard-maker-checker-procedure">Initiate and approve a transaction →</a><a href="loans.html#eligibility">Check a member's loan eligibility →</a><a href="deposits.html#member-transaction-procedures-maker-and-checker">Process an RD receipt or refund →</a><a href="demand-recovery.html#monthly-demand-admin">Run ECS monthly demand →</a><a href="support.html">Raise a support ticket →</a></div>'''
 (OUT / "index.html").write_text(page("Home", "home", home, [("chapters", "Browse by topic"), ("common-tasks", "Common tasks")]), encoding="utf-8")
 (OUT / "search-index.json").write_text(json.dumps(search, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
