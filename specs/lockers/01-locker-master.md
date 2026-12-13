@@ -30,6 +30,8 @@ it to another status.
 - **Create.** Number is required, trimmed, at most 10 characters, and unique in the branch, ignoring case. The
   database's unique key (`locker_number`, `brcode`) is case-sensitive, so the page checks too. Size must be an active
   size of the branch. Status defaults to Vacant; any active status except Allotted may be chosen.
+  With no active size, **Add New Locker** stays enabled. It opens Add New Size first; once that size is saved,
+  the Add New Locker dialog opens with it selected.
 - **Modify.** Number, size and status. An inactive size or a stale Allotted status may be kept, but not chosen anew.
 - **Delete** is a hard delete, because `lockers` has no soft-delete column. It is allowed only for a locker with no
   `locker_allotments` row of any status and no pending acc 55 line. Otherwise the message says to mark it Under
