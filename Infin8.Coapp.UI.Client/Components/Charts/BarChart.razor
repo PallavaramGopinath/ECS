@@ -1,0 +1,96 @@
+@*
+    Grouped vertical bar chart drawn as plain SVG (no JS, no CDN). One group per category, one bar per series.
+    The y axis rounds up to a tidy maximum and labels ticks in lakh / crore. Hover a bar for its exact value.
+*@
+
+<div class="bars">
+    <div class="bars-legend">
+        @foreach (var s in Series)
+        {
+            <span><i style="background:@s.Color"></i>@s.Name</span>
+        }
+    </div>
+
+    @if (Categories.Count == 0 || max <= 0)
+    {
+        <div class="bars-empty">@EmptyText</div>
+    }
+    else
+    {
+        <svg viewBox="0 0 @Width @Height" role="img" aria-label="@AriaLabel" class="bars-svg">
+            @for (var t = 0; t <= Ticks; t++)
+            {
+                var value = axisMax / Ticks * t;
+                var y = Y(value);
+                <g>
+                    <line x1="@Left" x2="@(Width - Right)" y1="@ChartFormat.N(y)" y2="@ChartFormat.N(y)" class="@(t == 0 ? "bars-axis" : "bars-grid")" />
+                    <text x="@(Left - 8)" y="@ChartFormat.N(y + 4)" class="bars-tick" text-anchor="end">@ChartFormat.Compact(value, symbol: false)</text>
+                </g>
+            }
+
+            @for (var c = 0; c < Categories.Count; c++)
+            {
+                var groupX = Left + c * groupWidth;
+                <g>
+                <text x="@ChartFormat.N(groupX + groupWidth / 2)" y="@(Height - 8)" class="bars-cat" text-anchor="middle">@Categories[c]</text>
+
+                @for (var s = 0; s < Series.Count; s++)
+                {
+                    var series = Series[s];
+                    var v = c < series.Values.Count ? Math.Max(series.Values[c], 0) : 0;
+                    var x = groupX + (groupWidth - barWidth * Series.Count - barGap * (Series.Count - 1)) / 2 + s * (barWidth + barGap);
+                    var top = Y(v);
+                    var h = Math.Max(Y(0) - top, v > 0 ? 1.5 : 0);
+                    <rect x="@ChartFormat.N(x)" y="@ChartFormat.N(Y(0) - h)" width="@ChartFormat.N(barWidth)" height="@ChartFormat.N(h)"
+                          rx="3" fill="@series.Color" class="bars-bar" style="animation-delay:@(c * 40)ms">
+                        <title>@Categories[c] · @series.Name: @ChartFormat.Rupees(v)</title>
+                    </rect>
+                }
+                </g>
+            }
+        </svg>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<string> Categories { get; set; } = Array.Empty<string>();
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSeries> Series { get; set; } = Array.Empty<ChartSeries>();
+    [Parameter] public int Height { get; set; } = 280;
+    [Parameter] public string EmptyText { get; set; } = "No activity yet.";
+    [Parameter] public string AriaLabel { get; set; } = "Bar chart";
+
+    private const int Width = 720;
+    private const int Left = 58;
+    private const int Right = 8;
+    private const int Top = 12;
+    private const int Bottom = 30;
+    private const int Ticks = 4;
+
+    private double max;
+    private double axisMax;
+    private double groupWidth;
+    private double barWidth;
+    private double barGap;
+
+    protected override void OnParametersSet()
+    {
+        max = Series.SelectMany(s => s.Values).DefaultIfEmpty(0).Max();
+        axisMax = NiceMax(max);
+        groupWidth = Categories.Count == 0 ? 0 : (double)(Width - Left - Right) / Categories.Count;
+        var seriesCount = Math.Max(Series.Count, 1);
+        barGap = seriesCount > 1 ? Math.Min(4, groupWidth * 0.04) : 0;
+        barWidth = Math.Min(28, (groupWidth * 0.74 - barGap * (seriesCount - 1)) / seriesCount);
+    }
+
+    private double Y(double value) => Top + (Height - Top - Bottom) * (1 - (axisMax <= 0 ? 0 : value / axisMax));
+
+    /// <summary>Rounds the top of the axis up to 1, 2, 2.5 or 5 × 10ⁿ per tick.</summary>
+    private static double NiceMax(double value)
+    {
+        if (value <= 0) return 1;
+        var rawStep = value / Ticks;
+        var magnitude = Math.Pow(10, Math.Floor(Math.Log10(rawStep)));
+        var step = new[] { 1, 2, 2.5, 5, 10 }.Select(f => f * magnitude).First(s => s >= rawStep);
+        return step * Ticks;
+    }
+}

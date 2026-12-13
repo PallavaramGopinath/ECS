@@ -69,6 +69,7 @@ namespace Infin8.Coapp.Repository
         private EcsRdCreateRepository? _ecsRdCreateRepository;
         private EcsRdLoanRepository? _ecsRdLoanRepository;
         private EcsRdLoanReceiptRepository? _ecsRdLoanReceiptRepository;
+        private SocietyDashboardRepository? _societyDashboardRepository;
         private EcsDemandRepository? _ecsDemandRepository;
         private EcsRecoveryRepository? _ecsRecoveryRepository;
         private OnboardingRepository? _onboardingRepository;
@@ -245,6 +246,7 @@ namespace Infin8.Coapp.Repository
         public IEcsRdCreateRepository EcsRdCreate => _ecsRdCreateRepository ??= new EcsRdCreateRepository(_context);
         public IEcsRdLoanRepository EcsRdLoan => _ecsRdLoanRepository ??= new EcsRdLoanRepository(_context);
         public IEcsRdLoanReceiptRepository EcsRdLoanReceipt => _ecsRdLoanReceiptRepository ??= new EcsRdLoanReceiptRepository(_context);
+        public ISocietyDashboardRepository SocietyDashboard => _societyDashboardRepository ??= new SocietyDashboardRepository(_context);
         public IEcsDemandRepository EcsDemand => _ecsDemandRepository ??= new EcsDemandRepository(_context);
         public IEcsRecoveryRepository EcsRecovery => _ecsRecoveryRepository ??= new EcsRecoveryRepository(_context);
         public IOnboardingRepository Onboarding => _onboardingRepository ??= new OnboardingRepository(_context);

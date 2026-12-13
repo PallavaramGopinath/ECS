@@ -1,0 +1,132 @@
+.donut {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    width: 100%;
+}
+
+.donut-figure {
+    position: relative;
+    width: min(220px, 100%);
+    aspect-ratio: 1;
+}
+
+.donut--compact .donut-figure {
+    width: min(180px, 100%);
+}
+
+.donut-figure svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.donut-track {
+    fill: none;
+    stroke: var(--gray-100, #EEEDEA);
+    stroke-width: 26;
+}
+
+.donut-slice {
+    fill: none;
+    stroke-width: 26;
+    stroke-linecap: butt;
+    cursor: pointer;
+    transition: stroke-width 160ms ease, opacity 160ms ease;
+    animation: donut-in 700ms cubic-bezier(.2,.8,.2,1) both;
+}
+
+.donut-slice:hover {
+    stroke-width: 32;
+}
+
+@keyframes donut-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.donut-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    text-align: center;
+}
+
+.donut-center-value {
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: var(--fg, #1A1714);
+    letter-spacing: -0.01em;
+}
+
+.donut-center-label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--fg-muted, #524E47);
+}
+
+.donut-legend {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.donut-legend li {
+    display: grid;
+    grid-template-columns: auto 1fr auto 3rem;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.85rem;
+    padding: 0.3rem 0.45rem;
+    border-radius: 8px;
+}
+
+.donut-legend li:hover {
+    background: var(--bg-subtle, #FBFAF9);
+}
+
+.donut-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+}
+
+.donut-legend-label {
+    color: var(--fg, #1A1714);
+    min-width: 0;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.donut-legend-label small {
+    display: block;
+    font-size: 0.72rem;
+    color: var(--fg-muted, #524E47);
+}
+
+.donut-legend-value {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.donut-legend-pct {
+    text-align: right;
+    color: var(--fg-muted, #524E47);
+    font-variant-numeric: tabular-nums;
+}
+
+.donut-empty {
+    padding: 2.5rem 0;
+    color: var(--fg-muted, #524E47);
+    font-size: 0.9rem;
+}

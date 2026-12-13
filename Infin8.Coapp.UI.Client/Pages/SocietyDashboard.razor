@@ -1,0 +1,505 @@
+@page "/society-dashboard"
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.Utility
+@using Infin8.Coapp.Utility.Enums
+@using Infin8.Coapp.UI.Client.Components.Charts
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Globalization
+@rendermode InteractiveWebAssembly
+@attribute [Authorize(Roles = "Admin, Maker, Checker")]
+@inject HttpClient _httpClient
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+@*
+    Society dashboard ("Reports & Analytics" tile on the home page). Every figure comes live from the ECS books
+    through api/societydashboard (SocietyDashboardHandler), as on the business day of the login.
+    /main-dashboard is the older mock page and is left as it is.
+*@
+
+<PageTitle>Society Dashboard</PageTitle>
+
+<div class="sd">
+    <header class="sd-hero">
+        <div class="sd-hero-text">
+            <div class="sd-eyebrow"><i class="bi bi-graph-up-arrow"></i> Reports &amp; Analytics</div>
+            <h1>@(string.IsNullOrWhiteSpace(vm?.SocietyName) ? "Society Dashboard" : vm!.SocietyName)</h1>
+            <div class="sd-meta">
+                @if (vm != null)
+                {
+                    <span><i class="bi bi-calendar3"></i> As on @vm.BusinessDay.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</span>
+                    <span><i class="bi bi-journal-text"></i> FY @FinancialYear(vm.YearStart)</span>
+                }
+                <span><i class="bi bi-database-check"></i> Live from the society's books</span>
+            </div>
+        </div>
+        <button type="button" class="sd-refresh" @onclick="LoadAsync" disabled="@loading">
+            <i class="bi bi-arrow-clockwise @(loading ? "sd-spin" : "")"></i>
+            @(loading ? "Refreshing…" : "Refresh")
+        </button>
+    </header>
+
+    @if (!isReady || (loading && vm == null))
+    {
+        <div class="sd-kpis">
+            @for (var i = 0; i < 6; i++)
+            {
+                <div class="sd-kpi sd-skeleton"><div></div><div></div><div></div></div>
+            }
+        </div>
+        <div class="sd-grid">
+            <div class="sd-card sd-span-8 sd-skeleton sd-skeleton-chart"></div>
+            <div class="sd-card sd-span-4 sd-skeleton sd-skeleton-chart"></div>
+        </div>
+    }
+    else if (!string.IsNullOrEmpty(notice))
+    {
+        <div class="sd-notice"><i class="bi bi-info-circle"></i> @notice</div>
+    }
+    else if (vm != null)
+    {
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="sd-notice sd-notice--error"><i class="bi bi-exclamation-triangle"></i> @errorMessage</div>
+        }
+
+        <!-- KPI tiles -->
+        <section class="sd-kpis">
+            <div class="sd-kpi" style="--kpi:#4F46E5;--kpi-tint:#EEF0FF">
+                <div class="sd-kpi-icon"><i class="bi bi-people-fill"></i></div>
+                <div class="sd-kpi-label">Active Members</div>
+                <div class="sd-kpi-value">@ChartFormat.Count(vm.ActiveMembers)</div>
+                <div class="sd-kpi-sub">@ChartFormat.Count(vm.InactiveMembers) inactive · @ChartFormat.Count(vm.ExpiredMembers) expired</div>
+            </div>
+            <div class="sd-kpi" style="--kpi:#0D9488;--kpi-tint:#E3F6F4">
+                <div class="sd-kpi-icon"><i class="bi bi-pie-chart-fill"></i></div>
+                <div class="sd-kpi-label">Share Capital</div>
+                <div class="sd-kpi-value" title="@ChartFormat.Rupees(vm.ShareCapital)">@ChartFormat.Compact(vm.ShareCapital)</div>
+                <div class="sd-kpi-sub">@ChartFormat.Rupees(vm.ShareCapital)</div>
+            </div>
+            <div class="sd-kpi" style="--kpi:#E45626;--kpi-tint:#FFEFE7">
+                <div class="sd-kpi-icon"><i class="bi bi-cash-stack"></i></div>
+                <div class="sd-kpi-label">Loans Outstanding</div>
+                <div class="sd-kpi-value" title="@ChartFormat.Rupees(vm.LoanOutstanding)">@ChartFormat.Compact(vm.LoanOutstanding)</div>
+                <div class="sd-kpi-sub">@ChartFormat.Count(vm.LiveLoans) live loans</div>
+            </div>
+            <div class="sd-kpi" style="--kpi:#7C3AED;--kpi-tint:#F1EBFE">
+                <div class="sd-kpi-icon"><i class="bi bi-piggy-bank-fill"></i></div>
+                <div class="sd-kpi-label">Deposits</div>
+                <div class="sd-kpi-value" title="@ChartFormat.Rupees(vm.DepositBalance)">@ChartFormat.Compact(vm.DepositBalance)</div>
+                <div class="sd-kpi-sub">@vm.Deposits.Count schemes</div>
+            </div>
+            <div class="sd-kpi" style="--kpi:#0EA5E9;--kpi-tint:#E4F5FD">
+                <div class="sd-kpi-icon"><i class="bi bi-bank2"></i></div>
+                <div class="sd-kpi-label">Cash &amp; Bank</div>
+                <div class="sd-kpi-value" title="@ChartFormat.Rupees(vm.CashAndBank)">@ChartFormat.Compact(vm.CashAndBank)</div>
+                <div class="sd-kpi-sub">@vm.CashAndBankLedgers.Count accounts</div>
+            </div>
+            <div class="sd-kpi" style="--kpi:@(vm.Surplus >= 0 ? "#16A34A" : "#DC2626");--kpi-tint:@(vm.Surplus >= 0 ? "#E5F6EA" : "#FDECEC")">
+                <div class="sd-kpi-icon"><i class="bi @(vm.Surplus >= 0 ? "bi-graph-up-arrow" : "bi-graph-down-arrow")"></i></div>
+                <div class="sd-kpi-label">@(vm.Surplus >= 0 ? "Surplus" : "Deficit") This Year</div>
+                <div class="sd-kpi-value" title="@ChartFormat.Rupees(vm.Surplus)">@ChartFormat.Compact(Math.Abs(vm.Surplus))</div>
+                <div class="sd-kpi-sub">Income @ChartFormat.Compact(vm.Income) · Exp. @ChartFormat.Compact(vm.Expenditure)</div>
+            </div>
+        </section>
+
+        <!-- Loans -->
+        <section class="sd-grid">
+            <div class="sd-card sd-card--flex sd-span-8">
+                <div class="sd-card-head">
+                    <div>
+                        <h2>Loans Disbursed vs Collected</h2>
+                        <p>Month by month, FY @FinancialYear(vm.YearStart)</p>
+                    </div>
+                </div>
+                <BarChart Categories="@monthLabels" Series="@flowSeries" Height="320" AriaLabel="Loans disbursed and collected by month"
+                          EmptyText="No loan activity this year yet." />
+                <div class="sd-stats">
+                    <div style="--stat:#4F46E5">
+                        <span>Disbursed this year</span>
+                        <b>@ChartFormat.Compact(vm.LoanFlow.Sum(f => f.Disbursed))</b>
+                    </div>
+                    <div style="--stat:#0D9488">
+                        <span>Principal collected</span>
+                        <b>@ChartFormat.Compact(vm.LoanFlow.Sum(f => f.PrincipalCollected))</b>
+                    </div>
+                    <div style="--stat:#F59E0B">
+                        <span>Interest collected</span>
+                        <b>@ChartFormat.Compact(vm.LoanFlow.Sum(f => f.InterestCollected))</b>
+                    </div>
+                    <div style="--stat:#E45626">
+                        <span>Best collection month</span>
+                        <b>@BestCollectionMonth(vm)</b>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sd-card sd-span-4">
+                <div class="sd-card-head">
+                    <div>
+                        <h2>Loan Portfolio</h2>
+                        <p>Principal outstanding by scheme</p>
+                    </div>
+                </div>
+                <DonutChart Slices="@loanSlices" CenterLabel="Outstanding" AriaLabel="Loan outstanding by scheme"
+                            EmptyText="No loans outstanding." />
+            </div>
+        </section>
+
+        <!-- Deposits, membership, member ledgers -->
+        <section class="sd-grid">
+            <div class="sd-card sd-span-4">
+                <div class="sd-card-head">
+                    <div>
+                        <h2>Deposits Mix</h2>
+                        <p>Balance held by scheme</p>
+                    </div>
+                </div>
+                <DonutChart Slices="@depositSlices" CenterLabel="Deposits" Compact="true" AriaLabel="Deposits by scheme"
+                            EmptyText="No deposits held." />
+            </div>
+
+            <div class="sd-card sd-span-4">
+                <div class="sd-card-head">
+                    <div>
+                        <h2>Membership</h2>
+                        <p>Members on roll and share capital</p>
+                    </div>
+                </div>
+                <div class="sd-stack" title="Active @vm.ActiveMembers · Inactive @vm.InactiveMembers · Expired @vm.ExpiredMembers">
+                    <span style="flex:@Math.Max(vm.ActiveMembers, 0);background:#4F46E5"></span>
+                    <span style="flex:@Math.Max(vm.InactiveMembers, 0);background:#F59E0B"></span>
+                    <span style="flex:@Math.Max(vm.ExpiredMembers, 0);background:#DB2777"></span>
+                </div>
+                <div class="sd-stack-legend">
+                    <span><i style="background:#4F46E5"></i>Active <b>@ChartFormat.Count(vm.ActiveMembers)</b></span>
+                    <span><i style="background:#F59E0B"></i>Inactive <b>@ChartFormat.Count(vm.InactiveMembers)</b></span>
+                    <span><i style="background:#DB2777"></i>Expired <b>@ChartFormat.Count(vm.ExpiredMembers)</b></span>
+                </div>
+
+                @if (vm.MemberTypes.Any())
+                {
+                    var maxShare = vm.MemberTypes.Max(t => Math.Abs(t.ShareCapital));
+                    <div class="sd-bars">
+                        @for (var i = 0; i < vm.MemberTypes.Count; i++)
+                        {
+                            var t = vm.MemberTypes[i];
+                            <div class="sd-bar-row">
+                                <div class="sd-bar-top">
+                                    <span>@t.Name<small>@ChartFormat.Count(t.Members) members</small></span>
+                                    <b title="@ChartFormat.Rupees(t.ShareCapital)">@ChartFormat.Compact(t.ShareCapital)</b>
+                                </div>
+                                <div class="sd-bar-track">
+                                    <div class="sd-bar-fill" style="width:@Width(t.ShareCapital, maxShare);background:@ChartFormat.Color(i)"></div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="sd-empty">No members on roll.</p>
+                }
+            </div>
+
+            <div class="sd-card sd-span-4">
+                <div class="sd-card-head">
+                    <div>
+                        <h2>Member Due By / Due To</h2>
+                        <p>Member sundry balances</p>
+                    </div>
+                </div>
+                @if (vm.MemberLedgers.Any())
+                {
+                    <div class="sd-ledgers">
+                        @foreach (var l in vm.MemberLedgers)
+                        {
+                            <div class="sd-ledger @(l.Kind == "Due By" ? "sd-ledger--by" : "sd-ledger--to")">
+                                <div class="sd-ledger-head">
+                                    <span class="sd-tag">@l.Kind</span>
+                                    <span class="sd-ledger-members">@ChartFormat.Count(l.Members) members</span>
+                                </div>
+                                <div class="sd-ledger-name">@l.LedgerName</div>
+                                <div class="sd-ledger-amount">@ChartFormat.Rupees(l.Balance)</div>
+                                <div class="sd-ledger-foot">Receipts @ChartFormat.Compact(l.Receipts) · Payments @ChartFormat.Compact(l.Payments)</div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="sd-empty">No member due by or due to balances.</p>
+                }
+            </div>
+        </section>
+
+        <!-- Cash and bank -->
+        <section class="sd-card">
+            <div class="sd-card-head">
+                <div>
+                    <h2>Cash &amp; Bank Balances</h2>
+                    <p>Ledger closing balance as on @vm.BusinessDay.ToString("dd MMM yyyy", CultureInfo.InvariantCulture)</p>
+                </div>
+                <span class="sd-pill" style="--pill:#0EA5E9">Total @ChartFormat.Rupees(vm.CashAndBank)</span>
+            </div>
+            @if (vm.CashAndBankLedgers.Any())
+            {
+                var maxBank = vm.CashAndBankLedgers.Max(l => Math.Abs(l.Balance));
+                <div class="sd-banks">
+                    @for (var i = 0; i < vm.CashAndBankLedgers.Count; i++)
+                    {
+                        var b = vm.CashAndBankLedgers[i];
+                        <div class="sd-bank" style="--bank:@ChartFormat.Color(i + 5)">
+                            <div class="sd-bank-icon"><i class="bi @(b.IsCash ? "bi-wallet2" : "bi-bank")"></i></div>
+                            <div class="sd-bank-name" title="@b.LedgerName">@b.LedgerName</div>
+                            <div class="sd-bank-amount @(b.Balance < 0 ? "sd-negative" : "")">@ChartFormat.Rupees(b.Balance)</div>
+                            <div class="sd-bar-track"><div class="sd-bar-fill" style="width:@Width(b.Balance, maxBank);background:var(--bank)"></div></div>
+                            <div class="sd-bank-share">@ChartFormat.Percent(Math.Max(b.Balance, 0), vm.CashAndBankLedgers.Where(x => x.Balance > 0).Sum(x => x.Balance)) of cash &amp; bank</div>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <p class="sd-empty">No cash or bank ledgers are mapped for this society.</p>
+            }
+        </section>
+
+        <!-- Collections -->
+        <section class="sd-grid">
+            @foreach (var (title, sub, rows) in new[]
+            {
+                ("Loan Collection — This Month", vm.BusinessDay.ToString("MMMM yyyy", CultureInfo.InvariantCulture), vm.CollectionThisMonth),
+                ("Loan Collection — This Year", "FY " + FinancialYear(vm.YearStart) + " to date", vm.CollectionThisYear)
+            })
+            {
+                <div class="sd-card sd-span-6">
+                    <div class="sd-card-head">
+                        <div>
+                            <h2>@title</h2>
+                            <p>@sub</p>
+                        </div>
+                        <span class="sd-pill" style="--pill:#16A34A">@ChartFormat.Compact(rows.Sum(r => r.Total))</span>
+                    </div>
+                    @if (rows.Any())
+                    {
+                        <div class="sd-table-wrap">
+                            <table class="sd-table">
+                                <thead>
+                                    <tr>
+                                        <th>Scheme</th>
+                                        <th>Principal</th>
+                                        <th>Interest</th>
+                                        <th>IOD</th>
+                                        <th>Penal</th>
+                                        <th>Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var r in rows)
+                                    {
+                                        <tr>
+                                            <td>@r.SchemeName</td>
+                                            <td>@ChartFormat.Rupees(r.Principal)</td>
+                                            <td>@ChartFormat.Rupees(r.Interest)</td>
+                                            <td>@ChartFormat.Rupees(r.Iod)</td>
+                                            <td>@ChartFormat.Rupees(r.Penal)</td>
+                                            <td><b>@ChartFormat.Rupees(r.Total)</b></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <td>Total</td>
+                                        <td>@ChartFormat.Rupees(rows.Sum(r => r.Principal))</td>
+                                        <td>@ChartFormat.Rupees(rows.Sum(r => r.Interest))</td>
+                                        <td>@ChartFormat.Rupees(rows.Sum(r => r.Iod))</td>
+                                        <td>@ChartFormat.Rupees(rows.Sum(r => r.Penal))</td>
+                                        <td>@ChartFormat.Rupees(rows.Sum(r => r.Total))</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="sd-empty">No loan collections in this period.</p>
+                    }
+                </div>
+            }
+        </section>
+
+        <!-- Loan schemes table -->
+        @if (vm.LoanSchemes.Any())
+        {
+            <section class="sd-card">
+                <div class="sd-card-head">
+                    <div>
+                        <h2>Loans by Scheme</h2>
+                        <p>Live loans and principal outstanding (disbursed − principal collected)</p>
+                    </div>
+                </div>
+                <div class="sd-table-wrap">
+                    <table class="sd-table">
+                        <thead>
+                            <tr>
+                                <th>Scheme</th>
+                                <th>Live Loans</th>
+                                <th>Outstanding</th>
+                                <th class="sd-share-col">Share of Portfolio</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (var i = 0; i < vm.LoanSchemes.Count; i++)
+                            {
+                                var s = vm.LoanSchemes[i];
+                                <tr>
+                                    <td><span class="sd-dot" style="background:@ChartFormat.Color(i)"></span>@s.SchemeName</td>
+                                    <td>@ChartFormat.Count(s.LiveLoans)</td>
+                                    <td>@ChartFormat.Rupees(s.Outstanding)</td>
+                                    <td class="sd-share-col">
+                                        <div class="sd-share">
+                                            <div class="sd-bar-track"><div class="sd-bar-fill" style="width:@Width(s.Outstanding, vm.LoanOutstanding);background:@ChartFormat.Color(i)"></div></div>
+                                            <span>@ChartFormat.Percent(Math.Max(s.Outstanding, 0), vm.LoanOutstanding)</span>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td>Total</td>
+                                <td>@ChartFormat.Count(vm.LiveLoans)</td>
+                                <td>@ChartFormat.Rupees(vm.LoanOutstanding)</td>
+                                <td class="sd-share-col"></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </section>
+        }
+
+        <p class="sd-footnote">
+            <i class="bi bi-shield-check"></i>
+            Figures are read live from the society's books as on the business day. Loan outstanding = disbursed − principal
+            collected; cash, bank, income and expenditure are ledger closing balances.
+        </p>
+    }
+</div>
+
+@code {
+    private SocietyDashboardVM? vm;
+    private bool isReady;
+    private bool loading = true;
+    private string? errorMessage;
+    private string? notice;
+
+    private IReadOnlyList<string> monthLabels = Array.Empty<string>();
+    private IReadOnlyList<ChartSeries> flowSeries = Array.Empty<ChartSeries>();
+    private IReadOnlyList<ChartSlice> loanSlices = Array.Empty<ChartSlice>();
+    private IReadOnlyList<ChartSlice> depositSlices = Array.Empty<ChartSlice>();
+
+    // Data loads after the first interactive render only, so the server prerender never calls the API without the cookie.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        try
+        {
+            var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            if (userInfoDto.SocietyType.ToInstitutionType() != InstitutionType.ECS)
+            {
+                notice = "The society dashboard is available only to ECS societies.";
+                loading = false;
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+        }
+        finally
+        {
+            isReady = true;
+            StateHasChanged();
+        }
+
+        if (notice == null) await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        errorMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            var response = await _httpClient.GetAsync("api/societydashboard");
+            SocietyDashboardVM? result = null;
+            try
+            {
+                result = await response.Content.ReadFromJsonAsync<SocietyDashboardVM>();
+            }
+            catch
+            {
+                // Non-JSON body (e.g. an auth redirect); handled below.
+            }
+
+            if (!response.IsSuccessStatusCode || result == null || !string.IsNullOrEmpty(result.Error))
+            {
+                var message = result?.Error ?? $"The dashboard could not be loaded ({(int)response.StatusCode}).";
+                if (response.StatusCode == System.Net.HttpStatusCode.Forbidden && vm == null)
+                    notice = message;
+                else
+                    errorMessage = message;
+                return;
+            }
+
+            vm = result;
+            BuildCharts(vm);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Society dashboard: {ex}");
+            errorMessage = "The dashboard could not be loaded. Please try again.";
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void BuildCharts(SocietyDashboardVM data)
+    {
+        monthLabels = data.LoanFlow.Select(f => f.Month.ToString("MMM", CultureInfo.InvariantCulture)).ToList();
+        flowSeries = new List<ChartSeries>
+        {
+            new("Disbursed", "#4F46E5", data.LoanFlow.Select(f => f.Disbursed).ToList()),
+            new("Principal collected", "#0D9488", data.LoanFlow.Select(f => f.PrincipalCollected).ToList()),
+            new("Interest collected", "#F59E0B", data.LoanFlow.Select(f => f.InterestCollected).ToList())
+        };
+
+        loanSlices = data.LoanSchemes
+            .Select((s, i) => new ChartSlice(s.SchemeName, s.Outstanding, ChartFormat.Color(i), $"{ChartFormat.Count(s.LiveLoans)} loans"))
+            .ToList();
+
+        depositSlices = data.Deposits
+            .Select((d, i) => new ChartSlice(d.Name, d.Balance, ChartFormat.Color(i + 4)))
+            .ToList();
+    }
+
+    private static string BestCollectionMonth(SocietyDashboardVM data)
+    {
+        var best = data.LoanFlow.OrderByDescending(f => f.PrincipalCollected + f.InterestCollected).FirstOrDefault();
+        return best == null || best.PrincipalCollected + best.InterestCollected <= 0
+            ? "—"
+            : best.Month.ToString("MMM", CultureInfo.InvariantCulture) + " · " + ChartFormat.Compact(best.PrincipalCollected + best.InterestCollected);
+    }
+
+    private static string FinancialYear(DateTime yearStart) => $"{yearStart.Year}–{(yearStart.Year + 1) % 100:00}";
+
+    private static string Width(double value, double max) =>
+        max <= 0 ? "0%" : Math.Clamp(value / max * 100, 0, 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
+}
