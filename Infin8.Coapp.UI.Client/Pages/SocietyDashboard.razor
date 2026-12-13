@@ -105,19 +105,33 @@
 
         <!-- Loans -->
         <section class="sd-grid">
-            <div class="sd-card sd-span-8">
+            <div class="sd-card sd-card--flex sd-span-8">
                 <div class="sd-card-head">
                     <div>
                         <h2>Loans Disbursed vs Collected</h2>
                         <p>Month by month, FY @FinancialYear(vm.YearStart)</p>
                     </div>
-                    <div class="sd-pills">
-                        <span class="sd-pill" style="--pill:#4F46E5">Disbursed @ChartFormat.Compact(vm.LoanFlow.Sum(f => f.Disbursed))</span>
-                        <span class="sd-pill" style="--pill:#0D9488">Collected @ChartFormat.Compact(vm.LoanFlow.Sum(f => f.PrincipalCollected + f.InterestCollected))</span>
+                </div>
+                <BarChart Categories="@monthLabels" Series="@flowSeries" Height="320" AriaLabel="Loans disbursed and collected by month"
+                          EmptyText="No loan activity this year yet." />
+                <div class="sd-stats">
+                    <div style="--stat:#4F46E5">
+                        <span>Disbursed this year</span>
+                        <b>@ChartFormat.Compact(vm.LoanFlow.Sum(f => f.Disbursed))</b>
+                    </div>
+                    <div style="--stat:#0D9488">
+                        <span>Principal collected</span>
+                        <b>@ChartFormat.Compact(vm.LoanFlow.Sum(f => f.PrincipalCollected))</b>
+                    </div>
+                    <div style="--stat:#F59E0B">
+                        <span>Interest collected</span>
+                        <b>@ChartFormat.Compact(vm.LoanFlow.Sum(f => f.InterestCollected))</b>
+                    </div>
+                    <div style="--stat:#E45626">
+                        <span>Best collection month</span>
+                        <b>@BestCollectionMonth(vm)</b>
                     </div>
                 </div>
-                <BarChart Categories="@monthLabels" Series="@flowSeries" AriaLabel="Loans disbursed and collected by month"
-                          EmptyText="No loan activity this year yet." />
             </div>
 
             <div class="sd-card sd-span-4">
@@ -172,7 +186,7 @@
                             var t = vm.MemberTypes[i];
                             <div class="sd-bar-row">
                                 <div class="sd-bar-top">
-                                    <span>@t.Name <small>@ChartFormat.Count(t.Members) members</small></span>
+                                    <span>@t.Name<small>@ChartFormat.Count(t.Members) members</small></span>
                                     <b title="@ChartFormat.Rupees(t.ShareCapital)">@ChartFormat.Compact(t.ShareCapital)</b>
                                 </div>
                                 <div class="sd-bar-track">
@@ -474,6 +488,14 @@
         depositSlices = data.Deposits
             .Select((d, i) => new ChartSlice(d.Name, d.Balance, ChartFormat.Color(i + 4)))
             .ToList();
+    }
+
+    private static string BestCollectionMonth(SocietyDashboardVM data)
+    {
+        var best = data.LoanFlow.OrderByDescending(f => f.PrincipalCollected + f.InterestCollected).FirstOrDefault();
+        return best == null || best.PrincipalCollected + best.InterestCollected <= 0
+            ? "—"
+            : best.Month.ToString("MMM", CultureInfo.InvariantCulture) + " · " + ChartFormat.Compact(best.PrincipalCollected + best.InterestCollected);
     }
 
     private static string FinancialYear(DateTime yearStart) => $"{yearStart.Year}–{(yearStart.Year + 1) % 100:00}";

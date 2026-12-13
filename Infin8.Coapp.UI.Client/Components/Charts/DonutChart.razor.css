@@ -103,13 +103,14 @@
 
 .donut-legend-label {
     color: var(--fg, #1A1714);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
 }
 
 .donut-legend-label small {
-    margin-left: 0.35rem;
+    display: block;
+    font-size: 0.72rem;
     color: var(--fg-muted, #524E47);
 }
 

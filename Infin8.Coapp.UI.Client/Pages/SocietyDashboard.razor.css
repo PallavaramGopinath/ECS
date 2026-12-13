@@ -1,6 +1,7 @@
 /* Society dashboard — uses the ecs-theme.css tokens with a colourful chart palette. */
 
 .sd {
+    container-type: inline-size;
     font-family: var(--font-sans, system-ui, sans-serif);
     color: var(--fg, #1A1714);
     padding: 1.25rem 1.5rem 2rem;
@@ -30,6 +31,7 @@
 }
 
 .sd-hero h1 {
+    color: #fff;
     margin: 0.3rem 0 0.55rem;
     font-size: clamp(1.25rem, 2.2vw, 1.75rem);
     font-weight: 700;
@@ -97,7 +99,7 @@
 /* ---------- KPI tiles ---------- */
 .sd-kpis {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
 }
 
@@ -158,10 +160,8 @@
 
 .sd-kpi-sub {
     font-size: 0.78rem;
+    line-height: 1.35;
     color: var(--fg-muted, #524E47);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 
 @keyframes sd-rise {
@@ -176,9 +176,9 @@
     gap: 1.25rem;
 }
 
-.sd-span-4 { grid-column: span 4; }
-.sd-span-6 { grid-column: span 6; }
-.sd-span-8 { grid-column: span 8; }
+.sd-span-4,
+.sd-span-6,
+.sd-span-8 { grid-column: span 12; }
 
 .sd-card {
     background: var(--bg-elevated, #fff);
@@ -188,6 +188,39 @@
     box-shadow: var(--shadow-sm);
     min-width: 0;
     animation: sd-rise 550ms cubic-bezier(.2,.8,.2,1) both;
+}
+
+.sd-card--flex {
+    display: flex;
+    flex-direction: column;
+}
+
+.sd-stats {
+    margin-top: auto;
+    padding-top: 1rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+    gap: 0.75rem;
+}
+
+.sd-stats > div {
+    border-radius: 12px;
+    padding: 0.65rem 0.8rem;
+    background: color-mix(in srgb, var(--stat) 8%, white);
+    border-left: 3px solid var(--stat);
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+}
+
+.sd-stats span {
+    font-size: 0.72rem;
+    color: var(--fg-muted, #524E47);
+}
+
+.sd-stats b {
+    font-size: 1.05rem;
+    font-variant-numeric: tabular-nums;
 }
 
 .sd-card-head {
@@ -288,8 +321,14 @@
 }
 
 .sd-bar-top small {
+    display: block;
+    font-size: 0.74rem;
     color: var(--fg-muted, #524E47);
-    margin-left: 0.35rem;
+}
+
+.sd-bar-top b {
+    white-space: nowrap;
+    align-self: flex-end;
 }
 
 .sd-bar-track {
@@ -443,14 +482,14 @@
     letter-spacing: 0.06em;
     color: var(--fg-muted, #524E47);
     background: var(--bg-subtle, #FBFAF9);
-    padding: 0.6rem 0.75rem;
+    padding: 0.6rem 0.6rem;
     border-bottom: 1px solid var(--border, #E3E1DC);
     text-align: right;
     white-space: nowrap;
 }
 
 .sd-table td {
-    padding: 0.6rem 0.75rem;
+    padding: 0.55rem 0.6rem;
     border-bottom: 1px solid var(--gray-100, #EEEDEA);
     text-align: right;
     font-variant-numeric: tabular-nums;
@@ -461,6 +500,7 @@
 .sd-table td:first-child {
     text-align: left;
     white-space: normal;
+    min-width: 9rem;
 }
 
 .sd-table tbody tr:hover td {
@@ -563,17 +603,25 @@
     color: #16A34A;
 }
 
-/* ---------- Responsive ---------- */
-@media (max-width: 1399.98px) {
+/* ---------- Responsive (by the dashboard's own width) ---------- */
+@container (min-width: 720px) {
     .sd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-@media (max-width: 1199.98px) {
-    .sd-span-4, .sd-span-6, .sd-span-8 { grid-column: span 12; }
+@container (min-width: 880px) {
+    .sd-span-4 { grid-column: span 4; }
+    .sd-span-8 { grid-column: span 8; }
+}
+
+@container (min-width: 1280px) {
+    .sd-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+@container (min-width: 1400px) {
+    .sd-span-6 { grid-column: span 6; }
 }
 
 @media (max-width: 767.98px) {
     .sd { padding: 1rem; }
     .sd-hero { flex-direction: column; align-items: flex-start; }
-    .sd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
