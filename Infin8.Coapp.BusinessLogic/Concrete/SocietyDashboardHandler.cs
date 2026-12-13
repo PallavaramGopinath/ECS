@@ -30,6 +30,7 @@ namespace Infin8.Coapp.BusinessLogic
 
             await LoadMembersAsync(vm, repo, brCode, asOn);
             await LoadLoansAsync(vm, repo, brCode, yearStart.Date, asOn);
+            await LoadDemandRecoveryAsync(vm, repo, brCode, yearStart.Date);
             await LoadDepositsAsync(vm, repo, brCode, asOn);
             await LoadAccountsAsync(vm, repo, brCode, yrId, yearStart.Date, asOn);
 
@@ -150,6 +151,39 @@ namespace Infin8.Coapp.BusinessLogic
 
             vm.CollectionThisYear = Collections(flow);
             vm.CollectionThisMonth = Collections(flow.Where(f => f.Year == asOn.Year && f.Month == asOn.Month));
+        }
+
+        /// <summary>
+        /// Posted demands due in the financial year. Arrears = total demand − current demand, so the two always add up to
+        /// the stored total whatever heads a line carries.
+        /// </summary>
+        private static async Task LoadDemandRecoveryAsync(SocietyDashboardVM vm, ISocietyDashboardRepository repo, string brCode, DateTime yearStart)
+        {
+            var yearEnd = yearStart.AddYears(1);
+            var demands = await repo.GetDemandRecoveryAsync(brCode, yearStart, yearEnd);
+            var offices = (await repo.GetDemandOfficeStatusAsync(brCode, yearStart, yearEnd))
+                .ToDictionary(o => o.DemandId);
+
+            vm.DemandRecovery = demands
+                .OrderBy(d => d.DemandDate)
+                .Select(d =>
+                {
+                    offices.TryGetValue(d.DemandId, out var o);
+                    return new DashboardDemandMonth
+                    {
+                        DemandId = d.DemandId,
+                        DemandDate = d.DemandDate,
+                        Members = d.Members,
+                        CurrentDemand = d.CurrentDemand,
+                        ArrearDemand = Math.Max(d.TotalDemand - d.CurrentDemand, 0),
+                        TotalDemand = d.TotalDemand,
+                        Recovered = d.Recovered,
+                        Offices = o?.Offices ?? 0,
+                        OfficesAppropriated = o?.Appropriated ?? 0,
+                        OfficesSaved = o?.Saved ?? 0
+                    };
+                })
+                .ToList();
         }
 
         private static async Task LoadDepositsAsync(SocietyDashboardVM vm, ISocietyDashboardRepository repo, string brCode, DateTime asOn)

@@ -146,6 +146,80 @@
             </div>
         </section>
 
+        <!-- Demand vs recovery -->
+        <section class="sd-card">
+            <div class="sd-card-head">
+                <div>
+                    <h2>Demand vs Recovery</h2>
+                    <p>Salary recovery against each posted demand, FY @FinancialYear(vm.YearStart)</p>
+                </div>
+                @if (yearRecoveryRate != null)
+                {
+                    <span class="sd-pill" style="--pill:#0D9488">@yearRecoveryRate of current demand recovered</span>
+                }
+            </div>
+            @if (vm.DemandRecovery.Any())
+            {
+                var latest = vm.DemandRecovery[^1];
+                <div class="sd-split">
+                    <div class="sd-split-main">
+                        <BarChart Categories="@demandLabels" Series="@demandSeries" GroupLabels="@demandPercents" Height="320"
+                                  AriaLabel="Demand and recovery by month" />
+                    </div>
+                    <div class="sd-split-side">
+                        <div class="sd-table-wrap">
+                            <table class="sd-table sd-table--compact">
+                                <thead>
+                                    <tr>
+                                        <th>Demand</th>
+                                        <th>Current</th>
+                                        <th>Recovered</th>
+                                        <th>%</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var d in Enumerable.Reverse(vm.DemandRecovery))
+                                    {
+                                        <tr>
+                                            <td>
+                                                @d.DemandDate.ToString("MMM yyyy", CultureInfo.InvariantCulture)
+                                                <span class="sd-status sd-status--@StatusClass(d.Status)">@d.Status</span>
+                                            </td>
+                                            <td title="@ChartFormat.Rupees(d.CurrentDemand)">@ChartFormat.Compact(d.CurrentDemand)</td>
+                                            <td title="@ChartFormat.Rupees(d.Recovered)">@(d.Recovered > 0 ? ChartFormat.Compact(d.Recovered) : "—")</td>
+                                            <td>@(d.RecoveryPercent is double p ? p.ToString("0.0", CultureInfo.InvariantCulture) + "%" : "—")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div class="sd-stats">
+                    <div style="--stat:#4F46E5">
+                        <span>Latest demand (@latest.DemandDate.ToString("MMM yyyy", CultureInfo.InvariantCulture))</span>
+                        <b title="@ChartFormat.Rupees(latest.CurrentDemand)">@ChartFormat.Compact(latest.CurrentDemand)</b>
+                    </div>
+                    <div style="--stat:#7C3AED">
+                        <span>Members in demand</span>
+                        <b>@ChartFormat.Count(latest.Members)</b>
+                    </div>
+                    <div style="--stat:#0D9488">
+                        <span>Recovered this year</span>
+                        <b title="@ChartFormat.Rupees(vm.DemandRecovery.Sum(d => d.Recovered))">@ChartFormat.Compact(vm.DemandRecovery.Sum(d => d.Recovered))</b>
+                    </div>
+                    <div style="--stat:#DB2777">
+                        <span>Arrears in latest demand</span>
+                        <b title="@ChartFormat.Rupees(latest.ArrearDemand)">@ChartFormat.Compact(latest.ArrearDemand)</b>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <p class="sd-empty">No demand has been posted this year.</p>
+            }
+        </section>
+
         <!-- Deposits, membership, member ledgers -->
         <section class="sd-grid">
             <div class="sd-card sd-span-4">
@@ -398,6 +472,10 @@
     private IReadOnlyList<ChartSeries> flowSeries = Array.Empty<ChartSeries>();
     private IReadOnlyList<ChartSlice> loanSlices = Array.Empty<ChartSlice>();
     private IReadOnlyList<ChartSlice> depositSlices = Array.Empty<ChartSlice>();
+    private IReadOnlyList<string> demandLabels = Array.Empty<string>();
+    private IReadOnlyList<ChartSeries> demandSeries = Array.Empty<ChartSeries>();
+    private IReadOnlyList<string?> demandPercents = Array.Empty<string?>();
+    private string? yearRecoveryRate;
 
     // Data loads after the first interactive render only, so the server prerender never calls the API without the cookie.
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -485,6 +563,24 @@
             .Select((s, i) => new ChartSlice(s.SchemeName, s.Outstanding, ChartFormat.Color(i), $"{ChartFormat.Count(s.LiveLoans)} loans"))
             .ToList();
 
+        demandLabels = data.DemandRecovery.Select(d => d.DemandDate.ToString("MMM", CultureInfo.InvariantCulture)).ToList();
+        demandSeries = new List<ChartSeries>
+        {
+            new("Current demand", "#4F46E5", data.DemandRecovery.Select(d => d.CurrentDemand).ToList()),
+            new("Recovered", "#0D9488", data.DemandRecovery.Select(d => d.Recovered).ToList()),
+            new("Arrears", "#DB2777", data.DemandRecovery.Select(d => d.ArrearDemand).ToList())
+        };
+        demandPercents = data.DemandRecovery
+            .Select(d => d.RecoveryPercent is double p ? p.ToString("0", CultureInfo.InvariantCulture) + "%" : d.Status == "Pending" ? "Pending" : null)
+            .ToList();
+
+        // Rate over the demands whose recovery every pay office has saved.
+        var settled = data.DemandRecovery.Where(d => d.Status == "Recovered").ToList();
+        var settledDemand = settled.Sum(d => d.CurrentDemand);
+        yearRecoveryRate = settledDemand > 0
+            ? (settled.Sum(d => d.Recovered) / settledDemand * 100).ToString("0.0", CultureInfo.InvariantCulture) + "%"
+            : null;
+
         depositSlices = data.Deposits
             .Select((d, i) => new ChartSlice(d.Name, d.Balance, ChartFormat.Color(i + 4)))
             .ToList();
@@ -497,6 +593,13 @@
             ? "—"
             : best.Month.ToString("MMM", CultureInfo.InvariantCulture) + " · " + ChartFormat.Compact(best.PrincipalCollected + best.InterestCollected);
     }
+
+    private static string StatusClass(string status) => status switch
+    {
+        "Recovered" => "done",
+        "In progress" => "progress",
+        _ => "pending"
+    };
 
     private static string FinancialYear(DateTime yearStart) => $"{yearStart.Year}–{(yearStart.Year + 1) % 100:00}";
 

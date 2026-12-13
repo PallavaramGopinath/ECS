@@ -25,6 +25,15 @@ namespace Infin8.Coapp.Repository
 
         Task<List<DashboardNameRow>> GetLoanSchemeNamesAsync(string brCode);
 
+        /// <summary>
+        /// Posted demands due in [dueFrom, dueTo): members, current demand, total demand and Σ total_collection over the
+        /// live, non-stopped mem_demand lines.
+        /// </summary>
+        Task<List<DashboardDemandRow>> GetDemandRecoveryAsync(string brCode, DateTime dueFrom, DateTime dueTo);
+
+        /// <summary>Pay-office recovery status (mem_demand_status) of the same demands: offices, appropriated, saved.</summary>
+        Task<List<DashboardDemandOfficeRow>> GetDemandOfficeStatusAsync(string brCode, DateTime dueFrom, DateTime dueTo);
+
         /// <summary>Thrift-type deposits: one row per deposit and member, receipts − paid (deposit_trn, active rows).</summary>
         Task<List<DashboardDepositRow>> GetDepositBalancesAsync(string brCode, DateTime asOn);
 

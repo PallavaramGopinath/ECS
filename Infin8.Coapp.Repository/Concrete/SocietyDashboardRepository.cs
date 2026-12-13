@@ -124,6 +124,45 @@ namespace Infin8.Coapp.Repository
                           select new DashboardNameRow { Id = s.Scheme_Id, Name = s.Scheme_Name ?? "" }).ToListAsync();
         }
 
+        public async Task<List<DashboardDemandRow>> GetDemandRecoveryAsync(string brCode, DateTime dueFrom, DateTime dueTo)
+        {
+            return await (from dm in CSISContext.Mem_Demand_Master
+                          join d in CSISContext.Mem_Demand on dm.Demand_Id equals d.Demand_Id
+                          where dm.BrCode == brCode && d.BrCode == brCode
+                                && !dm.DemandMaster_Delete && dm.IsDemandUpdated
+                                && dm.DemandDate >= dueFrom && dm.DemandDate < dueTo
+                                && d.Is_Active && !d.Stop_Demand
+                          group d by new { dm.Demand_Id, dm.DemandDate } into g
+                          select new DashboardDemandRow
+                          {
+                              DemandId = g.Key.Demand_Id,
+                              DemandDate = g.Key.DemandDate ?? DateTime.MinValue,
+                              Members = g.Select(x => x.Mem_Id).Distinct().Count(),
+                              CurrentDemand = g.Sum(x => x.Loan_Prl_Current + x.Loan_Int_Current + x.Loan_PI_Current
+                                                         + x.Deposit_Current + x.Deposit_PI_Current + x.Debtor_Current
+                                                         + x.RD_Demand + x.DueBy_Current),
+                              TotalDemand = g.Sum(x => x.Total_Demand),
+                              Recovered = g.Sum(x => x.Total_Collection)
+                          }).ToListAsync();
+        }
+
+        public async Task<List<DashboardDemandOfficeRow>> GetDemandOfficeStatusAsync(string brCode, DateTime dueFrom, DateTime dueTo)
+        {
+            return await (from s in CSISContext.Mem_Demand_Status
+                          join dm in CSISContext.Mem_Demand_Master on s.Demand_Id equals dm.Demand_Id
+                          where s.BrCode == brCode && dm.BrCode == brCode
+                                && s.is_Active && !dm.DemandMaster_Delete && dm.IsDemandUpdated
+                                && dm.DemandDate >= dueFrom && dm.DemandDate < dueTo
+                          group s by s.Demand_Id into g
+                          select new DashboardDemandOfficeRow
+                          {
+                              DemandId = g.Key,
+                              Offices = g.Count(),
+                              Appropriated = g.Count(x => x.Is_Appropriated),
+                              Saved = g.Count(x => x.Is_Recovery_Saved)
+                          }).ToListAsync();
+        }
+
         public async Task<List<DashboardDepositRow>> GetDepositBalancesAsync(string brCode, DateTime asOn)
         {
             var end = End(asOn);

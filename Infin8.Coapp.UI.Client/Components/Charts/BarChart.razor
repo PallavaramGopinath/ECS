@@ -46,6 +46,13 @@
                         <title>@Categories[c] · @series.Name: @ChartFormat.Rupees(v)</title>
                     </rect>
                 }
+                @if (GroupLabels != null && c < GroupLabels.Count && !string.IsNullOrEmpty(GroupLabels[c]))
+                {
+                    var groupMax = Series.Select(se => c < se.Values.Count ? Math.Max(se.Values[c], 0) : 0).DefaultIfEmpty(0).Max();
+                    <g>
+                        <text x="@ChartFormat.N(groupX + groupWidth / 2)" y="@ChartFormat.N(Y(groupMax) - 7)" class="bars-label" text-anchor="middle">@GroupLabels[c]</text>
+                    </g>
+                }
                 </g>
             }
         </svg>
@@ -58,6 +65,8 @@
     [Parameter] public int Height { get; set; } = 280;
     [Parameter] public string EmptyText { get; set; } = "No activity yet.";
     [Parameter] public string AriaLabel { get; set; } = "Bar chart";
+    /// <summary>Optional text drawn above each group's tallest bar, one per category (null or empty = none).</summary>
+    [Parameter] public IReadOnlyList<string?>? GroupLabels { get; set; }
 
     private const int Width = 720;
     private const int Left = 58;
@@ -82,7 +91,10 @@
         barWidth = Math.Min(28, (groupWidth * 0.74 - barGap * (seriesCount - 1)) / seriesCount);
     }
 
-    private double Y(double value) => Top + (Height - Top - Bottom) * (1 - (axisMax <= 0 ? 0 : value / axisMax));
+    // Room above the bars for group labels.
+    private int TopPad => GroupLabels is { Count: > 0 } ? 26 : Top;
+
+    private double Y(double value) => TopPad + (Height - TopPad - Bottom) * (1 - (axisMax <= 0 ? 0 : value / axisMax));
 
     /// <summary>Rounds the top of the axis up to 1, 2, 2.5 or 5 × 10ⁿ per tick.</summary>
     private static double NiceMax(double value)
