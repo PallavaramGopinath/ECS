@@ -18,7 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const PORT = 9400 + Math.floor(Math.random() * 400);
-const PAGES = 20, TRIM_W = 148, TRIM_H = 210, BLEED = 3, SAFE_MIN = 8, MIN_DPI = 300;
+const PAGES = 24, TRIM_W = 148, TRIM_H = 210, BLEED = 3, SAFE_MIN = 8, MIN_DPI = 300;
 const withBleed = !process.argv.includes('--no-bleed');
 
 const profile = mkdtempSync(join(tmpdir(), 'ecs-brochure-chrome-'));
