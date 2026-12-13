@@ -1,0 +1,76 @@
+.bars {
+    width: 100%;
+}
+
+.bars-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-bottom: 0.5rem;
+    font-size: 0.82rem;
+    color: var(--fg-muted, #524E47);
+}
+
+.bars-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.bars-legend i {
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    display: inline-block;
+}
+
+.bars-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+.bars-grid {
+    stroke: var(--gray-100, #EEEDEA);
+    stroke-width: 1;
+}
+
+.bars-axis {
+    stroke: var(--gray-300, #CDC9C2);
+    stroke-width: 1;
+}
+
+.bars-tick,
+.bars-cat {
+    font-size: 11px;
+    fill: var(--fg-muted, #524E47);
+    font-family: var(--font-sans, system-ui, sans-serif);
+}
+
+.bars-cat {
+    font-weight: 600;
+}
+
+.bars-bar {
+    transform-box: fill-box;
+    transform-origin: bottom;
+    animation: bars-grow 650ms cubic-bezier(.2,.8,.2,1) both;
+    transition: opacity 140ms ease;
+    cursor: pointer;
+}
+
+.bars-bar:hover {
+    opacity: 0.8;
+}
+
+@keyframes bars-grow {
+    from { transform: scaleY(0); }
+    to { transform: scaleY(1); }
+}
+
+.bars-empty {
+    padding: 3rem 0;
+    text-align: center;
+    color: var(--fg-muted, #524E47);
+    font-size: 0.9rem;
+}

@@ -1,0 +1,87 @@
+@*
+    Donut chart drawn as plain SVG (no JS, no CDN). Each slice is a stroked circle arc; hovering a slice or its
+    legend row shows the value (SVG <title> tooltip). Negative and zero values are left out.
+*@
+
+<div class="donut @(Compact ? "donut--compact" : "")">
+    @if (visible.Count == 0)
+    {
+        <div class="donut-empty">@EmptyText</div>
+    }
+    else
+    {
+        <div class="donut-figure">
+            <svg viewBox="0 0 200 200" role="img" aria-label="@AriaLabel">
+                <circle cx="100" cy="100" r="@ChartFormat.N(Radius)" class="donut-track" />
+                @{ double offset = 0; }
+                @for (var i = 0; i < visible.Count; i++)
+                {
+                    var s = visible[i];
+                    var length = s.Value / total * Circumference;
+                    var gap = visible.Count > 1 && length > 4 ? 2.5 : 0;
+                    var dash = Math.Max(length - gap, 0.5);
+                    <circle cx="100" cy="100" r="@ChartFormat.N(Radius)" class="donut-slice"
+                            stroke="@SliceColor(i)"
+                            stroke-dasharray="@ChartFormat.N(dash) @ChartFormat.N(Circumference - dash)"
+                            stroke-dashoffset="@ChartFormat.N(-offset)"
+                            transform="rotate(-90 100 100)"
+                            style="animation-delay:@(i * 60)ms">
+                        <title>@s.Label: @Format(s.Value) (@ChartFormat.Percent(s.Value, total))</title>
+                    </circle>
+                    offset += length;
+                }
+            </svg>
+            <div class="donut-center">
+                <span class="donut-center-value">@(CenterValue ?? ChartFormat.Compact(total))</span>
+                <span class="donut-center-label">@CenterLabel</span>
+            </div>
+        </div>
+
+        @if (ShowLegend)
+        {
+            <ul class="donut-legend">
+                @for (var i = 0; i < visible.Count; i++)
+                {
+                    var s = visible[i];
+                    <li title="@s.Label: @Format(s.Value)">
+                        <span class="donut-dot" style="background:@SliceColor(i)"></span>
+                        <span class="donut-legend-label">
+                            @s.Label
+                            @if (!string.IsNullOrEmpty(s.Note))
+                            {
+                                <small>@s.Note</small>
+                            }
+                        </span>
+                        <span class="donut-legend-value">@ChartFormat.Compact(s.Value)</span>
+                        <span class="donut-legend-pct">@ChartFormat.Percent(s.Value, total)</span>
+                    </li>
+                }
+            </ul>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ChartSlice> Slices { get; set; } = Array.Empty<ChartSlice>();
+    [Parameter] public string CenterLabel { get; set; } = "Total";
+    [Parameter] public string? CenterValue { get; set; }
+    [Parameter] public bool ShowLegend { get; set; } = true;
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "Nothing to show yet.";
+    [Parameter] public string AriaLabel { get; set; } = "Donut chart";
+    [Parameter] public Func<double, string> Format { get; set; } = ChartFormat.Rupees;
+
+    private const double Radius = 78;
+    private static readonly double Circumference = 2 * Math.PI * Radius;
+
+    private List<ChartSlice> visible = new();
+    private double total;
+
+    protected override void OnParametersSet()
+    {
+        visible = Slices.Where(s => s.Value > 0).ToList();
+        total = visible.Sum(s => s.Value);
+    }
+
+    private string SliceColor(int index) => visible[index].Color ?? ChartFormat.Color(index);
+}
