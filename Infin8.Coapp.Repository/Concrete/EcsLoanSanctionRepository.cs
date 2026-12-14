@@ -505,6 +505,7 @@ namespace Infin8.Coapp.Repository
             string? memberNo = mode == "MEM" ? filter.MemberNo?.Trim() : null;
             DateTime? fromDate = mode == "DATE" ? filter.From?.Date : null;
             DateTime? toExcl = mode == "DATE" && filter.To.HasValue ? filter.To.Value.Date.AddDays(1) : null;
+            string[] statuses = filter.OnlyDisbursed ? ["S", "C"] : ["E"];
 
             var query = from s in CSISContext.Loan_Sanction
                         join sc in CSISContext.Loan_Schemes on s.Scheme_Id equals sc.Scheme_Id
@@ -512,7 +513,7 @@ namespace Infin8.Coapp.Repository
                         join su in CSISContext.mem_master.Where(x => x.brcode == brCode)
                             on s.SuretyMem_Id equals su.mem_id into suj
                         from su in suj.DefaultIfEmpty()
-                        where s.LoanSanction_Status == "E" && !s.LoanSanction_Delete
+                        where statuses.Contains(s.LoanSanction_Status!) && !s.LoanSanction_Delete
                               && s.BrCode == brCode && sc.BrCode == brCode && m.brcode == brCode
                               && (sanctionId == null || s.LoanSanction_Id == sanctionId)
                               && (memberNo == null || m.memberno == memberNo || m.perno == memberNo)

@@ -17,7 +17,7 @@
                 </div>
                 <div class="modal-body">
                     <EcsShareCapitalBreakdown Calculation="Detail.ShareCapitalCalculation" />
-                    @if (Detail.ShareCapitalCalculation == null)
+                    @if (Detail.ShareCapitalCalculation == null && Detail.Status == "E")
                     {
                         <div class="alert alert-warning">This sanction has no saved share-capital calculation. A pending sanction must be modified, reviewed and saved before disbursement.</div>
                     }
@@ -29,7 +29,12 @@
                                     @Item("Sanction Id", Detail.LoanSanction_Id.ToString())
                                     @Item("Sanction Date", Detail.SanctionDate?.ToString("dd-MM-yyyy"))
                                     @Item("Scheme", Detail.SchemeName)
-                                    @Item("Status", "Awaiting disbursement")
+                                    @Item("Status", Detail.Status switch
+                                    {
+                                        "E" => "Awaiting disbursement",
+                                        "S" or "C" => "Disbursed",
+                                        _ => Detail.Status
+                                    })
                                 </dl>
                             </fieldset>
                         </div>

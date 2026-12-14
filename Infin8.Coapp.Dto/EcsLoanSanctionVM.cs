@@ -130,9 +130,11 @@ namespace Infin8.Coapp.Dto
         public double RecoveryAmount { get; set; }
     }
 
-    /// <summary>Filter for the Sanctions tab.</summary>
+    /// <summary>Filter for the ECS sanction list.</summary>
     public class EcsSanctionListFilterVM
     {
+        /// <summary>Lists disbursed sanctions. The default lists sanctions awaiting disbursement.</summary>
+        public bool OnlyDisbursed { get; set; }
         /// <summary>ALL | ID | MEM | DATE</summary>
         public string Mode { get; set; } = "ALL";
         public decimal? SanctionId { get; set; }
@@ -164,6 +166,7 @@ namespace Infin8.Coapp.Dto
         public EcsShareCapitalCalculationVM? ShareCapitalCalculation { get; set; }
         public decimal LoanSanction_Id { get; set; }
         public DateTime? SanctionDate { get; set; }
+        public string? Status { get; set; }
         public SuretyLoanSanctionSaveVM Sanction { get; set; } = new();
         public SuretyLoanSanctionDataVM Member { get; set; } = new();
         public List<DeductableLoanRowVM> Recoverables { get; set; } = new();
