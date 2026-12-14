@@ -337,7 +337,8 @@ namespace Infin8.Coapp.API.Controllers
             var branch = UserContext().BrCode;
             if (!await IsEcsAsync(branch)) return Forbid();
             if (from > to) return BadRequest("The start date must be on or before the end date.");
-            if (page < 1 || page > int.MaxValue / 50) return BadRequest("Invalid page number.");
+            if (page < 1 || page > int.MaxValue / EcsDisbursementHistoryPageVM.PageSize)
+                return BadRequest("Invalid page number.");
             return Ok(await _disbursementHandler.SearchPostedAsync(branch, search, from, to, page));
         }
 

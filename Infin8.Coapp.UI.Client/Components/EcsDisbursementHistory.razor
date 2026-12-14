@@ -40,26 +40,26 @@ else if (result is { } matches)
             <table class="table table-sm table-hover align-middle small mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th class="ps-3" scope="col">Posted date</th><th scope="col">Voucher</th><th scope="col">Sanction ID</th>
-                        <th scope="col">Member</th><th scope="col">Loan</th><th scope="col">Payment</th>
-                        <th scope="col" class="text-end">Loan amount</th><th scope="col" class="text-end">Recoverable</th>
-                        <th scope="col" class="text-end">Net paid</th><th scope="col" class="pe-3">Documents</th>
+                        <th class="ps-3" scope="col">Posted Date</th>
+                        <th scope="col">Voucher</th>
+                        <th scope="col">Scheme(s)</th>
+                        <th scope="col" class="text-end">Loan</th>
+                        <th scope="col" class="text-end">Recoverable</th>
+                        <th scope="col" class="text-end">Net Paid</th>
+                        <th scope="col" class="pe-3">Documents</th>
                     </tr>
                 </thead>
                 <tbody>
                     @if (matches.Items.Count == 0)
                     {
-                        <tr><td colspan="10" class="text-center text-muted py-4">No posted disbursements match your search.</td></tr>
+                        <tr><td colspan="7" class="text-center text-muted py-4">No posted disbursements found.</td></tr>
                     }
                     @foreach (var row in matches.Items)
                     {
-                        <tr @key="row.SanctionId">
+                        <tr @key="row.VocId">
                             <td class="ps-3 text-nowrap">@row.PostedDate.ToString("dd-MM-yyyy")</td>
-                            <td>@row.VoucherNo</td>
-                            <td>@row.SanctionId</td>
-                            <td>@row.MemberName<div class="text-muted">@row.MemberNo @if (!string.IsNullOrWhiteSpace(row.PerNo)) { <span>· Per No @row.PerNo</span> }</div></td>
-                            <td>@row.LoanNo<div class="text-muted">@row.Scheme</div></td>
-                            <td>@row.PaymentMode<div class="text-muted">@row.PaymentReference</div></td>
+                            <td class="text-nowrap">@row.VoucherNo</td>
+                            <td>@(row.Schemes.Count == 0 ? "—" : string.Join(", ", row.Schemes))</td>
                             <td class="text-end text-nowrap">@Money(row.LoanAmount)</td>
                             <td class="text-end text-nowrap">@Money(row.RecoverableAmount)</td>
                             <td class="text-end text-nowrap">@Money(row.NetPaid)</td>
@@ -137,5 +137,5 @@ else if (result is { } matches)
     private static string VoucherUrl(decimal id) =>
         FormattableString.Invariant($"/api/loansanction/DisbursementVoucher/{id}");
 
-    private static string Money(double amount) => amount.ToString("N2", India);
+    private static string Money(decimal amount) => amount.ToString("N2", India);
 }

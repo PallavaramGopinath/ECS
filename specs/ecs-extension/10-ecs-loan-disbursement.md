@@ -505,9 +505,11 @@ constructed postings in memory; no banking entries were committed.
 
 ### 13.5 Posted disbursement history and TNSC downloads
 
-- **Posted disbursements** on the ECS Loan Disbursement page shows one row per completed sanction.
-  Admin and Checker can search their branch by member name, member or personnel number, sanction ID,
-  loan number, voucher number or payment reference, with an optional posting date range.
+- **Posted disbursements** on the ECS Loan Disbursement page initially shows the latest 10 vouchers.
+  Each voucher appears once, with the names of its loan schemes and total loan, recoverable, and net paid amounts.
+  Admin and Checker can search the full posted history for their branch by member name, member or personnel
+  number, sanction ID, loan number, voucher number or payment reference, with an optional posting date range.
+  A match on one loan shows the totals and scheme names for the whole voucher.
   **View and print** opens the entire posted batch with its loan amounts, recoverables, net payments,
   and the issued receipt and payment copies.
 - The posted TNSC voucher provides a 13-column NEFT statement as Excel and CSV. Both are generated

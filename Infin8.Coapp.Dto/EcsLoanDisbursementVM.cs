@@ -96,5 +96,11 @@ namespace Infin8.Coapp.Dto
         public string? PaymentMode => BankMode switch { "C" => "Cheque", "O" => "NEFT", _ => null };
     }
 
-    public sealed record EcsDisbursementHistoryPageVM(List<EcsDisbursementHistoryItemVM> Items, bool HasNext);
+    public sealed record EcsDisbursementVoucherSummaryVM(decimal VocId, string? VoucherNo, DateTime PostedDate,
+        List<string> Schemes, decimal LoanAmount, decimal RecoverableAmount, decimal NetPaid);
+
+    public sealed record EcsDisbursementHistoryPageVM(List<EcsDisbursementVoucherSummaryVM> Items, bool HasNext)
+    {
+        public const int PageSize = 10;
+    }
 }
