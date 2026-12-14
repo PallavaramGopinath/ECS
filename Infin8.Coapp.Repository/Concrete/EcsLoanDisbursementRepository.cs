@@ -2,6 +2,7 @@ using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Utility;
 using Microsoft.EntityFrameworkCore;
+using System.Globalization;
 using System.Text.Json;
 
 namespace Infin8.Coapp.Repository
@@ -68,13 +69,80 @@ namespace Infin8.Coapp.Repository
             return data == null ? null : JsonSerializer.Deserialize<EcsNeftStatementVM>(data);
         }
 
+        private IQueryable<Loan_Sanction> PostedSanctions(string brCode) =>
+            CSISContext.Loan_Sanction.AsNoTracking().Where(s => s.BrCode == brCode &&
+                !s.LoanSanction_Delete && s.LoanSanction_Status == "C");
+
+        private IQueryable<Fin_Voucher> PostedDisbursements(string brCode) =>
+            CSISContext.Fin_Voucher.AsNoTracking().Where(v => v.BrCode == brCode &&
+                v.Voc_Type == 14 && !v.Voc_Delete && v.Voc_Status == "V");
+
         public Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode)
         {
-            var headers = CSISContext.Fin_Voucher.Where(v => v.Voc_Type == 14
-                && CSISContext.Loan_Sanction.Any(s => s.BrCode == brCode && s.Voc_Id == v.Voc_Id
-                    && !s.LoanSanction_Delete && s.LoanSanction_Status == "C"));
+            var sanctions = PostedSanctions(brCode);
+            var headers = PostedDisbursements(brCode)
+                .Where(v => sanctions.Any(s => s.Voc_Id == v.Voc_Id));
             return PostedVoucherQuery.ReadAsync(CSISContext, headers, CSISContext.Fin_Voucher_Trn, vocId, brCode);
         }
+
+        private IQueryable<EcsDisbursementHistoryItemVM> PostedLoans(string brCode,
+            IQueryable<Fin_Voucher> vouchers, string? search = null)
+        {
+            var query = from v in vouchers
+                        join s in PostedSanctions(brCode) on v.Voc_Id equals s.Voc_Id
+                        join m in CSISContext.mem_master.Where(m => m.brcode == brCode) on s.Mem_Id equals m.mem_id into members
+                        from member in members.DefaultIfEmpty()
+                        join l in CSISContext.Loan_Master.Where(l => l.BrCode == brCode) on s.Loan_Id equals l.Loan_Id into loans
+                        from loan in loans.DefaultIfEmpty()
+                        join p in CSISContext.Loan_Schemes.Where(p => p.BrCode == brCode) on s.Scheme_Id equals p.Scheme_Id into schemes
+                        from scheme in schemes.DefaultIfEmpty()
+                        let bank = CSISContext.Fin_Voucher_Bank
+                            .Where(b => b.BrCode == brCode && b.Voc_Id == v.Voc_Id && !b.Fvb_Delete && b.Voc_Status == "V")
+                            .OrderBy(b => b.Fvb_Id).FirstOrDefault()
+                        select new { v, s, member, loan, scheme, bank };
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var text = search.Trim().ToLowerInvariant();
+                decimal? sanctionId = decimal.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+                    ? id : null;
+                query = query.Where(r => r.s.LoanSanction_Id == sanctionId
+                    || (r.v.Voc_No ?? "").ToLower().Contains(text)
+                    || (r.v.Voc_Pmt_No ?? "").ToLower().Contains(text)
+                    || (r.v.Voc_Rpt_No ?? "").ToLower().Contains(text)
+                    || (r.member.memberno ?? "").ToLower().Contains(text)
+                    || (r.member.perno ?? "").ToLower().Contains(text)
+                    || (r.member.membername ?? "").ToLower().Contains(text)
+                    || (r.loan.Loan_No ?? "").ToLower().Contains(text)
+                    || (r.bank!.Fvb_Cheque_No ?? "").ToLower().Contains(text));
+            }
+
+            return from r in query
+                   orderby r.v.Voc_Date descending, r.v.Voc_Id descending, r.s.LoanSanction_Id
+                   select new EcsDisbursementHistoryItemVM(r.v.Voc_Id, r.v.Voc_No, r.v.Voc_Date,
+                       r.s.LoanSanction_Id, r.member.memberno, r.member.perno, r.member.membername,
+                       r.loan.Loan_No, r.scheme.Scheme_Name, r.s.LoanAmount, r.s.TotalReceiptAmount,
+                       r.bank!.Fvb_Bank_Mode, r.bank.Fvb_Cheque_No);
+        }
+
+        public async Task<EcsDisbursementHistoryPageVM> SearchPostedAsync(string brCode, string? search,
+            DateOnly? from, DateOnly? to, int page)
+        {
+            const int pageSize = 50;
+            var vouchers = PostedDisbursements(brCode);
+            if (from is { } start)
+                vouchers = vouchers.Where(v => v.Voc_Date >= start.ToDateTime(TimeOnly.MinValue));
+            if (to is { } end)
+                vouchers = vouchers.Where(v => v.Voc_Date <= end.ToDateTime(TimeOnly.MaxValue));
+
+            var items = await PostedLoans(brCode, vouchers, search).Skip((page - 1) * pageSize).Take(pageSize + 1).ToListAsync();
+            var hasNext = items.Count > pageSize;
+            if (hasNext) items.RemoveAt(pageSize);
+            return new EcsDisbursementHistoryPageVM(items, hasNext);
+        }
+
+        public Task<List<EcsDisbursementHistoryItemVM>> GetPostedLoansAsync(decimal vocId, string brCode) =>
+            PostedLoans(brCode, PostedDisbursements(brCode).Where(v => v.Voc_Id == vocId)).ToListAsync();
 
         public async Task<DateTime?> GetOpenBusinessDayAsync(string brCode)
         {

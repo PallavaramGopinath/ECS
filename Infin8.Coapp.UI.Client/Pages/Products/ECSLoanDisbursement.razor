@@ -44,6 +44,21 @@ else
         <span class="ms-auto text-muted">Business day: <strong>@currentDate.ToString("dd-MM-yyyy")</strong></span>
     </div>
 
+    <div class="nav nav-pills gap-2 mb-3" aria-label="Loan disbursement views">
+        <button class="nav-link @(!showHistory ? "active" : null)" type="button" disabled="@busy"
+                aria-pressed="@(!showHistory)" @onclick="() => showHistory = false">Awaiting disbursement</button>
+        <button class="nav-link @(showHistory ? "active" : null)" type="button" disabled="@busy"
+                aria-pressed="@showHistory" @onclick="() => showHistory = true">Posted disbursements</button>
+    </div>
+
+    @if (showHistory)
+    {
+        <EcsDisbursementHistory />
+    }
+}
+
+@if (isReady && institution == InstitutionType.ECS && !showHistory)
+{
     @* ---------- Filter ---------- *@
     <div class="card border-0 shadow-sm mb-3">
         <div class="card-body">
@@ -111,7 +126,7 @@ else
                 <span><i class="bi bi-check-circle me-2"></i>Disbursed — voucher <strong>@lastResult.VocNo</strong></span>
                 <div class="ms-auto d-flex gap-2">
                     <button class="btn btn-sm btn-outline-secondary" @onclick="() => showPosted = true"><i class="bi bi-printer me-1"></i>Print documents</button>
-                    <a class="btn btn-sm btn-outline-secondary" href="/account-transaction-explorer">Saved vouchers</a>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => showHistory = true">Posted disbursements</button>
                     <button class="btn btn-sm btn-outline-secondary" @onclick="() => { lastResult = null; showPosted = false; }">Dismiss</button>
                 </div>
             </div>
@@ -452,6 +467,7 @@ else
     private bool showPreview;
     private EcsDisbursementResultVM? lastResult;
     private bool showPosted;
+    private bool showHistory;
 
     private string? alertMessage;
     private bool alertSuccess;

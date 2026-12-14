@@ -32,6 +32,13 @@ namespace Infin8.Coapp.BusinessLogic
         public Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode) =>
             _unitOfWork.EcsLoanDisbursement.GetPostedVoucherAsync(vocId, brCode);
 
+        public Task<EcsDisbursementHistoryPageVM> SearchPostedAsync(string brCode, string? search,
+            DateOnly? from, DateOnly? to, int page) =>
+            _unitOfWork.EcsLoanDisbursement.SearchPostedAsync(brCode, search, from, to, page);
+
+        public Task<List<EcsDisbursementHistoryItemVM>> GetPostedLoansAsync(decimal vocId, string brCode) =>
+            _unitOfWork.EcsLoanDisbursement.GetPostedLoansAsync(vocId, brCode);
+
         public Task<EcsNeftStatementVM?> GetNeftStatementAsync(decimal vocId, string brCode) =>
             _unitOfWork.EcsLoanDisbursement.GetNeftStatementAsync(vocId, brCode);
 
@@ -560,6 +567,16 @@ namespace Infin8.Coapp.BusinessLogic
                     SanctionId = sid, LoanId = loanId, LoanNo = loanNo, MemberNo = memNo, MemberName = memName,
                     LoanAmount = loanAmount, Net = net
                 });
+            }
+
+            if (alloc != null && neft is { Bank: EcsNeftBank.Tnsc })
+            {
+                var loansBySanction = result.Loans.ToDictionary(l => l.SanctionId);
+                var coveringRows = memberPayments.Zip(neft.Payments, (member, payment) =>
+                    member.SanctionIds.Select(id => new EcsTnscCoveringRowVM(payment.AccountNo, payment.Name,
+                        members.GetValueOrDefault(member.MemberId).PerNo, payment.MemberNo,
+                        (decimal)loansBySanction[id].Net, loansBySanction[id].LoanNo, payment.Ifsc)));
+                posting.NeftStatement = neft with { TnscCoveringRows = coveringRows.SelectMany(rows => rows).ToList() };
             }
 
             // 5.4 — one bank payment per member across all selected schemes

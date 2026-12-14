@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Infin8.Coapp.UI.Components;
+using Infin8.Coapp.UI.Reporting;
+using System.Globalization;
 
 namespace Infin8.Coapp.API.Controllers
 {
@@ -51,38 +53,80 @@ namespace Infin8.Coapp.API.Controllers
             var branch = UserContext().BrCode;
             if (!await IsEcsAsync(branch)) return Results.Forbid();
             var voucher = await _disbursementHandler.GetPostedVoucherAsync(vocId, branch);
-            if (voucher == null || voucher.Amount <= 0 || !voucher.HasReceipt || !voucher.HasPayment)
+            if (voucher == null || !HasIssuedVouchers(voucher))
                 return Results.Text("This posted disbursement voucher is unavailable.", statusCode: StatusCodes.Status404NotFound);
-            var amount = Math.Round((decimal)voucher.Amount, 2);
-            if (Math.Round(voucher.Total(true), 2) != amount || Math.Round(voucher.Total(false), 2) != amount)
+            if (!VoucherBalances(voucher))
                 return Results.Text("The posted voucher totals need review before printing.", statusCode: StatusCodes.Status409Conflict);
 
-            EcsNeftStatementVM? statement = null;
-            string? neftMessage = null;
-            var online = voucher.BankReferences.Where(b => b.BankMode == "O").ToList();
-            if (online.Count > 0 || voucher.Transactions.Any(t => t.Status == "NEFT"))
-            {
-                statement = await _disbursementHandler.GetNeftStatementAsync(vocId, branch);
-                if (statement == null)
-                    neftMessage = "This voucher has no saved NEFT statement. The receipt and payment vouchers are available below.";
-                else
-                {
-                    var posted = online.Select(b => Math.Round((decimal)b.Amount, 2));
-                    var instructions = statement.Payments.Select(p => p.Amount);
-                    var bankCredit = voucher.Transactions.Where(t => t.Status == "NEFT").Sum(t => (decimal)t.Voc_Rpt);
-                    if (!posted.SequenceEqual(instructions) || Math.Round(bankCredit, 2) != instructions.Sum()
-                        || online.Any(b => b.ChequeNo != statement.Reference || b.ChequeDate?.Date != statement.ValueDate))
-                    {
-                        statement = null;
-                        neftMessage = "The NEFT statement needs review because it differs from the posted bank entries.";
-                    }
-                }
-            }
+            var (statement, neftMessage) = await GetValidatedNeftAsync(voucher, branch);
             return new RazorComponentResult<PostedVoucherPrint>(new
             {
                 Voucher = voucher, SocietyName = await _generalHandler.GetSocietyName(branch),
-                NeftStatement = statement, NeftMessage = neftMessage
+                NeftStatement = statement, NeftMessage = neftMessage,
+                DisbursedLoans = await _disbursementHandler.GetPostedLoansAsync(vocId, branch)
             });
+        }
+
+        [HttpGet("DisbursementNeft/{vocId:decimal}/{format}")]
+        [Authorize(Roles = DisbursementRoles)]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IResult> DisbursementNeft(decimal vocId, string format)
+        {
+            var branch = UserContext().BrCode;
+            if (!await IsEcsAsync(branch)) return Results.Forbid();
+            if (format is not ("xlsx" or "csv" or "covering-letter")) return Results.NotFound();
+
+            var voucher = await _disbursementHandler.GetPostedVoucherAsync(vocId, branch);
+            if (voucher == null || !HasIssuedVouchers(voucher))
+                return Results.Text("This posted disbursement voucher is unavailable.", statusCode: StatusCodes.Status404NotFound);
+            if (!VoucherBalances(voucher))
+                return Results.Text("The posted voucher totals need review before exporting.", statusCode: StatusCodes.Status409Conflict);
+
+            var (statement, message) = await GetValidatedNeftAsync(voucher, branch);
+            if (statement is not { Bank: EcsNeftBank.Tnsc })
+                return Results.Text(message ?? "No TNSC Bank NEFT statement is available for this voucher.",
+                    statusCode: StatusCodes.Status404NotFound);
+
+            var id = vocId.ToString(CultureInfo.InvariantCulture);
+            return format switch
+            {
+                "xlsx" => Results.File(EcsTnscNeftExport.StatementExcel(statement), SingleSheetWorkbook.ContentType,
+                    $"TNSC-NEFT-{id}.xlsx"),
+                "csv" => Results.File(EcsTnscNeftExport.StatementCsv(statement), "text/csv; charset=utf-8",
+                    $"TNSC-NEFT-{id}.csv"),
+                _ => Results.File(EcsTnscNeftExport.CoveringExcel(statement, voucher.Voc_No, voucher.Voc_Date,
+                        await _disbursementHandler.GetPostedLoansAsync(vocId, branch)), SingleSheetWorkbook.ContentType,
+                    $"TNSC-NEFT-Covering-Letter-{id}.xlsx")
+            };
+        }
+
+        private static bool HasIssuedVouchers(PostedVoucherPrintVM voucher) =>
+            voucher.Amount > 0 && voucher.HasReceipt && voucher.HasPayment;
+
+        private static bool VoucherBalances(PostedVoucherPrintVM voucher)
+        {
+            var amount = Math.Round((decimal)voucher.Amount, 2);
+            return Math.Round(voucher.Total(true), 2) == amount && Math.Round(voucher.Total(false), 2) == amount;
+        }
+
+        private async Task<(EcsNeftStatementVM? Statement, string? Message)> GetValidatedNeftAsync(
+            PostedVoucherPrintVM voucher, string branch)
+        {
+            var online = voucher.BankReferences.Where(b => b.BankMode == "O").ToList();
+            if (online.Count == 0 && !voucher.Transactions.Any(t => t.Status == "NEFT")) return (null, null);
+
+            var statement = await _disbursementHandler.GetNeftStatementAsync(voucher.Voc_Id, branch);
+            if (statement == null) return (null, "This voucher has no saved NEFT statement.");
+
+            var posted = online.Select(b => Math.Round((decimal)b.Amount, 2));
+            var instructions = statement.Payments.Select(p => p.Amount);
+            var bankCredit = voucher.Transactions.Where(t => t.Status == "NEFT").Sum(t => (decimal)t.Voc_Rpt);
+            if (online.Count == 0 || !posted.SequenceEqual(instructions) || Math.Round(bankCredit, 2) != instructions.Sum()
+                || online.Any(b => b.ChequeNo != statement.Reference || b.ChequeDate?.Date != statement.ValueDate)
+                || (statement.TnscCoveringRows is { } rows && rows.Sum(r => r.NetAmount) != instructions.Sum()))
+                return (null, "The NEFT statement needs review because it differs from the posted bank entries.");
+
+            return (statement, null);
         }
 
         // ----- context helpers -----
@@ -283,6 +327,19 @@ namespace Infin8.Coapp.API.Controllers
         }
 
         // ----- disbursement (spec 10) -----
+
+        [HttpGet("DisbursementHistory")]
+        [Authorize(Roles = DisbursementRoles)]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<EcsDisbursementHistoryPageVM>> DisbursementHistory(
+            string? search, DateOnly? from, DateOnly? to, int page = 1)
+        {
+            var branch = UserContext().BrCode;
+            if (!await IsEcsAsync(branch)) return Forbid();
+            if (from > to) return BadRequest("The start date must be on or before the end date.");
+            if (page < 1 || page > int.MaxValue / 50) return BadRequest("Invalid page number.");
+            return Ok(await _disbursementHandler.SearchPostedAsync(branch, search, from, to, page));
+        }
 
         /// <summary>Bank ledgers (map_banks) of the caller's branch for the disbursement payment panel.</summary>
         [HttpGet]

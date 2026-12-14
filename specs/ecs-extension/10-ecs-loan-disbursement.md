@@ -502,3 +502,19 @@ constructed postings in memory; no banking entries were committed.
   beneficiary details and amounts. From the
   Account Transaction Explorer, open the posted voucher and choose **Print disbursement documents**.
   Older vouchers remain printable and may have no saved NEFT statement.
+
+### 13.5 Posted disbursement history and TNSC downloads
+
+- **Posted disbursements** on the ECS Loan Disbursement page shows one row per completed sanction.
+  Admin and Checker can search their branch by member name, member or personnel number, sanction ID,
+  loan number, voucher number or payment reference, with an optional posting date range.
+  **View and print** opens the entire posted batch with its loan amounts, recoverables, net payments,
+  and the issued receipt and payment copies.
+- The posted TNSC voucher provides a 13-column NEFT statement as Excel and CSV. Both are generated
+  from the saved bank payment instructions, with one row per borrower. The covering letter workbook
+  includes a **Bank Net** attachment with one line per loan, including personnel and member numbers,
+  net amount, bill number (the posted loan number), and IFSC. Both downloads reconcile to the bank
+  payments on the voucher.
+- New TNSC vouchers save the attachment details in the existing NEFT statement JSON. Earlier saved
+  statements use the original bank details and recover bill details from the posted loans when the
+  member number and amount match. No new database setup is needed where the NEFT table already exists.

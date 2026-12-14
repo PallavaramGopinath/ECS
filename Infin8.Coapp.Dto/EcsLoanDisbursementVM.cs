@@ -87,4 +87,14 @@ namespace Infin8.Coapp.Dto
         public string? VocNo { get; set; }
         public List<EcsDisbursedLoanVM> Loans { get; set; } = new();
     }
+
+    public sealed record EcsDisbursementHistoryItemVM(decimal VocId, string? VoucherNo, DateTime PostedDate,
+        decimal SanctionId, string? MemberNo, string? PerNo, string? MemberName, string? LoanNo, string? Scheme,
+        double LoanAmount, double RecoverableAmount, string? BankMode, string? PaymentReference)
+    {
+        public double NetPaid => Math.Round(LoanAmount - RecoverableAmount, 2);
+        public string? PaymentMode => BankMode switch { "C" => "Cheque", "O" => "NEFT", _ => null };
+    }
+
+    public sealed record EcsDisbursementHistoryPageVM(List<EcsDisbursementHistoryItemVM> Items, bool HasNext);
 }

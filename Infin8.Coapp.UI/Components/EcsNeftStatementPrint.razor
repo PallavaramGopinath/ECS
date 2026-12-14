@@ -1,8 +1,21 @@
 @using Infin8.Coapp.Dto
+@using Infin8.Coapp.UI.Reporting
 @using System.Globalization
 
 @if (Statement.Bank == EcsNeftBank.Tnsc)
 {
+    <article class="neft-sheet">
+        <header><strong>@SocietyName</strong><span>@VoucherDate.ToString("dd MMM yyyy", India)</span></header>
+        <h1>TNSC Bank NEFT covering letter</h1>
+        <p>To the Branch Manager, TNSC Bank</p>
+        <p>Please debit our account and remit the amounts in the attached NEFT schedule.</p>
+        <div>Remitter <strong>@Statement.Remitter</strong></div>
+        <div>Remitter’s account no. <strong>@Statement.AccountNo</strong></div>
+        <div>@Batch</div>
+        <div>@Instrument</div>
+        <div>@Statement.Payments.Count beneficiaries · Total <strong>₹@Money(Statement.Payments.Sum(p => p.Amount))</strong></div>
+        <footer><span>Authorised signature</span></footer>
+    </article>
     <article class="neft-sheet tnsc-sheet">
         <header><strong>@SocietyName</strong><span>@Batch</span></header>
         <h1>TNSC Bank NEFT statement</h1>
@@ -11,7 +24,7 @@
             <table>
                 <thead>
                     <tr>
-                        @foreach (var column in TnscColumns)
+                        @foreach (var column in EcsTnscNeftExport.StatementColumns)
                         {
                             <th scope="col">@column</th>
                         }
@@ -64,10 +77,6 @@ else
     [Parameter] public DateTime VoucherDate { get; set; }
 
     private static readonly CultureInfo India = CultureInfo.GetCultureInfo("en-IN");
-    private static readonly string[] TnscColumns = ["Account No", "Amount", "Beneficiary Account No", "SL No",
-        "Commission", "IFS Code", "Sender Name", "Sender Narration", "Beneficiary Name",
-        "Receiver Narration", "Sender Type", "Receiver Type", "E Mail Id"];
-
     private string Batch => $"Voucher {VoucherNumber} · {VoucherDate:dd-MM-yyyy}";
     private string Instrument => $"Payment reference {Statement.Reference} · Value date {Statement.ValueDate:dd-MM-yyyy}";
     private static string Money(decimal amount) => amount.ToString("N2", India);

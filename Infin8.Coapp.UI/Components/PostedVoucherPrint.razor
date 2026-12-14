@@ -11,6 +11,8 @@
         body { margin: 0; padding: 1rem; color: #17212b; background: #f4f6f8; font: 1rem/1.45 system-ui, sans-serif; }
         main { max-width: 48rem; margin: auto; }
         button { padding: .6rem 1rem; font: inherit; cursor: pointer; }
+        .document-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1rem; }
+        .document-actions a { color: #174c77; text-underline-offset: .18em; }
         article { background: white; padding: clamp(1rem, 4vw, 2rem); margin: 1rem 0; border: 1px solid #b1b9c1; }
         header, footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
         h1 { font-size: 1.4rem; margin: .8rem 0 .25rem; }
@@ -36,7 +38,7 @@
         @@media print {
             body, article { background: white; padding: 0; margin: 0; }
             main { max-width: none; }
-            button, .neft-notice { display: none; }
+            .document-actions, .neft-notice { display: none; }
             article { border: none; }
             .with-neft > article:not(.neft-sheet) { max-width: none; }
             article + article { break-before: page; }
@@ -51,10 +53,49 @@
 </head>
 <body>
     <main class="@(NeftStatement == null ? null : "with-neft")">
-        <button type="button" onclick="window.print()">@(NeftStatement == null ? "Print customer and audit copies" : "Print vouchers and NEFT documents")</button>
+        <div class="document-actions">
+            <button type="button" onclick="window.print()">@(DisbursedLoans.Count > 0 ? "Print disbursement documents" : "Print customer and audit copies")</button>
+            @if (NeftStatement?.Bank == EcsNeftBank.Tnsc)
+            {
+                <a href="@NeftDownload("xlsx")" download>NEFT statement (Excel)</a>
+                <a href="@NeftDownload("csv")" download>NEFT statement (CSV)</a>
+                <a href="@NeftDownload("covering-letter")" download>Covering letter and attachment (Excel)</a>
+            }
+        </div>
         @if (NeftMessage != null)
         {
             <p class="neft-notice" role="status">@NeftMessage</p>
+        }
+        @if (DisbursedLoans.Count > 0)
+        {
+            <article class="neft-sheet">
+                <header><strong>@SocietyName</strong><span>@Voucher.Voc_Date.ToString("dd MMM yyyy", India)</span></header>
+                <h1>Loan disbursement details</h1>
+                <div>Voucher @Voucher.Voc_No</div>
+                <p>@DisbursedLoans[0].PaymentMode @DisbursedLoans[0].PaymentReference</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Sanction ID</th><th>Member</th><th>Loan No</th><th>Scheme</th>
+                                <th class="amount">Loan amount (₹)</th><th class="amount">Recoverable (₹)</th><th class="amount">Net paid (₹)</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var loan in DisbursedLoans)
+                            {
+                                <tr><td>@loan.SanctionId</td><td>@loan.MemberNo @loan.MemberName</td><td>@loan.LoanNo</td>
+                                    <td>@loan.Scheme</td><td class="amount">@Money((decimal)loan.LoanAmount)</td>
+                                    <td class="amount">@Money((decimal)loan.RecoverableAmount)</td><td class="amount">@Money((decimal)loan.NetPaid)</td></tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr class="total"><th colspan="4" scope="row">Total</th>
+                                <td class="amount">@Money(DisbursedLoans.Sum(l => (decimal)l.LoanAmount))</td>
+                                <td class="amount">@Money(DisbursedLoans.Sum(l => (decimal)l.RecoverableAmount))</td>
+                                <td class="amount">@Money(DisbursedLoans.Sum(l => (decimal)l.NetPaid))</td></tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </article>
         }
         @foreach (var copy in new[] { "Customer copy", "Office audit copy" })
         {
@@ -117,6 +158,7 @@
     [Parameter] public string? SocietyName { get; set; }
     [Parameter] public EcsNeftStatementVM? NeftStatement { get; set; }
     [Parameter] public string? NeftMessage { get; set; }
+    [Parameter] public IReadOnlyList<EcsDisbursementHistoryItemVM> DisbursedLoans { get; set; } = [];
 
     [Parameter] public VoucherSide? Side { get; set; }
 
@@ -130,6 +172,8 @@
     }
 
     private string? Number(VoucherSide side) => side == VoucherSide.Receipt ? Voucher.Voc_Rpt_No : Voucher.Voc_Pmt_No;
+    private string NeftDownload(string format) =>
+        FormattableString.Invariant($"/api/loansanction/DisbursementNeft/{Voucher.Voc_Id}/{format}");
 
     private static readonly CultureInfo India = CultureInfo.GetCultureInfo("en-IN");
     private static string Money(decimal value) => value.ToString("N2", India);

@@ -8,6 +8,8 @@ namespace Infin8.Coapp.Repository
     {
         Task<List<EcsBankLedgerVM>> GetBankLedgersAsync(string brCode);
         Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode);
+        Task<EcsDisbursementHistoryPageVM> SearchPostedAsync(string brCode, string? search, DateOnly? from, DateOnly? to, int page);
+        Task<List<EcsDisbursementHistoryItemVM>> GetPostedLoansAsync(decimal vocId, string brCode);
         Task<Society_NEFT?> GetNeftRemitterAsync(decimal bankLedId, string brCode);
         Task<List<EcsNeftBeneficiaryVM>> GetNeftBeneficiariesAsync(IEnumerable<decimal> memberIds, string brCode);
         Task<bool> HasNeftStatementStorageAsync();
