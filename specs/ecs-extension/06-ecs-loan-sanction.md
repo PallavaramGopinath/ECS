@@ -222,11 +222,13 @@ with the current recoverables. *Get Recoverables* repeats that calculation after
 Assets shows **Required Share Capital** as the additional member contribution:
 `max(0, rounded new-loan share target − existing member share capital)`. The target uses
 `map_general.sharecapitalpercentageonloanos`. Member and surety shortfalls are evaluated
-independently against the same target. Previous-loan instalments refer to the most recent valid
-loan for this branch, member and scheme through the business day, including a closed loan.
-Completed counts monthly due dates from the first principal due date through the earliest of the
-business day, final due date and closure. Recovered is collected principal divided by the loan's
-instalment amount, rounded to the nearest integer as in WinForms.
+independently against the same target. Instalments Completed uses the most recent valid, open loan
+for the selected member and scheme in the branch with positive principal outstanding through the
+business day. Outstanding principal is posted disbursements less posted principal collections.
+The count runs from the first principal due date through the earlier of the business day and final
+due date. It is zero when no qualifying loan exists. Instalments Recovered uses the most recent
+valid loan for the same member, scheme and branch, including a closed loan. It is collected
+principal divided by the loan's instalment amount, rounded to the nearest integer as in WinForms.
 
 ### 3.2 Instalment amount (`LoanService.GetLoanInstalmentAmount`)
 ```
