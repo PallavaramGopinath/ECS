@@ -3,14 +3,17 @@ namespace Infin8.Coapp.Dto
     /// <summary>What the ECS Loan Disbursement page posts (spec 10 §6). Context comes from claims, never the body.</summary>
     public class EcsDisbursementRequestVM
     {
+        // The shared reference is also saved in loan_disb.socdisbcheque_no.
+        public const int InstrumentNoMaxLength = 20;
         public List<decimal> SanctionIds { get; set; } = new();
         /// <summary>"C" cheque, "N" NEFT.</summary>
         public string Mode { get; set; } = "C";
         public decimal BankLedId { get; set; }
         public string InstrumentNo { get; set; } = "";
         public DateTime InstrumentDate { get; set; }
-        /// <summary>Beneficiary bank name typed for NEFT.</summary>
+        /// <summary>Remitting bank used for the NEFT statement.</summary>
         public string? BankName { get; set; }
+        public string? RemitterAccountNo { get; set; }
         public string? Narration { get; set; }
     }
 
@@ -18,6 +21,8 @@ namespace Infin8.Coapp.Dto
     {
         public decimal LedId { get; set; }
         public string? LedName { get; set; }
+        public string? NeftBankName { get; set; }
+        public string? RemitterAccountNo { get; set; }
     }
 
     /// <summary>One fin_voucher_trn line as previewed.</summary>

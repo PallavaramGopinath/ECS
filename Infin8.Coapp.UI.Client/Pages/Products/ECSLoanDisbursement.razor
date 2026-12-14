@@ -7,7 +7,7 @@
 @using System.Globalization
 @using System.Net
 @rendermode InteractiveWebAssembly
-@attribute [Authorize(Roles = "Admin,Maker,Checker")]
+@attribute [Authorize(Roles = "Admin,Checker")]
 @inject HttpClient _httpClient
 @inject IJSRuntime JSRuntime
 @inject AuthenticationStateProvider AuthenticationStateProvider
@@ -110,7 +110,7 @@ else
             <div class="card-header bg-success-subtle d-flex align-items-center">
                 <span><i class="bi bi-check-circle me-2"></i>Disbursed — voucher <strong>@lastResult.VocNo</strong></span>
                 <div class="ms-auto d-flex gap-2">
-                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => showPosted = true"><i class="bi bi-printer me-1"></i>Print Voucher</button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => showPosted = true"><i class="bi bi-printer me-1"></i>Print documents</button>
                     <a class="btn btn-sm btn-outline-secondary" href="/account-transaction-explorer">Saved vouchers</a>
                     <button class="btn btn-sm btn-outline-secondary" @onclick="() => { lastResult = null; showPosted = false; }">Dismiss</button>
                 </div>
@@ -228,14 +228,15 @@ else
                 </div>
                 <div class="col-md-5">
                     <label class="form-label small text-muted mb-1" for="bankLed">Bank ledger</label>
-                    <select id="bankLed" class="form-select form-select-sm" @bind="bankLedId" disabled="@busy">
+                    <select id="bankLed" class="form-select form-select-sm" @bind="bankLedId" @bind:after="ApplyBankDefaults" disabled="@busy">
                         @if (bankLedgers.Count == 0) { <option value="0">— no bank ledgers —</option> }
                         @foreach (var b in bankLedgers) { <option value="@b.LedId">@b.LedName</option> }
                     </select>
                 </div>
                 <div class="col-md-2">
                     <label class="form-label small text-muted mb-1" for="instNo">@(payMode == "C" ? "Cheque No" : "NEFT Ref")</label>
-                    <input id="instNo" class="form-control form-control-sm" maxlength="50" @bind="instrumentNo" disabled="@busy" />
+                    <input id="instNo" class="form-control form-control-sm" maxlength="@EcsDisbursementRequestVM.InstrumentNoMaxLength"
+                           @bind="instrumentNo" @bind:event="oninput" disabled="@busy" />
                 </div>
                 <div class="col-md-2">
                     <label class="form-label small text-muted mb-1" for="instDate">@(payMode == "C" ? "Cheque Date" : "Value Date")</label>
@@ -246,20 +247,31 @@ else
                 {
                     <div class="col-md-4">
                         <label class="form-label small text-muted mb-1" for="neftBank">Bank name (NEFT)</label>
-                        <input id="neftBank" class="form-control form-control-sm" maxlength="100" @bind="neftBankName" disabled="@busy" />
+                        <select id="neftBank" class="form-select form-select-sm" @bind="neftBankName" disabled="@(busy || LedgerNeftBank != null)">
+                            <option value="">Select the remitting bank</option>
+                            <option value="TNSC Bank">TNSC Bank</option>
+                            <option value="State Bank of India">State Bank of India</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small text-muted mb-1" for="remitterAccount">Society remitter account no.</label>
+                        <input id="remitterAccount" class="form-control form-control-sm" maxlength="50"
+                               @bind="remitterAccount" @bind:event="oninput" readonly="@HasConfiguredAccount" disabled="@busy" />
                     </div>
                 }
                 <div class="col">
                     <label class="form-label small text-muted mb-1" for="narr">Narration</label>
-                    <input id="narr" class="form-control form-control-sm" maxlength="200" @bind="narration" disabled="@busy" />
+                    <input id="narr" class="form-control form-control-sm" maxlength="200"
+                           @bind="narration" @bind:event="oninput" disabled="@busy" />
                 </div>
             </div>
-            <div class="d-flex justify-content-end gap-2 mt-3">
-                <button class="btn btn-outline-primary" @onclick="PreviewAsync" disabled="@(busy || selected.Count == 0)">
-                    <i class="bi bi-receipt me-1"></i>Preview Voucher
-                </button>
-                <button class="btn btn-success" @onclick="DisburseAsync" disabled="@(busy || !CanDisburse)"
-                        title="@(CanDisburse ? "" : "Preview the voucher first")">
+            @if (paymentError != null)
+            {
+                <div class="alert alert-danger mt-3 mb-0" role="alert">@paymentError</div>
+            }
+            <div class="d-flex align-items-center justify-content-end gap-2 mt-3">
+                <span class="text-muted small">Review the voucher before posting.</span>
+                <button class="btn btn-success" @onclick="PreviewAsync" disabled="@(busy || selected.Count == 0)">
                     @if (busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
                     <i class="bi bi-send-check me-1"></i>Disburse
                 </button>
@@ -274,11 +286,11 @@ else
         <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true">
             <div class="modal-dialog modal-xl"><div class="modal-content">
                 <div class="modal-header">
-                    <h6 class="modal-title">Posted receipt and payment vouchers — @lastResult.VocNo</h6>
+                    <h6 class="modal-title">Disbursement documents — @lastResult.VocNo</h6>
                     <button type="button" class="btn-close" @onclick="CloseVoucher"></button>
                 </div>
                 <div class="modal-body">
-                    <iframe title="Printable receipt and payment vouchers" src="@($"api/loansanction/DisbursementVoucher/{lastResult.VocId}")" style="width:100%;height:65vh;border:0"></iframe>
+                    <iframe title="Printable disbursement documents" src="@($"api/loansanction/DisbursementVoucher/{lastResult.VocId}")" style="width:100%;height:65vh;border:0"></iframe>
                 </div>
                 <div class="modal-footer"><button class="btn btn-secondary" @onclick="CloseVoucher">Close</button></div>
             </div></div>
@@ -294,7 +306,7 @@ else
             <div class="modal-dialog modal-xl modal-dialog-scrollable">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h6 class="modal-title">Voucher preview</h6>
+                        <h6 class="modal-title">Review disbursement voucher</h6>
                         <button type="button" class="btn-close" @onclick="CloseVoucher"></button>
                     </div>
                     <div class="modal-body">
@@ -314,7 +326,7 @@ else
 
                         @* Inline styles only: this element is copied into a bare print frame without Bootstrap. *@
                         <div id="disbVoucherPrint" style="font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#000">
-                            <div style="text-align:center;font-weight:bold;font-size:14px">ECS Loan Disbursement Voucher</div>
+                            <div style="text-align:center;font-weight:bold;font-size:14px">Draft ECS Loan Disbursement Voucher</div>
                             <div style="display:flex;justify-content:space-between;margin:6px 0 10px">
                                 <span>Voucher No: <b>(on save)</b></span>
                                 <span>Date: <b>@shown.VoucherDate.ToString("dd-MM-yyyy")</b></span>
@@ -361,6 +373,10 @@ else
                             </table>
 
                             <div style="font-weight:bold;margin:14px 0 4px">Bank payments — @shown.BankLedgerName</div>
+                            @if (payMode == "N" && !string.IsNullOrEmpty(remitterAccount))
+                            {
+                                <p>@neftBankName · Society account ending @remitterAccount[^Math.Min(remitterAccount.Length, 4)..]</p>
+                            }
                             <table style="width:100%;border-collapse:collapse">
                                 <thead>
                                     <tr><th style="@Th">Sanction</th><th style="@Th">Member</th><th style="@Th">Instrument</th><th style="@ThR">Amount</th></tr>
@@ -384,8 +400,8 @@ else
                         </div>
                     </div>
                     <div class="modal-footer">
-                        <button class="btn btn-outline-secondary" @onclick="PrintVoucherAsync"><i class="bi bi-printer me-1"></i>Print</button>
-                        <button class="btn btn-success" @onclick="DisburseAsync" disabled="@(busy || !CanDisburse)"><i class="bi bi-send-check me-1"></i>Disburse</button>
+                        <button class="btn btn-outline-secondary" @onclick="PrintVoucherAsync"><i class="bi bi-printer me-1"></i>Print draft</button>
+                        <button class="btn btn-success" @onclick="DisburseAsync" disabled="@(busy || !CanDisburse)"><i class="bi bi-send-check me-1"></i>Confirm and disburse</button>
                         <button class="btn btn-outline-secondary" @onclick="CloseVoucher">Close</button>
                     </div>
                 </div>
@@ -426,6 +442,8 @@ else
     private string instrumentNo = "";
     private DateTime? instrumentDate;
     private string? neftBankName;
+    private string? remitterAccount;
+    private string? paymentError;
     private string narration = "ECS Loan Disbursement";
 
     // Preview / result
@@ -442,6 +460,10 @@ else
     private static readonly CultureInfo IndianCulture = CreateIndianCulture();
 
     private List<EcsSanctionListItemVM> SelectedRows => sanctions.Where(s => selected.Contains(s.LoanSanction_Id)).ToList();
+    private EcsBankLedgerVM? SelectedBank => bankLedgers.FirstOrDefault(b => b.LedId == bankLedId);
+    private EcsNeftBank? LedgerNeftBank =>
+        EcsNeftBanks.FromName(SelectedBank?.NeftBankName) ?? EcsNeftBanks.FromName(SelectedBank?.LedName);
+    private bool HasConfiguredAccount => !string.IsNullOrWhiteSpace(SelectedBank?.RemitterAccountNo);
 
     /// <summary>Disburse needs a clean preview of exactly the current selection and payment fields.</summary>
     private bool CanDisburse => preview is { IsValid: true } && previewKey != null && previewKey == RequestKey(BuildRequest());
@@ -535,6 +557,7 @@ else
         {
             bankLedgers = await _httpClient.GetFromJsonAsync<List<EcsBankLedgerVM>>("api/loansanction/DisbursementBankLedgers") ?? new();
             if (bankLedgers.Count > 0 && bankLedgers.All(b => b.LedId != bankLedId)) bankLedId = bankLedgers[0].LedId;
+            ApplyBankDefaults();
         }
         catch (Exception ex)
         {
@@ -565,6 +588,12 @@ else
     {
         payMode = m;
         payModeTouched = true;
+    }
+
+    private void ApplyBankDefaults()
+    {
+        neftBankName = LedgerNeftBank is { } bank ? EcsNeftBanks.Name(bank) : "";
+        remitterAccount = SelectedBank?.RemitterAccountNo?.Trim();
     }
 
     private async Task ViewAsync(decimal sanctionId)
@@ -608,12 +637,13 @@ else
         InstrumentNo = instrumentNo?.Trim() ?? "",
         InstrumentDate = instrumentDate ?? DateTime.MinValue,
         BankName = payMode == "N" ? neftBankName?.Trim() : null,
+        RemitterAccountNo = payMode == "N" ? remitterAccount?.Trim() : null,
         Narration = narration?.Trim()
     };
 
     private static string RequestKey(EcsDisbursementRequestVM r) =>
         string.Join(",", r.SanctionIds.OrderBy(i => i)) + "|" + r.Mode + "|" + r.BankLedId + "|" + r.InstrumentNo
-        + "|" + r.InstrumentDate.ToString("yyyyMMdd") + "|" + r.BankName + "|" + r.Narration;
+        + "|" + r.InstrumentDate.ToString("yyyyMMdd") + "|" + r.BankName + "|" + r.RemitterAccountNo + "|" + r.Narration;
 
     private string? ClientCheck(EcsDisbursementRequestVM r)
     {
@@ -622,15 +652,20 @@ else
         if (string.IsNullOrWhiteSpace(r.InstrumentNo)) return payMode == "C" ? "Enter the cheque no." : "Enter the NEFT reference.";
         if (r.InstrumentDate == DateTime.MinValue) return "Enter the cheque / NEFT date.";
         if (r.InstrumentDate.Date > currentDate) return "Cheque / NEFT date cannot be after the business day.";
+        if (r.Mode == "N" && string.IsNullOrWhiteSpace(r.BankName)) return "Select the remitting bank for NEFT.";
+        if (r.Mode == "N" && string.IsNullOrWhiteSpace(r.RemitterAccountNo)) return "Enter the society's remitter account number.";
         return null;
     }
 
     private async Task PreviewAsync()
     {
+        if (busy) return;
         alertMessage = null;
+        paymentError = null;
+        previewKey = null;
         var req = BuildRequest();
         var problem = ClientCheck(req);
-        if (problem != null) { ShowAlert(false, problem); return; }
+        if (problem != null) { paymentError = problem; return; }
 
         busy = true;
         try
@@ -638,7 +673,7 @@ else
             var response = await _httpClient.PostAsJsonAsync("api/loansanction/DisbursementPreview", req);
             if (!response.IsSuccessStatusCode)
             {
-                ShowAlert(false, (await ReadMessageAsync(response)) ?? "Preview failed.");
+                paymentError = (await ReadMessageAsync(response)) ?? "Voucher review failed.";
                 return;
             }
             preview = await response.Content.ReadFromJsonAsync<EcsDisbursementPreviewVM>();
@@ -647,7 +682,7 @@ else
         }
         catch (Exception ex)
         {
-            ShowAlert(false, "Preview failed: " + ex.Message);
+            paymentError = "Voucher review failed: " + ex.Message;
         }
         finally
         {
@@ -657,13 +692,8 @@ else
 
     private async Task DisburseAsync()
     {
-        if (!CanDisburse || preview == null) return;
+        if (busy || !CanDisburse) return;
         var req = BuildRequest();
-        var modeText = req.Mode == "C" ? "cheque" : "NEFT";
-        var prompt = $"Disburse {req.SanctionIds.Count} loan(s), Rs.{F(preview.TotalLoan)} (net Rs.{F(preview.TotalNet)}) "
-                     + $"by {modeText} {req.InstrumentNo}?\nThis cannot be undone from the screen.";
-        if (!await JSRuntime.InvokeAsync<bool>("confirm", prompt)) return;
-
         busy = true;
         alertMessage = null;
         try
@@ -682,6 +712,7 @@ else
                 selected.Clear();
                 payModeTouched = false;
                 instrumentNo = "";
+                ApplyBankDefaults();
                 busy = false;
                 await LoadListAsync();
                 ShowAlert(true, result.Message ?? "Disbursed.");
@@ -692,7 +723,7 @@ else
                 previewKey = null;
                 var reasons = result?.Reasons is { Count: > 0 } ? result.Reasons
                     : new List<string> { result?.Message ?? (response.StatusCode == HttpStatusCode.Forbidden
-                        ? "ECS Loan Disbursement is available only to ECS societies."
+                        ? "Disbursement requires an Admin or Checker in an ECS society."
                         : $"Disbursement failed ({(int)response.StatusCode}).") };
                 ShowAlert(false, reasons);
             }
@@ -725,7 +756,7 @@ else
     private static async Task<string?> ReadMessageAsync(HttpResponseMessage response)
     {
         if (response.StatusCode == HttpStatusCode.Forbidden)
-            return "ECS Loan Disbursement is available only to ECS societies.";
+            return "Disbursement requires an Admin or Checker in an ECS society.";
         try
         {
             var r = await response.Content.ReadFromJsonAsync<SanctionSaveResultVM>();

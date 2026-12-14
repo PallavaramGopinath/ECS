@@ -20,6 +20,7 @@ namespace Infin8.Coapp.API.Controllers
     public class LoanSanctionController : ControllerBase
     {
         private const string OfficeNoteReportName = "Loan Sanction Office Note";
+        private const string DisbursementRoles = "Admin,Checker";
 
         readonly IEcsLoanSanctionHandler _sanctionHandler;
         readonly IEcsLoanDisbursementHandler _disbursementHandler;
@@ -43,6 +44,7 @@ namespace Infin8.Coapp.API.Controllers
         }
 
         [HttpGet("DisbursementVoucher/{vocId:decimal}")]
+        [Authorize(Roles = DisbursementRoles)]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<IResult> DisbursementVoucher(decimal vocId)
         {
@@ -54,9 +56,32 @@ namespace Infin8.Coapp.API.Controllers
             var amount = Math.Round((decimal)voucher.Amount, 2);
             if (Math.Round(voucher.Total(true), 2) != amount || Math.Round(voucher.Total(false), 2) != amount)
                 return Results.Text("The posted voucher totals need review before printing.", statusCode: StatusCodes.Status409Conflict);
+
+            EcsNeftStatementVM? statement = null;
+            string? neftMessage = null;
+            var online = voucher.BankReferences.Where(b => b.BankMode == "O").ToList();
+            if (online.Count > 0 || voucher.Transactions.Any(t => t.Status == "NEFT"))
+            {
+                statement = await _disbursementHandler.GetNeftStatementAsync(vocId, branch);
+                if (statement == null)
+                    neftMessage = "This voucher has no saved NEFT statement. The receipt and payment vouchers are available below.";
+                else
+                {
+                    var posted = online.Select(b => Math.Round((decimal)b.Amount, 2));
+                    var instructions = statement.Payments.Select(p => p.Amount);
+                    var bankCredit = voucher.Transactions.Where(t => t.Status == "NEFT").Sum(t => (decimal)t.Voc_Rpt);
+                    if (!posted.SequenceEqual(instructions) || Math.Round(bankCredit, 2) != instructions.Sum()
+                        || online.Any(b => b.ChequeNo != statement.Reference || b.ChequeDate?.Date != statement.ValueDate))
+                    {
+                        statement = null;
+                        neftMessage = "The NEFT statement needs review because it differs from the posted bank entries.";
+                    }
+                }
+            }
             return new RazorComponentResult<PostedVoucherPrint>(new
             {
-                Voucher = voucher, SocietyName = await _generalHandler.GetSocietyName(branch)
+                Voucher = voucher, SocietyName = await _generalHandler.GetSocietyName(branch),
+                NeftStatement = statement, NeftMessage = neftMessage
             });
         }
 
@@ -262,6 +287,8 @@ namespace Infin8.Coapp.API.Controllers
         /// <summary>Bank ledgers (map_banks) of the caller's branch for the disbursement payment panel.</summary>
         [HttpGet]
         [Route("DisbursementBankLedgers")]
+        [Authorize(Roles = DisbursementRoles)]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<ActionResult<List<EcsBankLedgerVM>>> DisbursementBankLedgers()
         {
             var brCode = UserContext().BrCode;
@@ -272,6 +299,7 @@ namespace Infin8.Coapp.API.Controllers
         /// <summary>Builds and validates the disbursement voucher without saving anything.</summary>
         [HttpPost]
         [Route("DisbursementPreview")]
+        [Authorize(Roles = DisbursementRoles)]
         public async Task<ActionResult<EcsDisbursementPreviewVM>> DisbursementPreview([FromBody] EcsDisbursementRequestVM request)
         {
             var ctx = UserContext();
@@ -289,6 +317,7 @@ namespace Infin8.Coapp.API.Controllers
         /// <summary>Disburses the selected sanctions in one transaction (all or none).</summary>
         [HttpPost]
         [Route("Disburse")]
+        [Authorize(Roles = DisbursementRoles)]
         public async Task<ActionResult<EcsDisbursementResultVM>> Disburse([FromBody] EcsDisbursementRequestVM request)
         {
             var ctx = UserContext();

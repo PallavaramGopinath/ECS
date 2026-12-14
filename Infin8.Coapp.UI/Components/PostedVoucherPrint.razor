@@ -21,20 +21,41 @@
         .total { font-weight: bold; }
         footer { margin-top: 3rem; }
         footer span { border-top: 1px solid; padding-top: .2rem; }
+        main.with-neft { max-width: 84rem; }
+        .with-neft > article:not(.neft-sheet) { max-width: 48rem; margin-inline: auto; }
+        .neft-sheet .table-wrap { overflow-x: auto; }
+        .neft-sheet th, .neft-sheet td { padding: .2rem .35rem; overflow-wrap: break-word; }
+        .neft-sheet th { overflow-wrap: normal; }
+        .neft-sheet .bank-code { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .neft-sheet .neft-email { min-width: 7rem; overflow-wrap: anywhere; }
+        .tnsc-sheet { font-size: .8rem; }
+        .neft-notice { background: #fff3cd; padding: .65rem; }
         @@page { margin: 16mm; }
+        @@page neft-landscape { size: A4 landscape; margin: 10mm; }
+        @@page neft-portrait { size: A4 portrait; margin: 16mm; }
         @@media print {
             body, article { background: white; padding: 0; margin: 0; }
             main { max-width: none; }
-            button { display: none; }
+            button, .neft-notice { display: none; }
             article { border: none; }
+            .with-neft > article:not(.neft-sheet) { max-width: none; }
             article + article { break-before: page; }
             tr, footer { break-inside: avoid; }
+            .tnsc-sheet { page: neft-landscape; font-size: 8.5pt; }
+            .neft-sheet:not(.tnsc-sheet) { page: neft-portrait; }
+            .neft-sheet:not(.tnsc-sheet) table { font-size: 9pt; }
+            .neft-sheet .table-wrap { overflow: visible; }
+            .neft-sheet tfoot { display: table-row-group; }
         }
     </style>
 </head>
 <body>
-    <main>
-        <button type="button" onclick="window.print()">Print customer and audit copies</button>
+    <main class="@(NeftStatement == null ? null : "with-neft")">
+        <button type="button" onclick="window.print()">@(NeftStatement == null ? "Print customer and audit copies" : "Print vouchers and NEFT documents")</button>
+        @if (NeftMessage != null)
+        {
+            <p class="neft-notice" role="status">@NeftMessage</p>
+        }
         @foreach (var copy in new[] { "Customer copy", "Office audit copy" })
         {
             @foreach (var side in IssuedSides)
@@ -82,6 +103,11 @@
                 </article>
             }
         }
+        @if (NeftStatement != null)
+        {
+            <EcsNeftStatementPrint Statement="NeftStatement" SocietyName="@SocietyName"
+                                   VoucherNumber="@Voucher.Voc_No" VoucherDate="Voucher.Voc_Date" />
+        }
     </main>
 </body>
 </html>
@@ -89,6 +115,8 @@
 @code {
     [Parameter, EditorRequired] public PostedVoucherPrintVM Voucher { get; set; } = default!;
     [Parameter] public string? SocietyName { get; set; }
+    [Parameter] public EcsNeftStatementVM? NeftStatement { get; set; }
+    [Parameter] public string? NeftMessage { get; set; }
 
     [Parameter] public VoucherSide? Side { get; set; }
 

@@ -27,6 +27,8 @@ namespace Infin8.Coapp.Repository
 
             builder.Entity<Ecs_Recovery_Receipt_Ledgers>()
                 .HasKey(x => new { x.BrCode, x.Voc_Id, x.Receipt_Kind, x.Trn_Id });
+            builder.Entity<Ecs_Loan_Neft_Statement>().HasOne<Fin_Voucher>().WithMany()
+                .HasForeignKey(x => x.Voc_Id).OnDelete(DeleteBehavior.Restrict);
             builder.Entity<Onb_Row>().HasKey(x => new { x.Upload_Id, x.Sheet, x.Excel_Row });
             builder.Entity<Onb_Issue>().HasKey(x => new { x.Onb_Id, x.Issue_No });
 
@@ -208,6 +210,7 @@ namespace Infin8.Coapp.Repository
 
         #region society options and neft
         public virtual DbSet<Society_NEFT> Society_NEFT { get; set; }
+        public virtual DbSet<Ecs_Loan_Neft_Statement> Ecs_Loan_Neft_Statement { get; set; }
         public virtual DbSet<Society_Options> Society_Options { get; set; }
         #endregion 
 

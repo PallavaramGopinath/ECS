@@ -2,6 +2,7 @@ using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Utility;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
 namespace Infin8.Coapp.Repository
 {
@@ -26,8 +27,45 @@ namespace Infin8.Coapp.Repository
             return await (from mb in CSISContext.Map_Banks
                           join l in CSISContext.Fin_Ledger on mb.Led_Id equals l.Led_Id
                           where mb.BrCode == brCode && l.BrCode == brCode && !l.Led_Delete
+                          let neft = CSISContext.Society_NEFT.Where(n => n.BrCode == brCode && n.Led_Id == l.Led_Id)
+                              .OrderBy(n => n.ID).FirstOrDefault()
                           orderby l.Led_Name
-                          select new EcsBankLedgerVM { LedId = l.Led_Id, LedName = l.Led_Name }).ToListAsync();
+                          select new EcsBankLedgerVM
+                          {
+                              LedId = l.Led_Id,
+                              LedName = l.Led_Name,
+                              NeftBankName = neft == null ? null : neft.SocietyBankName,
+                              RemitterAccountNo = neft != null && neft.SocietyAccountNo != null
+                                  && neft.SocietyAccountNo.Trim() != "" ? neft.SocietyAccountNo : mb.AccountNo
+                          }).ToListAsync();
+        }
+
+        public Task<Society_NEFT?> GetNeftRemitterAsync(decimal bankLedId, string brCode) =>
+            CSISContext.Society_NEFT.AsNoTracking().Where(n => n.BrCode == brCode && n.Led_Id == bankLedId)
+                .OrderBy(n => n.ID).FirstOrDefaultAsync();
+
+        public Task<List<EcsNeftBeneficiaryVM>> GetNeftBeneficiariesAsync(IEnumerable<decimal> memberIds, string brCode)
+        {
+            var ids = memberIds.Distinct().ToList();
+            return (from m in CSISContext.mem_master
+                    where m.brcode == brCode && ids.Contains(m.mem_id)
+                    let bankName = CSISContext.Bank_Master.Where(b => !b.Bank_Delete && b.Bank_ShortName == m.bankname)
+                        .OrderBy(b => b.Bank_Id).Select(b => b.Bank_Name).FirstOrDefault()
+                    select new EcsNeftBeneficiaryVM(m.mem_id, m.memberno, m.membername, m.sbaccountno,
+                        m.ifsccode, m.bankname, bankName)).ToListAsync();
+        }
+
+        public Task<bool> HasNeftStatementStorageAsync() => CSISContext.Database
+            .SqlQuery<bool>($"select to_regclass('ecs_loan_neft_statement') is not null as \"Value\"")
+            .SingleAsync();
+
+        public async Task<EcsNeftStatementVM?> GetNeftStatementAsync(decimal vocId, string brCode)
+        {
+            if (!await HasNeftStatementStorageAsync()) return null;
+            var data = await CSISContext.Ecs_Loan_Neft_Statement.AsNoTracking()
+                .Where(n => n.BrCode == brCode && n.Voc_Id == vocId)
+                .Select(n => n.Statement).SingleOrDefaultAsync();
+            return data == null ? null : JsonSerializer.Deserialize<EcsNeftStatementVM>(data);
         }
 
         public Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode)
@@ -220,6 +258,13 @@ namespace Infin8.Coapp.Repository
             await CSISContext.Deposit_Trn.AddRangeAsync(p.DepositTrns);
             await CSISContext.Fin_Voucher_Trn.AddRangeAsync(p.VoucherTrns);
             await CSISContext.Fin_Voucher_Bank.AddRangeAsync(p.BankRows);
+            if (p.NeftStatement != null)
+            {
+                CSISContext.Ecs_Loan_Neft_Statement.Add(new Ecs_Loan_Neft_Statement
+                {
+                    Voc_Id = p.VocId, BrCode = brCode, Statement = JsonSerializer.Serialize(p.NeftStatement)
+                });
+            }
 
             if (p.LoansToClose.Count > 0)
             {

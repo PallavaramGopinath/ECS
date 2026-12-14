@@ -482,3 +482,19 @@ is ₹0; total to recover is ₹615,186. Verification also covered the non-deduc
 partial recovery without closure, stale/duplicate heads, 2% penal on overdue principal,
 mid-period clearance of overdue and a repeated calculation on the same date. These checks
 constructed postings in memory; no banking entries were committed.
+
+### 13.4 Disbursement review and NEFT print
+
+- Admin and Checker open the voucher review directly from **Disburse**. **Confirm and disburse**
+  posts only after a valid preview. The server checks the selected sanctions again before writing.
+  A batch that shares a borrower or matching surety must be disbursed separately under spec 38.
+- **Bank name (NEFT)** is the remitting bank. ECS fills in the bank and remitter account from the
+  branch's NEFT or bank-ledger setup when available. If no account is configured, enter the society's
+  account for that run. Beneficiary accounts and IFSCs come from Member Master.
+- The posted voucher opens with the customer and office receipt/payment copies and the bank documents.
+  TNSC prints the 13 columns used by the TSIS workbook. SBI prints the other-bank schedule, plus the
+  covering letter and account/amount list when there are SBI beneficiaries.
+- Install the `ecs_loan_neft_statement` table from [the SQL file](10-ecs-loan-disbursement-neft.sql) on each
+  ECS database. The bank instructions are saved with the voucher in the same transaction. From the
+  Account Transaction Explorer, open the posted voucher and choose **Print disbursement documents**.
+  Older vouchers remain printable and may have no saved NEFT statement.

@@ -4,6 +4,7 @@ using Infin8.Coapp.Repository;
 using Infin8.Coapp.Utility;
 using Infin8.Coapp.Utility.Enums;
 using Npgsql;
+using System.Text.RegularExpressions;
 
 namespace Infin8.Coapp.BusinessLogic
 {
@@ -30,6 +31,9 @@ namespace Infin8.Coapp.BusinessLogic
 
         public Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode) =>
             _unitOfWork.EcsLoanDisbursement.GetPostedVoucherAsync(vocId, brCode);
+
+        public Task<EcsNeftStatementVM?> GetNeftStatementAsync(decimal vocId, string brCode) =>
+            _unitOfWork.EcsLoanDisbursement.GetNeftStatementAsync(vocId, brCode);
 
         public async Task<EcsDisbursementPreviewVM> PreviewAsync(EcsDisbursementRequestVM request, EcsUserContextVM ctx)
         {
@@ -135,7 +139,9 @@ namespace Infin8.Coapp.BusinessLogic
             bool isCheque = mode == "C";
             var instrumentNo = (req.InstrumentNo ?? "").Trim();
             if (instrumentNo.Length == 0) msg.Add(isCheque ? "Enter the cheque no." : "Enter the NEFT reference.");
-            if (instrumentNo.Length > 50) msg.Add("Cheque no. / NEFT reference is too long.");
+            if (instrumentNo.Length > EcsDisbursementRequestVM.InstrumentNoMaxLength)
+                msg.Add($"Enter a cheque no. / NEFT reference of at most {EcsDisbursementRequestVM.InstrumentNoMaxLength} characters.");
+            if (req.Narration?.Trim().Length > 200) msg.Add("Enter a narration of at most 200 characters.");
             var instrumentDate = req.InstrumentDate.Date;
             if (req.InstrumentDate == DateTime.MinValue) msg.Add("Enter the cheque / NEFT date.");
             else if (instrumentDate > date) msg.Add("Cheque / NEFT date cannot be after the business day.");
@@ -182,6 +188,7 @@ namespace Infin8.Coapp.BusinessLogic
             // --- 4. Per-sanction validation (§7.3–7.5, §7.7, Q7) ---
             var loanOwners = new Dictionary<decimal, decimal>();   // recovered loan → sanction
             var partyOwners = new Dictionary<decimal, decimal>();
+            var reportedPartyConflicts = new HashSet<(decimal, decimal)>();
             foreach (var s in sanctions)
             {
                 var sid = s.LoanSanction_Id;
@@ -216,7 +223,10 @@ namespace Infin8.Coapp.BusinessLogic
                     foreach (var party in parties.Distinct())
                     {
                         if (partyOwners.TryGetValue(party, out var otherSanction) && otherSanction != sid)
-                            msg.Add($"Sanctions {otherSanction} and {sid} share a borrower or matching surety. Disburse separately and refresh the next sanction.");
+                        {
+                            if (reportedPartyConflicts.Add((otherSanction, sid)))
+                                msg.Add($"Sanctions {otherSanction} and {sid} share a borrower or matching surety. Disburse separately and refresh the next sanction.");
+                        }
                         else partyOwners[party] = sid;
                     }
                 }
@@ -235,7 +245,7 @@ namespace Infin8.Coapp.BusinessLogic
                 var sumLines = Math.Round(sLines.Sum(l => l.ReceiptItem), 2);
                 if (Math.Abs(sumLines - Math.Round(s.TotalReceiptAmount, 2)) > Tolerance)
                     msg.Add($"Sanction {sid}: recoverable lines ({sumLines:N2}) do not match the total recoverable ({s.TotalReceiptAmount:N2}).");
-                if (Math.Round(s.LoanAmount - s.TotalReceiptAmount, 2) <= 0)
+                if (NetPayable(s) <= 0)
                     msg.Add($"Sanction {sid}: nothing is left to pay after recoveries.");
 
                 if (!schemes.TryGetValue(s.Scheme_Id, out var scheme))
@@ -281,6 +291,9 @@ namespace Infin8.Coapp.BusinessLogic
                 }
             }
 
+            var neft = mode == "N" && bank != null
+                ? await BuildNeftStatementAsync(req, bank, sanctions, schemes, brCode, msg)
+                : null;
             if (msg.Count > 0) return result;
 
             // --- 5. Build (§5) ---
@@ -294,7 +307,7 @@ namespace Infin8.Coapp.BusinessLogic
             (string? no, string? name) Mem(decimal memId) =>
                 members.TryGetValue(memId, out var m) ? (m.MemberNo, m.Name) : (null, null);
 
-            var posting = new EcsDisbursementPosting { Date = date };
+            var posting = new EcsDisbursementPosting { Date = date, NeftStatement = neft };
             int rptSlNo = 0, pmtSlNo = 0;
             if (alloc != null) (rptSlNo, pmtSlNo) = await repo.GetNextVoucherSlNosAsync(ctx.YrId, brCode);
             var vocId = alloc?.NextVocId() ?? 0;
@@ -368,7 +381,7 @@ namespace Infin8.Coapp.BusinessLogic
                 if (scheme == null) continue;   // already reported
                 var sLines = lines.Where(l => l.LoanSanction_Id == sid).ToList();
                 var loanAmount = Math.Round(s.LoanAmount, 2);
-                var net = Math.Round(s.LoanAmount - s.TotalReceiptAmount, 2);
+                var net = NetPayable(s);
 
                 // 5.2 — the new loan
                 decimal loanId = 0;
@@ -581,7 +594,7 @@ namespace Infin8.Coapp.BusinessLogic
                     Fvb_Date = date,
                     Mem_Id = s.Mem_Id,
                     Fvb_Bank_Mode = isCheque ? "C" : "O",
-                    Fvb_Bank_Name = isCheque || string.IsNullOrWhiteSpace(req.BankName) ? bank?.LedName : req.BankName!.Trim(),
+                    Fvb_Bank_Name = neft == null ? bank?.LedName : EcsNeftBanks.Name(neft.Bank),
                     Voc_Id = vocId,
                     Led_Id = req.BankLedId,
                     Fvb_Amount = net,
@@ -633,6 +646,96 @@ namespace Infin8.Coapp.BusinessLogic
         }
 
         private static bool IsLoanStatus(string? status) => status is "P" or "I" or "PI";
+
+        private static double NetPayable(Loan_Sanction sanction) =>
+            Math.Round(sanction.LoanAmount - sanction.TotalReceiptAmount, 2);
+
+        private async Task<EcsNeftStatementVM?> BuildNeftStatementAsync(EcsDisbursementRequestVM request,
+            EcsBankLedgerVM ledger, List<Loan_Sanction> sanctions, Dictionary<long, Loan_Schemes> schemes,
+            string brCode, List<string> messages)
+        {
+            var repo = _unitOfWork.EcsLoanDisbursement;
+            var ledgerBank = EcsNeftBanks.FromName(ledger.NeftBankName) ?? EcsNeftBanks.FromName(ledger.LedName);
+            var bank = string.IsNullOrWhiteSpace(request.BankName) ? ledgerBank : EcsNeftBanks.FromName(request.BankName);
+            if (bank == null)
+            {
+                messages.Add("Select TNSC Bank or State Bank of India for the NEFT statement.");
+                return null;
+            }
+            if (ledgerBank != null && ledgerBank != bank)
+            {
+                messages.Add($"The NEFT bank for the selected ledger is {EcsNeftBanks.Name(ledgerBank.Value)}.");
+                return null;
+            }
+
+            var configuredAccount = ledger.RemitterAccountNo?.Trim();
+            var enteredAccount = request.RemitterAccountNo?.Trim();
+            var account = string.IsNullOrWhiteSpace(configuredAccount) ? enteredAccount : configuredAccount;
+            if (string.IsNullOrWhiteSpace(account))
+                messages.Add("Enter the society's remitter account number for the selected bank ledger.");
+            else if (account.Length > 50 || account.Any(c => !char.IsAsciiLetterOrDigit(c)))
+                messages.Add("Enter the society's remitter account number using the letters and digits on the bank account.");
+            else if (!string.IsNullOrEmpty(configuredAccount) && !string.IsNullOrEmpty(enteredAccount) && configuredAccount != enteredAccount)
+                messages.Add("The remitter account number differs from the account configured for the selected bank ledger. Reload the page.");
+            if (!await repo.HasNeftStatementStorageAsync())
+                messages.Add("NEFT statement storage is unavailable. Apply 10-ecs-loan-disbursement-neft.sql before disbursing by NEFT.");
+
+            var beneficiaries = (await repo.GetNeftBeneficiariesAsync(sanctions.Select(s => s.Mem_Id), brCode))
+                .ToDictionary(m => m.MemberId);
+            var payments = new List<EcsNeftPaymentVM>();
+            foreach (var sanction in sanctions)
+            {
+                beneficiaries.TryGetValue(sanction.Mem_Id, out var member);
+                var label = !string.IsNullOrWhiteSpace(member?.MemberNo)
+                    ? $"Member {member.MemberNo}" : $"Sanction {sanction.LoanSanction_Id}";
+                if (string.IsNullOrWhiteSpace(member?.Name) || string.IsNullOrWhiteSpace(member.AccountNo))
+                {
+                    messages.Add($"{label}: enter the beneficiary name and bank account in Member Master before disbursement.");
+                    continue;
+                }
+                var beneficiaryAccount = member.AccountNo.Trim();
+                if (beneficiaryAccount.Contains('|') || beneficiaryAccount.Any(char.IsControl))
+                {
+                    messages.Add($"{label}: correct the beneficiary bank account in Member Master before disbursement.");
+                    continue;
+                }
+                var ifsc = member.Ifsc?.Trim().ToUpperInvariant() ?? "";
+                var namedSbi = EcsNeftBanks.FromName(member.BankCode) == EcsNeftBank.Sbi;
+                var isSbi = ifsc.StartsWith("SBIN", StringComparison.Ordinal) || (ifsc.Length == 0 && namedSbi);
+                if (ifsc.Length == 0 ? bank != EcsNeftBank.Sbi || !isSbi
+                    : !Regex.IsMatch(ifsc, "^[A-Z]{4}0[A-Z0-9]{6}$") || (namedSbi && !isSbi))
+                {
+                    messages.Add($"{label}: check the beneficiary's bank and IFSC in Member Master before disbursement.");
+                    continue;
+                }
+                var bankName = isSbi ? EcsNeftBanks.Name(EcsNeftBank.Sbi) : FirstText(member.BankName, member.BankCode);
+                if (bank == EcsNeftBank.Sbi && string.IsNullOrEmpty(bankName))
+                {
+                    messages.Add($"{label}: enter the beneficiary bank in Member Master before disbursement.");
+                    continue;
+                }
+                payments.Add(new EcsNeftPaymentVM(member.MemberNo, member.Name.Trim(), beneficiaryAccount, ifsc,
+                    bankName, isSbi, schemes.GetValueOrDefault(sanction.Scheme_Id)?.Scheme_Name ?? "", (decimal)NetPayable(sanction)));
+            }
+            if (messages.Count > 0) return null;
+
+            var configured = await repo.GetNeftRemitterAsync(ledger.LedId, brCode);
+            var society = await _unitOfWork.General.GetSocietyData(brCode);
+            var remitter = bank == EcsNeftBank.Tnsc
+                ? FirstText(society?.Bank_ShortName, configured?.SocietyName, society?.Bank_Name)
+                : FirstText(configured?.SocietyName, society?.Bank_Name);
+            if (string.IsNullOrEmpty(remitter))
+            {
+                messages.Add("Enter the society name in Society Master before disbursement.");
+                return null;
+            }
+            return new EcsNeftStatementVM(bank.Value, remitter, account!,
+                FirstText(configured?.SocietyEmailId, society?.Bank_Email),
+                request.InstrumentNo.Trim(), request.InstrumentDate.Date, payments);
+        }
+
+        private static string FirstText(params string?[] values) =>
+            values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))?.Trim() ?? "";
 
         private static async Task AddMemTrnAsync(EcsDisbursementPosting posting, EcsDisbursementIdAllocator? alloc,
             EcsUserContextVM ctx, decimal vocId, DateTime date, decimal memId, byte trnType, decimal ledId, double amount)

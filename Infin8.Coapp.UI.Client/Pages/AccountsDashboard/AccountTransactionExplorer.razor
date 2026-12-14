@@ -23,6 +23,11 @@
             @if (!busy && level == Level.Voucher && voucher is { Amount: > 0 })
             {
                 var printUrl = $"api/account-explorer/vouchers/{voucher.Voc_Id}/print";
+                @if (canPrintDisbursement && voucher.Voc_Type == 14)
+                {
+                    <a class="btn btn-outline-primary" href="@($"api/loansanction/DisbursementVoucher/{voucher.Voc_Id}")"
+                       target="_blank" rel="noopener"><i class="bi bi-printer" aria-hidden="true"></i> Print disbursement documents</a>
+                }
                 @if (voucher.HasReceipt)
                 {
                     <a class="btn btn-outline-primary" href="@($"{printUrl}/receipt?day={Iso(voucher.Voc_Date)}")"

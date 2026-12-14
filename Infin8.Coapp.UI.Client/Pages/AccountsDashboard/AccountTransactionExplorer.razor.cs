@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http.Json;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Utility;
+using Infin8.Coapp.Utility.Enums;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.JSInterop;
@@ -23,6 +24,7 @@ public partial class AccountTransactionExplorer
 
     private Level level;
     private bool busy, loaded;
+    private bool canPrintDisbursement;
     private string? branch, error;
     private DateTime requestedDate, asOf, yearStart, lastDate;
     private Row group = default!, month = default!, day = default!;
@@ -42,6 +44,8 @@ public partial class AccountTransactionExplorer
     {
         busy = true;
         var user = await Utilities.GetUserInfoDtoFromASP(Auth);
+        canPrintDisbursement = user.SocietyType.ToInstitutionType() == InstitutionType.ECS
+            && user.Roles.Any(r => r is "Admin" or "Checker");
         branch = user.BrCode;
         yearStart = user.YrBeginningDate.Date;
         lastDate = user.CurrentDate.Date < user.YrEndDate.Date ? user.CurrentDate.Date : user.YrEndDate.Date;

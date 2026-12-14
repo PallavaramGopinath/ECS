@@ -4,6 +4,7 @@ public enum VoucherSide { Receipt, Payment }
 
 public class PostedVoucherPrintVM : DtoVoucher
 {
+    public string? Voc_No { get; set; }
     public double Amount { get; set; }
     public string? Member { get; set; }
     public List<PostedVoucherBankReference> BankReferences { get; set; } = new();
@@ -23,4 +24,5 @@ public class PostedVoucherPrintVM : DtoVoucher
 public class PostedVoucherBankReference : EcsRecoveryDebitVM
 {
     public bool IsReceipt { get; set; }
+    public string? BankMode { get; set; }
 }
