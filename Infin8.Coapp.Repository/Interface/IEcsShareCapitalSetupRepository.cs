@@ -14,7 +14,7 @@ public interface IEcsShareCapitalSetupRepository
     Task<string?> GetLedgerNameAsync(decimal ledgerId, string brCode);
     Task<DateTime?> GetBusinessDateAsync(string brCode);
     Task LockForSaveAsync();
-    Task LockLoanCalculationAsync();
+    Task LockLoanCalculationAsync(bool includeShareCapitalSetup = true);
     Task<List<EcsShareCapitalLoanVM>> GetPrincipalLoansAsync(decimal memberId, IEnumerable<long> schemeIds, DateTime asOn, string brCode);
     Task<mem_master?> GetOpenMemberAsync(decimal memberId, string brCode);
     Task AddSetupAsync(Ecs_ShareCapital_Setup setup);

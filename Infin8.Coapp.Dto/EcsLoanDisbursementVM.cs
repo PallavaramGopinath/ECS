@@ -39,10 +39,10 @@ namespace Infin8.Coapp.Dto
         public double Credit { get; set; }
     }
 
-    /// <summary>One fin_voucher_bank row as previewed (one per sanction / member).</summary>
+    /// <summary>One fin_voucher_bank row as previewed (one per borrower).</summary>
     public class EcsBankRowVM
     {
-        public decimal SanctionId { get; set; }
+        public List<decimal> SanctionIds { get; set; } = new();
         public string? MemberNo { get; set; }
         public string? MemberName { get; set; }
         public double Amount { get; set; }

@@ -23,7 +23,6 @@ namespace Infin8.Coapp.Repository
         /// <summary>Principal outstanding (san_amt − Σ prlcoll_amt) per loan, before this disbursement.</summary>
         Task<Dictionary<decimal, double>> GetPrincipalOutstandingAsync(IEnumerable<decimal> loanIds, string brCode);
         Task<Dictionary<int, decimal>> GetDepositLedgersAsync(string brCode);
-        Task<decimal> GetShareCapitalLedgerAsync(string brCode);
         Task<bool> IsChequeNoUsedAsync(decimal bankLedId, string chequeNo, string brCode);
         /// <summary>Next adjustment receipt / payment serials for the year and branch.</summary>
         Task<(int rptSlNo, int pmtSlNo)> GetNextVoucherSlNosAsync(decimal yrId, string brCode);

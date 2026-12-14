@@ -211,7 +211,7 @@ Every row also gets `usr_id`, `yr_id`, `brcode` from claims and `voc_status 'V'`
 | Table | Rows | Values |
 |---|---|---|
 | `fin_voucher_trn` | **1** bank credit line | bank ledger; `voc_rpt` = Σ net of the run; status `Q` (cheque) or `NEFT`; narration `"ECS Loan Disbursement Cheque No {no}"` / `"… NEFT Ref {ref}"` |
-| `fin_voucher_bank` | **1 per sanction** (member) | `fvb_id` MAX+1; `fvb_date` = date; `mem_id`; `fvb_bank_mode` `C` (cheque) / `O` (NEFT); `fvb_bank_name` = bank ledger name (cheque) or the bank name typed (NEFT); `led_id` = bank ledger; `fvb_amount` = that member's net; `fvb_cheque_no` = instrument no.; `fvb_cheque_date` = instrument date; `fvb_real_amount 0`; `fvb_cheque_return false`; `fvb_return_voc_id` zero id; `voc_id` V |
+| `fin_voucher_bank` | **1 per borrower** | `fvb_id` MAX+1; `fvb_date` = date; `mem_id`; `fvb_bank_mode` `C` (cheque) / `O` (NEFT); `fvb_bank_name` = bank ledger name (cheque) or remitting bank (NEFT); `led_id` = bank ledger; `fvb_amount` = sum of the borrower's net amounts across selected sanctions; `fvb_cheque_no` = instrument no.; `fvb_cheque_date` = instrument date; `fvb_real_amount 0`; `fvb_cheque_return false`; `fvb_return_voc_id` zero id; `voc_id` V |
 
 ### 5.5 Per sanction — close the sanction
 
@@ -487,7 +487,9 @@ constructed postings in memory; no banking entries were committed.
 
 - Admin and Checker open the voucher review directly from **Disburse**. **Confirm and disburse**
   posts only after a valid preview. The server checks the selected sanctions again before writing.
-  A batch that shares a borrower or matching surety must be disbursed separately under spec 38.
+  One run accepts all selected ECS schemes, including sanctions with a shared borrower or surety.
+  Spec 38 §19 governs the saved share-capital deductions. The voucher retains loan and recovery
+  details for each sanction. The bank payment and NEFT schedule combine amounts by borrower.
 - **Bank name (NEFT)** is the remitting bank. ECS fills in the bank and remitter account from the
   branch's NEFT or bank-ledger setup when available. If no account is configured, enter the society's
   account for that run. Beneficiary accounts and IFSCs come from Member Master.
@@ -495,6 +497,8 @@ constructed postings in memory; no banking entries were committed.
   TNSC prints the 13 columns used by the TSIS workbook. SBI prints the other-bank schedule, plus the
   covering letter and account/amount list when there are SBI beneficiaries.
 - Install the `ecs_loan_neft_statement` table from [the SQL file](10-ecs-loan-disbursement-neft.sql) on each
-  ECS database. The bank instructions are saved with the voucher in the same transaction. From the
+  ECS database before NEFT posting. This one-time database setup creates storage for the bank instructions.
+  The instructions are saved with the voucher in the same transaction so a reprint uses the original
+  beneficiary details and amounts. From the
   Account Transaction Explorer, open the posted voucher and choose **Print disbursement documents**.
   Older vouchers remain printable and may have no saved NEFT statement.

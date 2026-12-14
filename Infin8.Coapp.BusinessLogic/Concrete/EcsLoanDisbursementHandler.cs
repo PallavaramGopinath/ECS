@@ -46,7 +46,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
-                await _unitOfWork.EcsShareCapitalSetup.LockLoanCalculationAsync();
+                await _unitOfWork.EcsShareCapitalSetup.LockLoanCalculationAsync(includeShareCapitalSetup: false);
                 // Ids are read inside the transaction; sanctions are re-read and re-validated here too.
                 var alloc = await _unitOfWork.EcsLoanDisbursement.CreateIdAllocatorAsync(ctx.BrCode);
                 var build = await BuildAsync(request, ctx, alloc);
@@ -80,7 +80,7 @@ namespace Infin8.Coapp.BusinessLogic
                 if (ex.GetBaseException() is PostgresException { SqlState: "42P01" or "42703" })
                     return new EcsDisbursementResultVM
                     {
-                        Message = "Share-capital schema is unavailable. Apply 38-sharecapital-on-ecs-loans.sql to this database and reload. Nothing was disbursed."
+                        Message = "The database schema required for ECS disbursement is incomplete. Contact your database administrator. Nothing was disbursed."
                     };
                 if (ex is EcsShareCapitalException || ex.GetBaseException() is PostgresException { SqlState: "55P03" or "40001" or "40P01" })
                     return new EcsDisbursementResultVM
@@ -105,6 +105,8 @@ namespace Infin8.Coapp.BusinessLogic
             public EcsDisbursementPosting? Posting { get; set; }
             public List<EcsDisbursedLoanVM> Loans { get; } = new();
         }
+
+        private sealed record MemberPayment(decimal MemberId, List<decimal> SanctionIds, decimal Amount);
 
         /// <param name="alloc">null for a preview — ids stay 0 and nothing is tracked.</param>
         private async Task<BuildResult> BuildAsync(EcsDisbursementRequestVM req, EcsUserContextVM ctx,
@@ -183,54 +185,15 @@ namespace Infin8.Coapp.BusinessLogic
                     ownedLoans.Add((memId, loan.Loan_Id));
                 }
             var depositLedgers = await repo.GetDepositLedgersAsync(brCode);
-            var shareCapitalLedId = await repo.GetShareCapitalLedgerAsync(brCode);
 
             // --- 4. Per-sanction validation (§7.3–7.5, §7.7, Q7) ---
             var loanOwners = new Dictionary<decimal, decimal>();   // recovered loan → sanction
-            var partyOwners = new Dictionary<decimal, decimal>();
-            var reportedPartyConflicts = new HashSet<(decimal, decimal)>();
             foreach (var s in sanctions)
             {
                 var sid = s.LoanSanction_Id;
                 var sLines = lines.Where(l => l.LoanSanction_Id == sid).ToList();
                 var sDate = s.SanctionDate?.Date;
                 if (s.Voc_Status != "V") msg.Add($"Sanction {sid} is not valid for disbursement.");
-                try
-                {
-                    var saved = EcsLoanShareCapital.Read(s.ShareCapitalCalculationData);
-                    if (saved == null)
-                        msg.Add($"Sanction {sid}: no valid saved share-capital calculation. Modify, get recoverables and save again before disbursement.");
-                    var current = await EcsLoanShareCapital.CalculateAsync(_unitOfWork, s.Mem_Id, s.SuretyMem_Id,
-                        s.Scheme_Id, s.LoanAmount, date, brCode,
-                        sLines.Where(l => l.Status == "P").Select(l => new EcsPrincipalRecoveryVM
-                        { LoanId = l.Loan_Id, Amount = l.ReceiptItem }), saved?.RecoveryChoices);
-                    // Version 2 uses the same principal-after-recovery rule, with no operator choices.
-                    // Preserve valid pending sanctions from before optional deductions were introduced.
-                    if (saved?.RuleVersion == 2)
-                    {
-                        current.RuleVersion = 2;
-                        current.InputFingerprint = EcsLoanShareCapital.Fingerprint(current);
-                    }
-                    if (saved != null && saved.InputFingerprint != current.InputFingerprint)
-                        msg.Add($"Sanction {sid}: {EcsLoanShareCapital.ChangedMessage}");
-                    msg.AddRange(EcsShareCapitalCalculator.ValidateRows(current, sLines.Select(l => new DeductableLoanRowVM
-                    {
-                        Status = l.Status, Mem_Id = l.Mem_Id, Led_Id = l.Led_Id, Outstanding = l.ReceiptItem,
-                        CalcAmount = l.CalcAmount, Loan_Id = l.Loan_Id, DM_Id = l.DM_Id
-                    })).Select(m => $"Sanction {sid}: {m}"));
-                    var parties = new List<decimal> { s.Mem_Id };
-                    if (current.CurrentSchemeSelected && current.MatchShareCapital == 1) parties.Add(s.SuretyMem_Id);
-                    foreach (var party in parties.Distinct())
-                    {
-                        if (partyOwners.TryGetValue(party, out var otherSanction) && otherSanction != sid)
-                        {
-                            if (reportedPartyConflicts.Add((otherSanction, sid)))
-                                msg.Add($"Sanctions {otherSanction} and {sid} share a borrower or matching surety. Disburse separately and refresh the next sanction.");
-                        }
-                        else partyOwners[party] = sid;
-                    }
-                }
-                catch (EcsShareCapitalException ex) { msg.Add($"Sanction {sid}: {ex.Message}"); }
 
                 if (sDate == null || sDate > date)
                     msg.Add($"Sanction {sid}: sanction date is after the business day.");
@@ -291,8 +254,11 @@ namespace Infin8.Coapp.BusinessLogic
                 }
             }
 
+            var memberPayments = sanctions.GroupBy(s => s.Mem_Id)
+                .Select(g => new MemberPayment(g.Key, g.Select(s => s.LoanSanction_Id).ToList(),
+                    g.Sum(s => (decimal)NetPayable(s)))).ToList();
             var neft = mode == "N" && bank != null
-                ? await BuildNeftStatementAsync(req, bank, sanctions, schemes, brCode, msg)
+                ? await BuildNeftStatementAsync(req, bank, memberPayments, brCode, msg)
                 : null;
             if (msg.Count > 0) return result;
 
@@ -551,8 +517,8 @@ namespace Infin8.Coapp.BusinessLogic
                     {
                         case "MS":
                         case "SS":
-                            await AddMemTrnAsync(posting, alloc, ctx, vocId, date, lineMemId, 3,
-                                shareCapitalLedId > 0 ? shareCapitalLedId : l.Led_Id, amount);
+                            // Sanction has already approved the share deduction, member and ledger.
+                            await AddMemTrnAsync(posting, alloc, ctx, vocId, date, lineMemId, 3, l.Led_Id, amount);
                             break;
                         case "DTo":
                         case "DBy":
@@ -581,23 +547,34 @@ namespace Infin8.Coapp.BusinessLogic
                             break;
                     }
 
-                    var ledId = status is "MS" or "SS" && shareCapitalLedId > 0 ? shareCapitalLedId
-                              : status == "D" && depositLedgers.TryGetValue(l.DM_Id, out var dl) && dl > 0 ? dl
+                    var ledId = status == "D" && depositLedgers.TryGetValue(l.DM_Id, out var dl) && dl > 0 ? dl
                               : l.Led_Id;
                     AddVoucherLine(sid, ledId, amount, 0, status, lineMemId, zeroId, Narr(lineMemId));
                 }
 
-                // 5.4 — one bank row per member
+                // 5.5 — close the sanction
+                posting.SanctionUpdates.Add((sid, loanId, loanAmount, s.LoanElig_Id));
+                var (memNo, memName) = Mem(s.Mem_Id);
+                result.Loans.Add(new EcsDisbursedLoanVM
+                {
+                    SanctionId = sid, LoanId = loanId, LoanNo = loanNo, MemberNo = memNo, MemberName = memName,
+                    LoanAmount = loanAmount, Net = net
+                });
+            }
+
+            // 5.4 — one bank payment per member across all selected schemes
+            foreach (var payment in memberPayments)
+            {
                 posting.BankRows.Add(new Fin_Voucher_Bank
                 {
                     Fvb_Id = alloc?.NextFvbId() ?? 0,
                     Fvb_Date = date,
-                    Mem_Id = s.Mem_Id,
+                    Mem_Id = payment.MemberId,
                     Fvb_Bank_Mode = isCheque ? "C" : "O",
                     Fvb_Bank_Name = neft == null ? bank?.LedName : EcsNeftBanks.Name(neft.Bank),
                     Voc_Id = vocId,
                     Led_Id = req.BankLedId,
-                    Fvb_Amount = net,
+                    Fvb_Amount = (double)payment.Amount,
                     Fvb_Cheque_No = instrumentNo,
                     Fvb_Cheque_Date = instrumentDate,
                     Fvb_Real_Amount = 0,
@@ -609,24 +586,16 @@ namespace Infin8.Coapp.BusinessLogic
                     BrCode = brCode,
                     Voc_Status = "V"
                 });
-                var (memNo, memName) = Mem(s.Mem_Id);
+                var (memNo, memName) = Mem(payment.MemberId);
                 pv.BankRows.Add(new EcsBankRowVM
                 {
-                    SanctionId = sid, MemberNo = memNo, MemberName = memName, Amount = net,
+                    SanctionIds = payment.SanctionIds, MemberNo = memNo, MemberName = memName, Amount = (double)payment.Amount,
                     Instrument = $"{(isCheque ? "Cheque" : "NEFT")} {instrumentNo}"
-                });
-
-                // 5.5 — close the sanction
-                posting.SanctionUpdates.Add((sid, loanId, loanAmount, s.LoanElig_Id));
-                result.Loans.Add(new EcsDisbursedLoanVM
-                {
-                    SanctionId = sid, LoanId = loanId, LoanNo = loanNo, MemberNo = memNo, MemberName = memName,
-                    LoanAmount = loanAmount, Net = net
                 });
             }
 
             // 5.4 — the single bank credit line for the run
-            var totalNet = Math.Round(result.Loans.Sum(l => l.Net), 2);
+            var totalNet = (double)memberPayments.Sum(payment => payment.Amount);
             AddVoucherLine(0, req.BankLedId, totalNet, 0, isCheque ? "Q" : "NEFT", zeroId, zeroId,
                 $"ECS Loan Disbursement {instrumentText}");
 
@@ -651,7 +620,7 @@ namespace Infin8.Coapp.BusinessLogic
             Math.Round(sanction.LoanAmount - sanction.TotalReceiptAmount, 2);
 
         private async Task<EcsNeftStatementVM?> BuildNeftStatementAsync(EcsDisbursementRequestVM request,
-            EcsBankLedgerVM ledger, List<Loan_Sanction> sanctions, Dictionary<long, Loan_Schemes> schemes,
+            EcsBankLedgerVM ledger, List<MemberPayment> memberPayments,
             string brCode, List<string> messages)
         {
             var repo = _unitOfWork.EcsLoanDisbursement;
@@ -678,16 +647,16 @@ namespace Infin8.Coapp.BusinessLogic
             else if (!string.IsNullOrEmpty(configuredAccount) && !string.IsNullOrEmpty(enteredAccount) && configuredAccount != enteredAccount)
                 messages.Add("The remitter account number differs from the account configured for the selected bank ledger. Reload the page.");
             if (!await repo.HasNeftStatementStorageAsync())
-                messages.Add("NEFT statement storage is unavailable. Apply 10-ecs-loan-disbursement-neft.sql before disbursing by NEFT.");
+                messages.Add("This database cannot save the NEFT statement with the voucher. Ask your database administrator to apply 10-ecs-loan-disbursement-neft.sql, then reopen the preview.");
 
-            var beneficiaries = (await repo.GetNeftBeneficiariesAsync(sanctions.Select(s => s.Mem_Id), brCode))
+            var beneficiaries = (await repo.GetNeftBeneficiariesAsync(memberPayments.Select(p => p.MemberId), brCode))
                 .ToDictionary(m => m.MemberId);
             var payments = new List<EcsNeftPaymentVM>();
-            foreach (var sanction in sanctions)
+            foreach (var payment in memberPayments)
             {
-                beneficiaries.TryGetValue(sanction.Mem_Id, out var member);
+                beneficiaries.TryGetValue(payment.MemberId, out var member);
                 var label = !string.IsNullOrWhiteSpace(member?.MemberNo)
-                    ? $"Member {member.MemberNo}" : $"Sanction {sanction.LoanSanction_Id}";
+                    ? $"Member {member.MemberNo}" : $"Sanction {payment.SanctionIds[0]}";
                 if (string.IsNullOrWhiteSpace(member?.Name) || string.IsNullOrWhiteSpace(member.AccountNo))
                 {
                     messages.Add($"{label}: enter the beneficiary name and bank account in Member Master before disbursement.");
@@ -715,7 +684,7 @@ namespace Infin8.Coapp.BusinessLogic
                     continue;
                 }
                 payments.Add(new EcsNeftPaymentVM(member.MemberNo, member.Name.Trim(), beneficiaryAccount, ifsc,
-                    bankName, isSbi, schemes.GetValueOrDefault(sanction.Scheme_Id)?.Scheme_Name ?? "", (decimal)NetPayable(sanction)));
+                    bankName, isSbi, "ECS Loan Disbursement", payment.Amount));
             }
             if (messages.Count > 0) return null;
 

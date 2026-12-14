@@ -379,13 +379,13 @@ else
                             }
                             <table style="width:100%;border-collapse:collapse">
                                 <thead>
-                                    <tr><th style="@Th">Sanction</th><th style="@Th">Member</th><th style="@Th">Instrument</th><th style="@ThR">Amount</th></tr>
+                                    <tr><th style="@Th">Sanctions</th><th style="@Th">Member</th><th style="@Th">Instrument</th><th style="@ThR">Amount</th></tr>
                                 </thead>
                                 <tbody>
                                     @foreach (var b in shown.BankRows)
                                     {
                                         <tr>
-                                            <td style="@Td">@b.SanctionId</td>
+                                            <td style="@Td">@string.Join(", ", b.SanctionIds)</td>
                                             <td style="@Td">@b.MemberNo @b.MemberName</td>
                                             <td style="@Td">@b.Instrument</td>
                                             <td style="@TdR">@F(b.Amount)</td>

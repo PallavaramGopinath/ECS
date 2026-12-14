@@ -327,6 +327,8 @@ Preserve modify's existing behaviour: cancel the old sanction and issue a new id
 
 ## 8. Disbursement and posting
 
+Section 19 supersedes the share-capital rechecks and batch restrictions in this section.
+
 In both **Disbursement Preview** and the final posting transaction:
 
 1. Reload the saved calculation, applicable setup, selected loan principal and held
@@ -771,3 +773,16 @@ Twenty-six page/component/export checks passed, including actual Apply and repea
 retaining enhanced SS. PDF and XLSX samples were rendered and visually checked: original
 SS 1200 and user-selected 10700 appear separately, and the recovery total uses 10700.
 Authenticated browser verification remains pending. No schema/connection-setting change.
+
+## 19. Owner clarification — adopt share matching at sanction
+
+- Sanction determines borrower and surety share matching under the scheme and approves the
+  `MS` and `SS` recoverables. Disbursement posts the saved deductions to their saved members
+  and ledgers. Preview and final posting use the saved rows, including on older pending sanctions.
+- One batch can include any of the selected ECS loan schemes and sanctions that share a borrower
+  or surety. Each sanction retains its own loan and recovery entries. The bank payment is the
+  sum of that borrower's net proceeds across the batch.
+- Disbursement continues to check sanction status, the business day, existing-loan recovery
+  amounts and later transactions, valid ledgers, positive net proceeds and voucher balance.
+  Final posting locks the loan and accounting tables before allocating IDs and writes the full
+  batch in one transaction.

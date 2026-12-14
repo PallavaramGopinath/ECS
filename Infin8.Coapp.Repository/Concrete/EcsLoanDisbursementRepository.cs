@@ -165,13 +165,6 @@ namespace Infin8.Coapp.Repository
             return rows.GroupBy(r => r.Deposit_Id).ToDictionary(g => g.Key, g => g.First().Led_Id);
         }
 
-        public async Task<decimal> GetShareCapitalLedgerAsync(string brCode)
-        {
-            return await (from g in CSISContext.Map_General
-                          where g.BrCode == brCode
-                          select (decimal?)g.ShareCapital_Led_Id).FirstOrDefaultAsync() ?? 0;
-        }
-
         public async Task<bool> IsChequeNoUsedAsync(decimal bankLedId, string chequeNo, string brCode)
         {
             var no = chequeNo.Trim();
