@@ -10,7 +10,7 @@ namespace Infin8.Coapp.BusinessLogic
 {
     public interface IStagingDetailsHandler
     {
-        Task<bool> AddStagingDetails(DtoStaging_Details stagingDetails);
+        Task<bool> AddStagingDetails(DtoStaging_Details stagingDetails, UserInfoDto user);
         Task<bool> AddStagingForAccountTransaction(List<Staging_Details> stagingDetails);
         Task<bool> DeleteStagingDetailsByStagingId(decimal stagingId, int relateAccountId, decimal ledgerId, string brCode);
         Task<bool> DeleteStagingDetails(List<Staging_Details> detailsList);
@@ -26,7 +26,7 @@ namespace Infin8.Coapp.BusinessLogic
         Task<Staging_Details> GetStagingDetailsById(decimal stagingId, int relatedAccountId);
         Task<List<DtoAccountTransactionRelatedData>> GetStagingDetailsListById(decimal stagingId);
         Task<int> IsAlreadyTransactedButNotVerifiedOrRejected(decimal memId, string transactedDate, int relatedAccountId,decimal ledgerId);
-        Task<bool> MakeStagingDetails(decimal stagingId);
+        Task<bool> MakeStagingDetails(decimal stagingId, string branch);
         Task<bool> CheckerStateStaging(decimal stagingId, decimal vocId, decimal checkerBy, string stagingStatus);
         Task<bool> VerifyForFixedDepositLoanRecovery(int accountId, decimal memId, DateTime createdDate);
     }

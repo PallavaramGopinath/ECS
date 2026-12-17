@@ -8,7 +8,7 @@ using Infin8.Coapp.Utility.Enums;
 
 namespace Infin8.Coapp.BusinessLogic;
 
-public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRdRefundHandler rdRefund)
+public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRdRefundHandler rdRefund, ITransactionsHandler transactions)
 {
     private IMemberDepositPaymentRepository Repository => work.MemberDepositPayment;
 

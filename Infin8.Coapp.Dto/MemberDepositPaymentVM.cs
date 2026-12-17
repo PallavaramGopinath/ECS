@@ -21,8 +21,6 @@ public sealed class MemberDepositPaymentVM
     public const int AccountId = 27;
     public const string AdjustmentMode = "adjustment";
 
-    public static bool CanAdjust(int accountId, bool receipt) =>
-        accountId is 11 or 21 || (accountId == 3 && receipt);
     public const string SettlementLedgerStatus = "DPS";
 
     public decimal MemberId { get; init; }

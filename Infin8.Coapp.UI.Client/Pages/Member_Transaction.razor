@@ -391,12 +391,8 @@
     private decimal ReceiptTotal => transactionAccountsList.Sum(a => (decimal)a.ReceiptAmount);
     private decimal PaymentTotal => transactionAccountsList.Sum(a => (decimal)a.PaymentAmount);
 
-    private bool AvailableAccount(DropdownItem account)
-    {
-        if (AdjustmentCancellation != null)
-            return int.TryParse(account.Value, out var id) && MemberDepositPaymentVM.CanAdjust(id, transaction.Receipt_Payment == 1);
-        return isEcsMemberTransactions || account.Value != MemberDepositPaymentVM.AccountId.ToString();
-    }
+    private bool AvailableAccount(DropdownItem account) =>
+        isEcsMemberTransactions || account.Value != MemberDepositPaymentVM.AccountId.ToString();
 
     private List<DropdownItem> accountItems = new();
     private List<DropdownItem> ledgerNameItems = new();
@@ -644,23 +640,18 @@
     {
         isComponentLoaded = false;
         if (AdjustmentCancellation != null) ClearAdjustmentEntry();
-        // StateHasChanged();
+        accountItems.Clear();
         if (transaction.Cash_Adjustment == 0)
         {
             await JSRuntime.InvokeVoidAsync("alert", "Please select Cash/Adjustment first");
             transaction.Account_Id = 0;
             return;
         }
-        if (transaction.Receipt_Payment == 1)
-        {
-            var receiptAccoutNames = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Transaction/GetAccountNames/R/M");
-            if (receiptAccoutNames != null) accountItems = receiptAccoutNames;
-        }
-        if (transaction.Receipt_Payment == 2)
-        {
-            var paymentAccountNames = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Transaction/GetAccountNames/P/M");
-            if (paymentAccountNames != null) accountItems = paymentAccountNames;
-        }
+        var side = transaction.Receipt_Payment;
+        if (side is not (1 or 2)) return;
+        var code = side == 1 ? "R" : "P";
+        var accounts = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Transaction/GetAccountNames/{code}/M");
+        if (transaction.Receipt_Payment == side) accountItems = accounts ?? [];
         StateHasChanged();
     }
 
@@ -704,6 +695,17 @@
             // StateHasChanged();
             return;
         }
+        if (AdjustmentCancellation is { } cancellation)
+        {
+            isDdlLedger = isLedgerSection = isBankAccount = false;
+            if (transaction.Account_Id == MemberDepositPaymentVM.AccountId)
+            {
+                ClearAdjustmentEntry();
+                await ViewAccount(cancellation);
+                return;
+            }
+        }
+
         /// verify if the member has already transacted but not verified or rejected
         string accountName = accountItems.FirstOrDefault(a => a.Value == transaction.Account_Id.ToString())?.Text ?? string.Empty;
         try
@@ -870,10 +872,13 @@
             transaction.Ledger_Id = 0;
             transaction.Ledger_Entry = transaction.Ledger_Balance = 0;
             transaction.Cheque_Date = transaction.Transaction_Date;
-            if (ledgerNameItems.Count == 0)
+            if (!isComponent(transaction.Account_Id) && ledgerNameItems.Count == 0)
             {
+                var message = transaction.Account_Id == 3
+                    ? "No member creditor ledger is mapped. To keep the balance in a sundry creditor ledger, choose Receipt and Ledger Entry."
+                    : "No ledgers are configured for this account in this branch.";
                 ClearAdjustmentEntry();
-                await JSRuntime.InvokeVoidAsync("alert", "No ledgers are configured for this account in this branch.");
+                await JSRuntime.InvokeVoidAsync("alert", message);
                 return;
             }
         }
@@ -2769,9 +2774,7 @@
         // Only a direct bank payout supplies its own balancing credit at approval.
         if (transaction.Cash_Adjustment == 2 && (!settlementOnly || AdjustmentCancellation != null))
         {
-            var matches = AdjustmentCancellation != null ? ReceiptTotal == PaymentTotal
-                : transactionAccountsList.Sum(a => (decimal)a.AdjustmentReceipt) == transactionAccountsList.Sum(a => (decimal)a.AdjustmentPaymnet);
-            if (!matches)
+            if (ReceiptTotal != PaymentTotal)
             {
                 await JSRuntime.InvokeVoidAsync("alert", "Adjustment receipt amount does not tally with adjustment payment amount");
                 return;

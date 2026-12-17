@@ -14,12 +14,14 @@ namespace Infin8.Coapp.BusinessLogic
     public class StagingDetailsHandler : IStagingDetailsHandler
     {
         readonly IUnitOfWork _unitOfWork;
-        public StagingDetailsHandler(IUnitOfWork unitOfWork)
+        readonly MemberDepositPaymentHandler _settlements;
+        public StagingDetailsHandler(IUnitOfWork unitOfWork, MemberDepositPaymentHandler settlements)
         {
             _unitOfWork = unitOfWork;
+            _settlements = settlements;
         }
 
-        public async Task<bool> AddStagingDetails(DtoStaging_Details dtostagingDetails)
+        public async Task<bool> AddStagingDetails(DtoStaging_Details dtostagingDetails, UserInfoDto user)
         {
             //string accountType = "";
             decimal stagingId = 0;
@@ -83,7 +85,15 @@ namespace Infin8.Coapp.BusinessLogic
             }
             if (isStagingCreated && !string.IsNullOrWhiteSpace(stagingDetails.BrCode) &&
                 await _unitOfWork.MemberDepositPayment.IsSettlementAsync(stagingId, stagingDetails.BrCode))
-                return false;
+            {
+                // Product components submit through AddStaging. Append to the same locked draft as ledger entries.
+                var admin = user.Roles.Contains("Admin");
+                if (user.BrCode != stagingDetails.BrCode || (!admin && !user.Roles.Contains("Maker")))
+                    return false;
+                await _settlements.EditAdjustmentAsync(stagingId, user.BrCode, user.UserId, admin,
+                    stagingDetails.Related_Account_Id, stagingDetails.Ledger_Id, dtostagingDetails);
+                return true;
+            }
 
             return await _unitOfWork.StagingDetails.AddStagingDetails(stagingDetails, stagingId);   
         }
@@ -191,33 +201,33 @@ namespace Infin8.Coapp.BusinessLogic
         {
             return await _unitOfWork.StagingDetails.IsAlreadyTransactedButNotVerifiedOrRejected (memId, transactedDate, relatedAccountId,ledgerId);
         }
-        public async Task<bool> MakeStagingDetails(decimal stagingId)
+        public async Task<bool> MakeStagingDetails(decimal stagingId, string branch)
         {
-            bool result = false;
+            _unitOfWork.BeginTransaction();
             try
             {
-                _unitOfWork.BeginTransaction();
-                var resultDetails = await _unitOfWork.StagingDetails.MakeStagingDetails(stagingId);
-                var resultMaster = await _unitOfWork.StagingMaster.MakeStagingMaster(stagingId); 
-
-                if(resultDetails  && resultMaster)
-                {
-                    _unitOfWork.Complete();
-                    result = true;
-                }
-                else
+                var (master, rows) = await _unitOfWork.StagingDetails.GetDraftAsync(stagingId, branch);
+                if (master == null || rows.Count == 0
+                    || rows.Any(r => r.Related_Account_Id == MemberDepositPaymentVM.AccountId))
                 {
                     _unitOfWork.RollBack();
-                    result = false;
+                    return false;
                 }
+                if (master.Type?.Trim() == "Member Transaction" && rows.All(r => r.Cash_Or_Adjustment == 2)
+                    && rows.Sum(r => (decimal)r.Receipt_Amount) != rows.Sum(r => (decimal)r.Payment_Amount))
+                    throw new EcsRecoveryException("Adjustment receipts and payments must tally before submission.");
+
+                foreach (var row in rows) row.Staging_Status = "M";
+                master.Staging_Status = "M";
+                await _unitOfWork.CompleteAsync();
                 _unitOfWork.CommitTransaction();
+                return true;
             }
-            catch (Exception)
+            catch
             {
                 _unitOfWork.RollBack();
-                result =false;
+                throw;
             }
-            return result;
         }
 
         public async Task<bool> CheckerStateStaging(decimal stagingId, decimal vocId, decimal checkerBy, string stagingStatus)

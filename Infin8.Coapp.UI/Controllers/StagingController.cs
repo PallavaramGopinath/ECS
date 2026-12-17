@@ -43,9 +43,12 @@ namespace Infin8.Coapp.UI.Controllers
         {
             if (stagingDetails.Related_Account_Id == MemberDepositPaymentVM.AccountId)
                 return BadRequest("Initiate the cancellation from Member Deposit Payment.");
-            var result = await _stagingDetailsHandler.AddStagingDetails(stagingDetails);
-            if (result) return Ok();
-            else return BadRequest();
+            try
+            {
+                var result = await _stagingDetailsHandler.AddStagingDetails(stagingDetails, this.GetUserInfoDto());
+                return result ? Ok() : BadRequest();
+            }
+            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
         }
         [HttpPost]
         [Route("AddStagingForAccounting")]
@@ -205,10 +208,12 @@ namespace Infin8.Coapp.UI.Controllers
             if (string.IsNullOrWhiteSpace(branch)) return Forbid();
             if (await _memberDepositPayment.IsSettlementAsync(stagingId, branch))
                 return await MoveMemberSettlement(stagingId, "I", "M", "Maker");
-            var staging = await _stagingMasterHandler.GetStagingMasterById(stagingId);
-            if (staging.BrCode != branch) return Forbid();
-            var result = await _stagingDetailsHandler.MakeStagingDetails(stagingId);
-            return Ok(result);
+            try
+            {
+                return await _stagingDetailsHandler.MakeStagingDetails(stagingId, branch)
+                    ? Ok(true) : BadRequest("This transaction is no longer available for submission.");
+            }
+            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
         }
 
         [HttpPost]

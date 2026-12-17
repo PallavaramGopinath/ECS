@@ -85,7 +85,7 @@ public sealed partial class MemberDepositPaymentHandler
             if (to == "M")
             {
                 var staged = Read(detail.Related_Account_Data);
-                await CheckTotalsAsync(detail, adjustments, staged.Settlement, staged.Payment.Mode, branch);
+                CheckTotals(detail, adjustments, staged.Settlement, staged.Payment.Mode);
             }
             master.Staging_Status = detail.Staging_Status = to;
             foreach (var row in adjustments) row.Staging_Status = to;
@@ -133,8 +133,8 @@ public sealed partial class MemberDepositPaymentHandler
             if (master.Created_Date.Date != settlement.Date || staged.Settlement.YearId != settlement.YearId)
                 throw new EcsRecoveryException("The business day has changed. Reject the cancellation and initiate it again.");
             var payment = Validate(settlement, staged.Payment);
-            await CheckTotalsAsync(detail, adjustments, settlement, payment.Mode, branch);
-            var result = await PostAsync(settlement, payment, branch, checker, map.Cash_Led_Id, adjustments);
+            CheckTotals(detail, adjustments, settlement, payment.Mode);
+            var result = await PostAsync(settlement, payment, branch, checker, map, member, adjustments);
             member.memberstatus = 2;
             master.Staging_Status = detail.Staging_Status = "V";
             master.Checked_By = detail.Checked_By = checker;
@@ -192,7 +192,7 @@ public sealed partial class MemberDepositPaymentHandler
     }
 
     private async Task<DtoVoucher> PostAsync(MemberDepositPaymentVM settlement, MemberDepositPaymentRequest payment,
-        string branch, decimal user, decimal cashLedger, List<Staging_Details> adjustments)
+        string branch, decimal user, Map_General map, mem_master holder, List<Staging_Details> adjustments)
     {
         var date = settlement.Date;
         var year = settlement.YearId;
@@ -315,12 +315,18 @@ public sealed partial class MemberDepositPaymentHandler
         }
 
         foreach (var row in adjustments)
-            PostAdjustment(row, settlement, branch, user, voucherId, posting, allocator);
+        {
+            var account = await ValidateAdjustmentAsync(row, settlement, branch);
+            if (row.Ledger_Id > 0)
+                PostLedgerAdjustment(row, account, settlement, branch, user, voucherId, posting, allocator);
+            else
+                await PostProductAdjustmentAsync(row, settlement, holder, map, user, voucherId, posting, allocator);
+        }
 
         if (settlement.Net > 0 && payment.Mode != MemberDepositPaymentVM.AdjustmentMode)
         {
             var bank = payment.Mode == "bank" ? settlement.Banks.Single(b => b.Id == payment.BankId) : null;
-            var ledger = bank?.Id ?? cashLedger;
+            var ledger = bank?.Id ?? map.Cash_Led_Id;
             var mode = bank == null ? 1 : 2;
             var net = (double)settlement.Net;
             // Cash control rows store the physical movement. A bank payout uses the ledger credit column.

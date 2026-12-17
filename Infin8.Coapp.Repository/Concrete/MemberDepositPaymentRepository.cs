@@ -169,20 +169,44 @@ public sealed class MemberDepositPaymentRepository(CSISContext db) : IMemberDepo
 
     public void RemoveDetail(Staging_Details detail) => db.Staging_Details.Remove(detail);
 
-    public Task<string?> AdjustmentLedgerAsync(string branch, int accountId, decimal ledgerId)
+    public async Task<bool> AreLedgersActiveAsync(string branch, decimal[] ids) =>
+        await db.Fin_Ledger.CountAsync(l => l.BrCode == branch && !l.Led_Delete && ids.Contains(l.Led_Id)) == ids.Length;
+
+    public async Task<AdjustmentAccount?> GetAdjustmentAccountAsync(string branch, Staging_Details row)
     {
-        var ledgers = db.Fin_Ledger.Where(l => l.BrCode == branch && !l.Led_Delete && l.Led_Id == ledgerId
-            && !db.Map_General.Any(m => m.BrCode == branch && m.Cash_Led_Id == l.Led_Id));
-        var banks = db.Map_Banks.Where(b => b.BrCode == branch);
-        var suspense = db.Map_SuspenseAccounts.Where(s => s.BrCode == branch);
-        ledgers = accountId switch
+        // Product entries can include both a payout and charges. Check the primary side against the same
+        // active member catalogue as Select Account, and never append a second cancellation.
+        var side = row.Payment_Amount > 0 ? "P" : "R";
+        var account = await TransactionsRepository.TransactionAccounts(db, side, "M")
+            .Where(a => a.Acc_Id == row.Related_Account_Id && a.Acc_Id != MemberDepositPaymentVM.AccountId)
+            .Select(a => new { a.Acc_Id, a.Acc_Name, a.Acc_Status, a.Component_Name })
+            .SingleOrDefaultAsync();
+        if (account == null) return null;
+        if (!string.IsNullOrWhiteSpace(account.Component_Name))
+            return row.Ledger_Id == 0 ? new AdjustmentAccount(account.Acc_Name, account.Acc_Status) : null;
+
+        var ledger = await db.Fin_Ledger.Where(l => l.BrCode == branch && !l.Led_Delete && l.Led_Id == row.Ledger_Id
+                && !db.Map_General.Any(m => m.BrCode == branch && m.Cash_Led_Id == l.Led_Id))
+            .Select(l => new
+            {
+                l.Led_Name,
+                Bank = db.Map_Banks.Any(b => b.BrCode == branch && b.Led_Id == l.Led_Id),
+                Share = db.Map_General.Any(m => m.BrCode == branch && m.ShareCapital_Led_Id == l.Led_Id),
+                Suspense = db.Map_SuspenseAccounts.Where(s => s.BrCode == branch && s.Led_Id == l.Led_Id)
+                    .Select(s => s.Sus_Type).FirstOrDefault()
+            }).SingleOrDefaultAsync();
+        if (ledger?.Led_Name == null || ledger.Bank != (account.Acc_Id == 11)) return null;
+        if ((account.Acc_Id == 3 && ledger.Suspense != 2) || (account.Acc_Id == 4 && ledger.Suspense != 1)
+            || (account.Acc_Id == 5 && !ledger.Share)) return null;
+
+        // Keep a mapped member ledger in sync even when selected through Ledger Entry.
+        return ledger.Suspense switch
         {
-            3 => ledgers.Where(l => suspense.Any(s => s.Led_Id == l.Led_Id && s.Sus_Type == 2)),
-            11 => ledgers.Where(l => banks.Any(b => b.Led_Id == l.Led_Id)),
-            21 => ledgers.Where(l => !banks.Any(b => b.Led_Id == l.Led_Id) && !suspense.Any(s => s.Led_Id == l.Led_Id)),
-            _ => throw new ArgumentOutOfRangeException(nameof(accountId))
+            2 => new(ledger.Led_Name, "GB", 2),
+            1 => new(ledger.Led_Name, "GT", 1),
+            _ when ledger.Share => new(ledger.Led_Name, "GS", 3),
+            _ => new(ledger.Led_Name, account.Acc_Status)
         };
-        return ledgers.Select(l => l.Led_Name).SingleOrDefaultAsync();
     }
 
     public async Task AddDetailsAsync(Staging_Details detail)

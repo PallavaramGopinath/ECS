@@ -18,11 +18,14 @@ public interface IMemberDepositPaymentRepository
     Task<MemberSettlementTermData> GetTermDepositsAsync(decimal memberId, string branch, DateTime date);
     Task<List<Loan_Master>> GetLoanAccountsAsync(decimal memberId, string branch, DateTime date);
     Task<List<SBCA_Master>> GetSavingsAccountsAsync(decimal memberId, string branch);
-    Task<string?> AdjustmentLedgerAsync(string branch, int accountId, decimal ledgerId);
+    Task<bool> AreLedgersActiveAsync(string branch, decimal[] ids);
+    Task<AdjustmentAccount?> GetAdjustmentAccountAsync(string branch, Staging_Details row);
     void RemoveDetail(Staging_Details detail);
     Task AddDetailsAsync(Staging_Details detail);
     Task AddMemberRowsAsync(List<Mem_Trn> rows, string branch);
 }
+
+public sealed record AdjustmentAccount(string Name, string Status, byte MemberTransactionType = 0);
 
 public sealed record MemberDepositPaymentArchive(string? Data, decimal? VoucherId);
 
