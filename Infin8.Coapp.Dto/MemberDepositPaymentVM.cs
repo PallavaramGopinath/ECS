@@ -19,6 +19,10 @@ public sealed record MemberSettlementBank(decimal Id, string Name);
 public sealed class MemberDepositPaymentVM
 {
     public const int AccountId = 27;
+    public const string AdjustmentMode = "adjustment";
+
+    public static bool CanAdjust(int accountId, bool receipt) =>
+        accountId is 11 or 21 || (accountId == 3 && receipt);
     public const string SettlementLedgerStatus = "DPS";
 
     public decimal MemberId { get; init; }
@@ -29,6 +33,7 @@ public sealed class MemberDepositPaymentVM
     public List<decimal> TermDepositIds { get; init; } = [];
     public List<string> Blockers { get; init; } = [];
     public List<MemberSettlementBank> Banks { get; set; } = [];
+    public bool AwaitingDayBegin { get; set; }
     public bool CashAvailable { get; set; }
     public string Revision { get; set; } = "";
     public decimal Payable => Lines.Where(line => !line.Recoverable).Sum(line => line.Amount);

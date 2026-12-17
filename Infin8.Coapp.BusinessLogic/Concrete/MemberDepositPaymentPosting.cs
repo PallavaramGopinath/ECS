@@ -17,7 +17,7 @@ public sealed partial class MemberDepositPaymentHandler
 
     public async Task<MemberDepositPaymentStaging?> GetStagedAsync(decimal stagingId, string branch)
     {
-        var (master, detail) = await Repository.GetSettlementAsync(stagingId, branch);
+        var (master, detail, _) = await Repository.GetSettlementAsync(stagingId, branch);
         if (master != null && detail != null)
             return Read(detail.Related_Account_Data) with { VoucherId = master.Staging_Status == "V" ? master.Voc_Id : null };
 
@@ -36,7 +36,7 @@ public sealed partial class MemberDepositPaymentHandler
         {
             await Repository.LockAsync(branch);
             var member = await RequireMemberAsync(memberId, branch);
-            var day = await GetDayAsync(branch);
+            var day = await GetDayAsync(branch, allowDraft: request.Mode == MemberDepositPaymentVM.AdjustmentMode);
             var map = await work.MapGeneral.GetMapGeneralAsync(branch);
             var current = await CalculateAsync(member, day, map, 0);
             var payment = Validate(current, request);
@@ -75,18 +75,29 @@ public sealed partial class MemberDepositPaymentHandler
         try
         {
             await Repository.LockAsync(branch);
-            var (master, detail) = await Repository.GetSettlementAsync(stagingId, branch);
-            if (master?.Staging_Status != from || detail?.Staging_Status != from)
+            var (master, detail, adjustments) = await Repository.GetSettlementAsync(stagingId, branch);
+            if (master?.Staging_Status != from || detail?.Staging_Status != from || adjustments.Any(a => a.Staging_Status != from))
                 throw new EcsRecoveryException("The cancellation is no longer at this stage.");
             if (from == "I" && master.Created_By != user && !admin)
                 throw new EcsRecoveryException("Only the Maker who initiated the cancellation can submit or remove it.");
             if (from == "M" && master.Created_By == user && !admin)
                 throw new EcsRecoveryException("A different Checker must review the cancellation.");
+            if (to == "M")
+            {
+                var staged = Read(detail.Related_Account_Data);
+                await CheckTotalsAsync(detail, adjustments, staged.Settlement, staged.Payment.Mode, branch);
+            }
             master.Staging_Status = detail.Staging_Status = to;
+            foreach (var row in adjustments) row.Staging_Status = to;
             if (to == "R")
             {
                 master.Checked_By = detail.Checked_By = user;
                 master.Checked_Date = detail.Checked_Date = (await Repository.GetBusinessDayAsync(branch))?.Calendar_Date;
+                foreach (var row in adjustments)
+                {
+                    row.Checked_By = user;
+                    row.Checked_Date = master.Checked_Date;
+                }
             }
             await work.CompleteAsync();
             work.CommitTransaction();
@@ -107,8 +118,9 @@ public sealed partial class MemberDepositPaymentHandler
         {
             await work.EcsRecovery.LockRecoveryWritesAsync(branch);
             await Repository.LockAsync(branch);
-            var (master, detail) = await Repository.GetSettlementAsync(stagingId, branch);
-            if (master?.Staging_Status != "M" || detail?.Staging_Status != "M" || master.Member_Id != detail.Member_Id)
+            var (master, detail, adjustments) = await Repository.GetSettlementAsync(stagingId, branch);
+            if (master?.Staging_Status != "M" || detail?.Staging_Status != "M" || master.Member_Id != detail.Member_Id
+                || adjustments.Any(a => a.Staging_Status != "M"))
                 throw new EcsRecoveryException("The cancellation is no longer pending approval.");
             if (!admin && master.Created_By == checker)
                 throw new EcsRecoveryException("A different Checker must approve the cancellation.");
@@ -121,12 +133,20 @@ public sealed partial class MemberDepositPaymentHandler
             if (master.Created_Date.Date != settlement.Date || staged.Settlement.YearId != settlement.YearId)
                 throw new EcsRecoveryException("The business day has changed. Reject the cancellation and initiate it again.");
             var payment = Validate(settlement, staged.Payment);
-            var result = await PostAsync(settlement, payment, branch, checker, map.Cash_Led_Id);
+            await CheckTotalsAsync(detail, adjustments, settlement, payment.Mode, branch);
+            var result = await PostAsync(settlement, payment, branch, checker, map.Cash_Led_Id, adjustments);
             member.memberstatus = 2;
             master.Staging_Status = detail.Staging_Status = "V";
             master.Checked_By = detail.Checked_By = checker;
             master.Checked_Date = detail.Checked_Date = settlement.Date;
             if (result.Voc_Id > 0) master.Voc_Id = detail.Voc_Id = result.Voc_Id;
+            foreach (var row in adjustments)
+            {
+                row.Staging_Status = "V";
+                row.Checked_By = checker;
+                row.Checked_Date = settlement.Date;
+                row.Voc_Id = result.Voc_Id;
+            }
             await work.CompleteAsync();
             work.CommitTransaction();
             return result;
@@ -160,6 +180,8 @@ public sealed partial class MemberDepositPaymentHandler
             throw new EcsRecoveryException("The business date, balances or account mappings changed. Refresh or re-initiate the cancellation.");
         if (current.Net == 0)
             return request with { Mode = null, BankId = 0, Reference = null, ReferenceDate = null };
+        if (request.Mode == MemberDepositPaymentVM.AdjustmentMode)
+            return request with { BankId = 0, Reference = null, ReferenceDate = null };
         if (request.Mode == "cash" && current.CashAvailable)
             return request with { BankId = 0, Reference = null, ReferenceDate = null };
         if (request.Mode == "bank" && current.Banks.Any(b => b.Id == request.BankId)
@@ -170,7 +192,7 @@ public sealed partial class MemberDepositPaymentHandler
     }
 
     private async Task<DtoVoucher> PostAsync(MemberDepositPaymentVM settlement, MemberDepositPaymentRequest payment,
-        string branch, decimal user, decimal cashLedger)
+        string branch, decimal user, decimal cashLedger, List<Staging_Details> adjustments)
     {
         var date = settlement.Date;
         var year = settlement.YearId;
@@ -198,8 +220,9 @@ public sealed partial class MemberDepositPaymentHandler
         var allocator = await work.EcsRecovery.CreateIdAllocatorAsync(branch);
         await allocator.PrimeSerialsAsync(loans.Select(loan => loan.Loan_Id), [member], settlement.TermDepositIds);
         var voucherId = allocator.NextVocId();
-        var hasReceipt = settlement.Recoverable > 0;
-        var header = GetModalObject.GetFinVoucherObject(voucherId, "", 0, date, 5, "MTRN", (double)settlement.Payable, true,
+        var hasReceipt = settlement.Recoverable > 0 || adjustments.Any(a => a.Receipt_Amount > 0);
+        var totalPayment = settlement.Payable + adjustments.Sum(a => Money(a.Payment_Amount));
+        var header = GetModalObject.GetFinVoucherObject(voucherId, "", 0, date, 5, "MTRN", (double)totalPayment, true,
             hasReceipt ? receiptNumber : 0, hasReceipt ? $"AR/{receiptNumber}" : null, hasReceipt ? "AR" : null,
             paymentNumber, $"VR/{paymentNumber}", "VR", user, year, branch, member, narration);
         var posting = new EcsRecoverySavePosting { Voucher = header };
@@ -291,7 +314,10 @@ public sealed partial class MemberDepositPaymentHandler
             });
         }
 
-        if (settlement.Net > 0)
+        foreach (var row in adjustments)
+            PostAdjustment(row, settlement, branch, user, voucherId, posting, allocator);
+
+        if (settlement.Net > 0 && payment.Mode != MemberDepositPaymentVM.AdjustmentMode)
         {
             var bank = payment.Mode == "bank" ? settlement.Banks.Single(b => b.Id == payment.BankId) : null;
             var ledger = bank?.Id ?? cashLedger;
@@ -313,8 +339,8 @@ public sealed partial class MemberDepositPaymentHandler
         }
 
         var cashPayment = payment.Mode == "cash" ? settlement.Net : 0;
-        if (voucherLines.Sum(l => Money(l.Voc_Rpt)) + cashPayment != settlement.Payable ||
-            voucherLines.Sum(l => Money(l.Voc_Pmt)) - cashPayment != settlement.Payable)
+        if (voucherLines.Sum(l => Money(l.Voc_Rpt)) + cashPayment != totalPayment ||
+            voucherLines.Sum(l => Money(l.Voc_Pmt)) - cashPayment != totalPayment)
             throw new InvalidOperationException("The member cancellation voucher is out of balance.");
 
         foreach (var row in BuildTermDepositRows(settlement, voucherId, user, branch))

@@ -79,11 +79,13 @@ public sealed class MemberDepositPaymentRepository(CSISContext db) : IMemberDepo
         db.Staging_Details.AnyAsync(d => d.BrCode == branch && d.Staging_Id == stagingId
             && d.Related_Account_Id == MemberDepositPaymentVM.AccountId);
 
-    public async Task<(Staging_Master? Master, Staging_Details? Detail)> GetSettlementAsync(decimal stagingId, string branch)
+    public async Task<(Staging_Master? Master, Staging_Details? Detail, List<Staging_Details> Adjustments)> GetSettlementAsync(decimal stagingId, string branch)
     {
         var master = await db.Staging_Master.SingleOrDefaultAsync(s => s.BrCode == branch && s.Staging_Id == stagingId);
         var lines = await db.Staging_Details.Where(s => s.BrCode == branch && s.Staging_Id == stagingId).ToListAsync();
-        return (master, lines.Count == 1 && lines[0].Related_Account_Id == MemberDepositPaymentVM.AccountId ? lines[0] : null);
+        var cancellation = lines.Where(l => l.Related_Account_Id == MemberDepositPaymentVM.AccountId).ToList();
+        return (master, cancellation.Count == 1 ? cancellation[0] : null,
+            lines.Where(l => l.Related_Account_Id != MemberDepositPaymentVM.AccountId).OrderBy(l => l.Id).ToList());
     }
 
     public Task<List<Loan_Master>> GetLoanAccountsAsync(decimal memberId, string branch, DateTime date) =>
@@ -163,6 +165,24 @@ public sealed class MemberDepositPaymentRepository(CSISContext db) : IMemberDepo
             && !l.Lien_Closed && !l.Lien_Delete && l.Voc_Status == "V").Select(l => l.TD_Id).ToListAsync();
         return new(accounts, schemes, rows.Where(t => t.Trn_Date.Date <= date.Date).ToList(), rates, foreclosure,
             rows.Where(t => t.Trn_Date.Date > date.Date).Select(t => t.TD_Id).ToHashSet(), liens.ToHashSet());
+    }
+
+    public void RemoveDetail(Staging_Details detail) => db.Staging_Details.Remove(detail);
+
+    public Task<string?> AdjustmentLedgerAsync(string branch, int accountId, decimal ledgerId)
+    {
+        var ledgers = db.Fin_Ledger.Where(l => l.BrCode == branch && !l.Led_Delete && l.Led_Id == ledgerId
+            && !db.Map_General.Any(m => m.BrCode == branch && m.Cash_Led_Id == l.Led_Id));
+        var banks = db.Map_Banks.Where(b => b.BrCode == branch);
+        var suspense = db.Map_SuspenseAccounts.Where(s => s.BrCode == branch);
+        ledgers = accountId switch
+        {
+            3 => ledgers.Where(l => suspense.Any(s => s.Led_Id == l.Led_Id && s.Sus_Type == 2)),
+            11 => ledgers.Where(l => banks.Any(b => b.Led_Id == l.Led_Id)),
+            21 => ledgers.Where(l => !banks.Any(b => b.Led_Id == l.Led_Id) && !suspense.Any(s => s.Led_Id == l.Led_Id)),
+            _ => throw new ArgumentOutOfRangeException(nameof(accountId))
+        };
+        return ledgers.Select(l => l.Led_Name).SingleOrDefaultAsync();
     }
 
     public async Task AddDetailsAsync(Staging_Details detail)

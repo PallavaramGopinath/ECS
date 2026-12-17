@@ -13,11 +13,13 @@ public interface IMemberDepositPaymentRepository
     Task<MemberDepositPaymentArchive?> GetArchivedSettlementAsync(decimal stagingId, string branch);
     Task<List<MemberDepositPaymentHistoryItem>> GetHistoryAsync(string branch, DateTime date);
     Task<bool> IsSettlementAsync(decimal stagingId, string branch);
-    Task<(Staging_Master? Master, Staging_Details? Detail)> GetSettlementAsync(decimal stagingId, string branch);
+    Task<(Staging_Master? Master, Staging_Details? Detail, List<Staging_Details> Adjustments)> GetSettlementAsync(decimal stagingId, string branch);
     Task<MemberSettlementData> LoadAsync(decimal memberId, string branch, DateTime date);
     Task<MemberSettlementTermData> GetTermDepositsAsync(decimal memberId, string branch, DateTime date);
     Task<List<Loan_Master>> GetLoanAccountsAsync(decimal memberId, string branch, DateTime date);
     Task<List<SBCA_Master>> GetSavingsAccountsAsync(decimal memberId, string branch);
+    Task<string?> AdjustmentLedgerAsync(string branch, int accountId, decimal ledgerId);
+    void RemoveDetail(Staging_Details detail);
     Task AddDetailsAsync(Staging_Details detail);
     Task AddMemberRowsAsync(List<Mem_Trn> rows, string branch);
 }

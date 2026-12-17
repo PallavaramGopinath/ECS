@@ -16,6 +16,14 @@
         @if (settlement != null)
         {
             <p><strong>@settlement.Member</strong> · Business day @settlement.Date.ToString("dd MMM yyyy", India)</p>
+            @if (settlement.AwaitingDayBegin && StagingId == 0)
+            {
+                <p class="alert alert-info" role="status">
+                    @(CashOrAdjustment == 2
+                        ? "You can prepare this adjustment now. Run Day Begin before Checker approval."
+                        : "Run Day Begin and refresh the settlement before a direct payout.")
+                </p>
+            }
             @if (settlement.Blockers.Count > 0)
             {
                 <div class="alert alert-warning" role="status">
@@ -71,19 +79,31 @@
                 {
                     <p>Cash payout</p>
                 }
+                else if (savedPayment.Mode == MemberDepositPaymentVM.AdjustmentMode)
+                {
+                    <p>Adjustment through Transaction Details</p>
+                }
                 @if (voucherId > 0)
                 {
                     <a class="btn btn-outline-primary" href="@FormattableString.Invariant($"/api/Staging/Voucher/{voucherId}")"
                        target="_blank" rel="noopener">Open posted vouchers</a>
                 }
             }
-            else if (settlement.Net > 0 && settlement.Blockers.Count == 0)
+            else if (MissingPayoutLedger)
+            {
+                <p class="alert alert-warning">Configure a cash or bank ledger for the direct payout.</p>
+            }
+            else if (settlement.Net > 0 && settlement.Blockers.Count == 0 && !settlement.AwaitingDayBegin)
             {
                 <div class="row g-3 mb-3">
                     <div class="col-md-3">
-                        <label class="form-label" for="settlement-mode">Direct payout mode</label>
+                        <label class="form-label" for="settlement-mode">Settlement mode</label>
                         <select id="settlement-mode" class="form-select" @bind="mode" disabled="@busy">
                             <option value="">Select mode</option>
+                            @if (CashOrAdjustment == 2)
+                            {
+                                <option value="@MemberDepositPaymentVM.AdjustmentMode">Adjustment with other accounts</option>
+                            }
                             @if (settlement.CashAvailable) { <option value="cash">Cash</option> }
                             @if (settlement.Banks.Count > 0) { <option value="bank">Bank</option> }
                         </select>
@@ -111,6 +131,10 @@
                     }
                 </div>
             }
+        }
+        @if (StagingId == 0 && mode == MemberDepositPaymentVM.AdjustmentMode && settlement is { Net: > 0, Blockers.Count: 0 })
+        {
+            <p>After initiating, add receipts of @Money(settlement.Net) to balance this adjustment.</p>
         }
         @if (StagingId == 0)
         {
@@ -140,7 +164,9 @@
     private decimal bankId;
     private string? reference;
     private DateTime? referenceDate;
-    private bool CanInitiate => !busy && StagingId == 0 && settlement is { Net: >= 0, Blockers.Count: 0 };
+    private bool MissingPayoutLedger => CashOrAdjustment != 2 && settlement is { Net: > 0, CashAvailable: false, Banks.Count: 0 };
+    private bool CanInitiate => !busy && !MissingPayoutLedger && StagingId == 0 && settlement is { Net: >= 0, Blockers.Count: 0 }
+        && (!settlement.AwaitingDayBegin || mode == MemberDepositPaymentVM.AdjustmentMode);
 
     protected override Task OnParametersSetAsync() => Load();
 
@@ -167,7 +193,7 @@
                 mode = CashOrAdjustment switch
                 {
                     1 when settlement?.CashAvailable == true => "cash",
-                    2 when settlement?.Banks.Count > 0 => "bank",
+                    2 => MemberDepositPaymentVM.AdjustmentMode,
                     _ => ""
                 };
                 bankId = 0;

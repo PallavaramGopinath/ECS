@@ -30,6 +30,21 @@ public sealed class MemberDepositPaymentController(MemberDepositPaymentHandler h
         catch (EcsRecoveryException error) { return BadRequest(error.Message); }
     }
 
+    [HttpPost("adjustment/{stagingId:decimal}")]
+    [Authorize(Roles = "Admin,Maker")]
+    public async Task<ActionResult> AddAdjustment(decimal stagingId, DtoStaging_Details line)
+    {
+        var user = this.GetUserInfoDto();
+        if (string.IsNullOrWhiteSpace(user.BrCode)) return Forbid();
+        try
+        {
+            await handler.EditAdjustmentAsync(stagingId, user.BrCode, user.UserId, User.IsInRole("Admin"),
+                line.Related_Account_Id, line.Ledger_Id, line);
+            return Ok();
+        }
+        catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+    }
+
     [HttpGet("history")]
     [Authorize(Roles = "Admin,Checker")]
     public async Task<ActionResult<List<MemberDepositPaymentHistoryItem>>> History([FromQuery] DateOnly date)

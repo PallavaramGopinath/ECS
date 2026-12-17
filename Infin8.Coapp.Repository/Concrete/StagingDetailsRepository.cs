@@ -266,7 +266,7 @@ namespace Infin8.Coapp.Repository
                                         on master.Member_Id equals mem.mem_id
                                     where master.Created_Date == createdDate &&
                                           master.Staging_Status == stagingStatus &&
-                                          master.BrCode == brCode &&
+                                          master.BrCode == brCode && details.BrCode == brCode && mem.brcode == brCode &&
                                           master.Member_Id == memId
                                     select new AccountTransactionVM
                                     {
@@ -283,6 +283,9 @@ namespace Infin8.Coapp.Repository
                                         PaymentAmount = details.Payment_Amount,
                                         CashAdjId = details.Cash_Or_Adjustment,
                                         AccountName = account.Acc_Name,
+                                        Narration = details.Module_Name,
+                                        IsCancellationAdjustment = details.Related_Account_Id == MemberDepositPaymentVM.AccountId
+                                            && EF.Functions.JsonContains(details.Related_Account_Data!, """{"Payment":{"Mode":"adjustment"}}"""),
                                         ChequeNo = details.Cheque_No,
                                         ChequeDate = details.Cheque_Date,
                                         IssueBankName = details.Issue_Bank_Name,
@@ -365,6 +368,9 @@ namespace Infin8.Coapp.Repository
                                         PaymentAmount = details.Payment_Amount,
                                         CashAdjId = details.Cash_Or_Adjustment,
                                         AccountName = account.Acc_Name,
+                                        Narration = details.Module_Name,
+                                        IsCancellationAdjustment = details.Related_Account_Id == MemberDepositPaymentVM.AccountId
+                                            && EF.Functions.JsonContains(details.Related_Account_Data!, """{"Payment":{"Mode":"adjustment"}}"""),
                                         ChequeNo = details.Cheque_No,
                                         ChequeDate = details.Cheque_Date,
                                         IssueBankName = details.Issue_Bank_Name,

@@ -157,9 +157,9 @@ namespace Infin8.Coapp.Repository
             try
             {
                 var result = await CSISContext.Fin_Ledger
-                .Where(fl => fl.Led_Delete == false &&
-                       !CSISContext.Map_General.Select(m => m.Cash_Led_Id)
-                            .Union(CSISContext.Map_Banks.Select(m => m.Led_Id))
+                .Where(fl => fl.BrCode == brCode && !fl.Led_Delete &&
+                       !CSISContext.Map_General.Where(m => m.BrCode == brCode).Select(m => m.Cash_Led_Id)
+                            .Union(CSISContext.Map_Banks.Where(m => m.BrCode == brCode).Select(m => m.Led_Id))
                             .Contains(fl.Led_Id))
                 .Select(fl => new DropdownItem
                 {

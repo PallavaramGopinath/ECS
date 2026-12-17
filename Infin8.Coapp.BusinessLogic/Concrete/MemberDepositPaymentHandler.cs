@@ -17,18 +17,15 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
         await RequireEcsAsync(branch);
         var member = await RequireMemberAsync(memberId, branch);
         var day = await Repository.GetBusinessDayAsync(branch);
-        string? calendarBlocker = null;
+        var awaitingDayBegin = day == null;
+        var invalidYear = day is { Yr_Id: <= 0 };
         if (day is not { Yr_Id: > 0 })
-        {
-            calendarBlocker = day == null
-                ? "Preview only. Run Day Begin and refresh the settlement before cancellation."
-                : "Preview only. Check the financial year on the open business day before cancellation.";
             day = await GetPreviewDayAsync(branch);
-        }
         var map = await work.MapGeneral.GetMapGeneralAsync(branch);
         var settlement = await CalculateAsync(member, day, map, 0);
-        if (calendarBlocker != null)
-            settlement.Blockers.Insert(0, calendarBlocker);
+        settlement.AwaitingDayBegin = awaitingDayBegin;
+        if (invalidYear)
+            settlement.Blockers.Insert(0, "Check the financial year on the open business day before cancellation.");
         return settlement;
     }
 
@@ -49,11 +46,13 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
         return member;
     }
 
-    private async Task<Business_Day> GetDayAsync(string branch)
+    private async Task<Business_Day> GetDayAsync(string branch, bool allowDraft = false)
     {
         var day = await Repository.GetBusinessDayAsync(branch);
+        if (day == null && allowDraft)
+            return await GetPreviewDayAsync(branch);
         if (day is not { Yr_Id: > 0 })
-            throw new EcsRecoveryException("No business day with a financial year is open in this branch.");
+            throw new EcsRecoveryException("Run Day Begin with a valid financial year before posting this cancellation.");
         return day;
     }
 
@@ -69,6 +68,8 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
         {
             throw new EcsRecoveryException("Check the branch calendar and financial year before previewing settlement.");
         }
+        if (calendar.YearId <= 0)
+            throw new EcsRecoveryException("Check the financial year for the branch business day.");
         return new Business_Day { Calendar_Date = calendar.CurrentDate, Yr_Id = calendar.YearId };
     }
 
@@ -104,8 +105,6 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
             result.Blockers.Add($"{line.Particulars}: the posting ledger is missing or inactive.");
         result.CashAvailable = map.Cash_Led_Id > 0 && data.Ledgers.Contains(map.Cash_Led_Id);
         result.Banks = data.Banks;
-        if (result.Net > 0 && !result.CashAvailable && result.Banks.Count == 0)
-            result.Blockers.Add("Configure a cash or bank ledger for the direct payout.");
 
         result.Revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {

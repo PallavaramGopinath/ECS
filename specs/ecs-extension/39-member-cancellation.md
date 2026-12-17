@@ -4,7 +4,7 @@
 
 ## 1. Settlement and cancellation
 
-Settle what the society owes the member against what it must recover from the member. Calculate both sides as at the branch business day. Display any net amount payable and pay it directly to the member. Collect any shortfall before cancelling. On successful final save, close the settled accounts and set `mem_master.memberstatus = 2` in the same commit, including when the net settlement is zero. Keep the member number, identity and transaction history available for the subsequent dividend calculation and payment.
+Settle what the society owes the member against what it must recover from the member. Calculate both sides as at the branch business day. Display any net amount payable and settle it by direct payout or by the adjustment entries in §4. Collect any shortfall before cancelling. On successful final save, close the settled accounts and set `mem_master.memberstatus = 2` in the same commit, including when the net settlement is zero. Keep the member number, identity and transaction history available for the subsequent dividend calculation and payment.
 
 ### What to show on the component
 
@@ -17,14 +17,14 @@ Show the member number and name, business date, account or ledger and identifier
 
 | Net result | Settlement treatment |
 | --- | --- |
-| Positive | Pay the difference directly to the member using an approved branch cash or bank settlement mode. Record any required bank reference. |
+| Positive | Use a direct cash or bank payout, or add balancing accounts under Adjustment. Record any required bank reference. |
 | Zero with balances to offset | Post the offset and complete cancellation. There is no cash or bank movement. |
 | Zero with all balances already clear | Allow status-only cancellation. Record the business date and approval. |
 | Negative | Display the amount still due from the member. Collect and post the shortfall through the existing receipt flow first. Refresh the settlement from posted balances and continue only once the recalculated net is zero or positive. |
 
 ## 2. Balances and interest as at the business day
 
-- Obtain the business date and financial year from the branch’s Day Begin row for preview and approval. Use posted, valid, non-deleted records for that branch, member and account as at that date. If the date changes before approval, refresh the settlement and obtain approval for the new figures.
+- Use the branch’s open business date and financial year. Before Day Begin, preview and prepare an adjustment using the next unprocessed branch date and its covering financial year. Direct payout initiation and all approvals require an open day. Use posted, valid, non-deleted records for that branch, member and account as at that date. If the date changes before approval, refresh the settlement and obtain approval for the new figures.
 - **Payable interest.** For each interest-bearing deposit or savings account in scope, show unpaid interest already recognised and calculate any additional interest due as at settlement. Use the product's balance history, rates, last covered date and closure rules. Account for previous payments and postings once, including accrued or provided interest where applicable. Follow the product's maturity or premature-closure treatment where relevant.
 - **Recoverable interest.** Calculate the full loan payoff as at the same business day, including unpaid ordinary interest and fresh accrual. Calculate penal interest separately wherever the scheme applies it. Reuse the existing ECS loan and product calculations, including their date boundaries, balance or rate changes and rounding. A demand figure alone can omit accrual or payments since the demand date.
 - Use the branch's scheme and ledger mappings. Surface missing rates, missing mappings, pending transactions and encumbrances against the affected accounts so the operator can resolve them. An account with an unresolved balance cannot be marked settled. Apply the existing product rules for linked loans and deposits, lien release and account closure.
@@ -40,8 +40,16 @@ Show the member number and name, business date, account or ledger and identifier
 
 1. **Maker.** Select the member and review the settlement breakdown and mode. Stage the account and amount breakdown for the Checker when the net is zero or positive. If there is a shortfall, refresh the settlement after the receipt has posted. The member remains active while the request is pending.
 2. **Checker.** Recalculate all balances and interest using current posted data and validate membership status, settlement mode and account eligibility. If the recalculated net is negative, return the request for collection of the shortfall. If any other material amount, business date or account eligibility changed, return the request for a fresh review. Prevent duplicate pending cancellations and ensure a retry or concurrent approval can produce only one settlement.
-3. **Post atomically.** Post the gross payment and recovery splits to their mapped ledgers and matching member or product subledgers. Pay any positive net directly to the member. Allocate posting IDs in the branch’s ECS namespace. Link the amounts, account closures, approved cancellation date and member status change to the same saved settlement. Update `mem_master.memberstatus = 2` only on successful final save, including zero-balance cancellations. Rejection or a posting failure leaves the member active and rolls back any entries from the cancellation attempt. Use the existing inactive-member rules to stop ordinary demand and prevent a pending recovery for a settled account from posting again.
+3. **Post atomically.** Post the gross payment and recovery splits to their mapped ledgers and matching member or product subledgers. For a direct payout, pay any positive net directly to the member. For an adjustment, post the additional accounts on the same voucher. Allocate posting IDs in the branch’s ECS namespace. Link the amounts, account closures, approved cancellation date and member status change to the same saved settlement. Update `mem_master.memberstatus = 2` only on successful final save, including zero-balance cancellations. Rejection or a posting failure leaves the member active and rolls back any entries from the cancellation attempt. Use the existing inactive-member rules to stop ordinary demand and prevent a pending recovery for a settled account from posting again.
 4. **Voucher and reporting.** Preserve the member reference and the `DP` marker used by the Members Cancellation report. For a cash payout, the cash control row records the physical payment in the cash book and represents a cash credit in the ledger balance check. After a posting commits, show the applicable receipt and payment vouchers, with their posted numbers, business date, ledger splits, bank references and totals. Support printing a member copy and an office copy. In Checker Dashboard, select the business date under **Approved member cancellations** to reopen the voucher after Day End. A status-only cancellation with no accounting entries has no voucher.
+
+### Adjustment with other accounts
+
+Select **Adjustment → Payment → Member Deposit Payment** and choose **Initiate cancellation**. The default adjustment mode adds the gross recoverable amount under Receipt and the gross payable amount under Payment. No cash or bank credit is generated automatically. Direct bank payout remains available as a separate mode after Day Begin.
+
+Add balancing entries through **Transaction Type** and **Select Account**. Bank Ledger and Ledger Entry support both sides. Member Suspense Creditor receipts require an active branch mapping and also credit the member subledger. Use one entry per account and ledger. Delete an entry to replace it. Removing the cancellation discards the whole draft.
+
+**Make Transaction** requires equal totals to the paise. The server checks the totals on submission and again on approval. The Checker approves or rejects all entries together. Approval requires the same business date, financial year and settlement figures. All approved entries share the same voucher ID, including any bank references.
 
 ## 5. Review examples
 
@@ -54,7 +62,8 @@ Show the member number and name, business date, account or ledger and identifier
 | Payable and recoverable offset exactly | Post the underlying entries and complete cancellation with no external payout. |
 | All balances are already clear | Approve the cancellation and set `memberstatus = 2` without issuing a voucher. |
 | Approval fails or two operators attempt to approve the same cancellation | Failed posting leaves the member and books unaltered. Simultaneous approvals yield one committed settlement. |
-| Today is open and tomorrow is unprocessed | Preview and post on today’s business date. After Day End, block preview and approval until Day Begin. |
+| Today is open and tomorrow is unprocessed | Preview and post on today’s business date. After Day End, allow adjustment preparation for the next working day. Block approval until that day opens. |
+| Adjustment with ₹1,62,092 payable and ₹472 recoverable | Initiate before Day Begin. Verify that a receipt of ₹1,61,619.75 leaves ₹0.25 outstanding. Add ₹0.25 on another ledger, submit, open the business day and approve. Verify that the receipt and payment vouchers each total ₹1,62,092. |
 | Approved cancellation has moved to Day End history | Reopen the same voucher and settlement record. Keep the historical dividend cutoff and enforce the cancelled-member transaction restriction. |
 | Two branches post a settlement and a recovery | Each allocates voucher and subledger IDs in its own branch namespace, skipping any already occupied IDs. |
 | A pending dividend was calculated with the wrong rate | Discard the pending run and recalculate the same period. A transferred run cannot be discarded. |

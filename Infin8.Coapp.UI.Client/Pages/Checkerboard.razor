@@ -182,10 +182,21 @@ else
                                             <td>@account.ReceiptAmount.ToString("C2", new CultureInfo("hi-IN"))</td>
                                             <td>@account.PaymentAmount.ToString("C2", new CultureInfo("hi-IN"))</td>
                                             <td>
-                                                <button type="button" class="btn btn-sm btn-primary" @onclick="() => ViewAccount(account)">
-                                                    <i class="oi oi-eye"></i>
-                                                    View
-                                                </button>
+                                                @if (account.LedId > 0 && transactionAccountsList.Any(a => a.IsCancellationAdjustment))
+                                                {
+                                                    <span>@account.Narration · @account.LedId</span>
+                                                    @if (account.AccountId == 11)
+                                                    {
+                                                        <div>@account.IssueBankName · @account.ChequeNo · @account.ChequeDate?.ToString("dd MMM yyyy")</div>
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => ViewAccount(account)">
+                                                        <i class="oi oi-eye"></i>
+                                                        View
+                                                    </button>
+                                                }
                                             </td>
                                         </tr>
                                     }

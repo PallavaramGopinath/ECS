@@ -160,6 +160,20 @@ namespace Infin8.Coapp.UI.Controllers
         {
             if (relatedAccountId == MemberDepositPaymentVM.AccountId)
                 return await MoveMemberSettlement(stagingId, "I", "R", "Maker");
+            var user = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode) || user.BrCode != brCode) return Forbid();
+            if (await _memberDepositPayment.IsSettlementAsync(stagingId, brCode))
+            {
+                var admin = User.IsInRole("Admin");
+                if (!admin && !User.IsInRole("Maker")) return Forbid();
+                try
+                {
+                    await _memberDepositPayment.EditAdjustmentAsync(stagingId, brCode, user.UserId, admin,
+                        relatedAccountId, ledgerId, null);
+                    return Ok(true);
+                }
+                catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+            }
             var result = await _stagingDetailsHandler.DeleteStagingDetailsByStagingId(stagingId, relatedAccountId, ledgerId, brCode);
             return Ok(result);
         }
