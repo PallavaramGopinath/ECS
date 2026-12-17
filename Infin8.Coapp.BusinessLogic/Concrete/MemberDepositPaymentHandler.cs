@@ -213,12 +213,15 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
                     name + " interest to settlement", false, 0, fresh));
             if (!validSplit || schemeRate == 0) continue;
 
-            // Round the scheme share first so it receives the odd rupee on an equal split.
-            var schemeFresh = Math.Round(fresh * schemeRate / splitTotal, MidpointRounding.AwayFromZero);
-            var schemeBooked = Money(booked * schemeRate / splitTotal);
-            if (schemeBooked + schemeFresh > 0)
+            // Split the total once. The scheme gets the odd rupee even when some interest
+            // was booked earlier. Attribute the rounding difference to the fresh portion.
+            decimal SchemeShare(decimal interest) => schemeRate == splitTotal ? interest
+                : Math.Min(interest, Math.Round(interest * schemeRate / splitTotal, MidpointRounding.AwayFromZero));
+            var allocation = SchemeShare(booked + fresh);
+            var schemeBooked = SchemeShare(booked);
+            if (allocation > 0)
                 result.Lines.Add(new(MemberSettlementKind.WelfareAllocation, group.Key, product.Other_Led_Id,
-                    "Family welfare scheme", true, schemeBooked, schemeFresh));
+                    "Family welfare scheme", true, schemeBooked, allocation - schemeBooked));
         }
     }
 
@@ -281,10 +284,23 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
             }
             EcsLoanDuesCalculator.FillBalances(loan, ledger,
                 rates[loan.Loan_Id].Select(r => new EcsRateEvent(r.Roi_Wef, r.Roi, r.Pi)).ToList(), result.Date);
-            // A fully repaid loan can still be open in the master after the final collection.
-            if (loan.TotalDisbursed > 0 && loan.TotalDisbursed == loan.TotalPrlCollection
-                && loan.IntOverdue == 0 && loan.PIOverdue == 0)
-                continue;
+            // Some legacy final receipts recorded the application date only on the master.
+            // Principal repayment alone never clears either accrued interest head.
+            if (loan.TotalDisbursed > 0 && loan.TotalDisbursed == loan.TotalPrlCollection)
+            {
+                var payoff = ledger.Where(t => t.PrlColl_Amt > 0).Max(t => t.Trn_Date.Date);
+                var settledInterest = account.LastIntApplication_Date?.Date == payoff && loan.IntOverdue == 0
+                    && ledger.Any(t => t.Trn_Date.Date == payoff && t.IntColl_Amt > 0);
+                if (settledInterest) loan.IntNow = 0;
+
+                // A legacy payoff without any penal history must not restart penal
+                // accrual from disbursement. Preserve independent penal assessments.
+                var noPenalHistory = account.LastPIApplication_Date == null && ledger.All(t =>
+                    t.PICalc_Date == null && t.PICalc_Amt == 0 && t.PIColl_Amt == 0);
+                var settledPenal = account.LastPIApplication_Date?.Date == payoff && loan.PIOverdue == 0
+                    && ledger.Any(t => t.Trn_Date.Date == payoff && t.PIColl_Amt > 0);
+                if (settledPenal || (settledInterest && noPenalHistory)) loan.PINow = 0;
+            }
 
             Add(MemberSettlementKind.LoanPrincipal, loan.PrlLed_Id, name + " principal", loan.PrlOutstanding, 0);
             Add(MemberSettlementKind.LoanInterest, loan.IntLed_Id, name + " interest", loan.IntOverdue, loan.IntNow);

@@ -9,21 +9,24 @@
 @rendermode InteractiveWebAssembly
 @inject HttpClient _httpClient
 @inject IJSRuntime JSRuntime
-@inject TransactionStateService TransactionState
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
 @attribute [Authorize(Roles = "Admin,Maker,Checker")]
 
-<EditForm Model="@model" OnValidSubmit="@Initiate">
+<section>
 
     <h3 class="mb-2">Dividend Payable List</h3>
+    @if (error != null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
     <hr class="mt-0" />
     <div class="card mt-4">
         <div class="card-header">
             <h5 class="mb-0">@model.Member_No - @model.Member_Name </h5>
         </div>
         <div class="card-body">
-            <button type="button" class="btn btn-secondary rounded-pill mb-3" @onclick="GetDividendPayable">
+            <button type="button" class="btn btn-secondary rounded-pill mb-3" disabled="@saving" @onclick="GetDividendPayable">
                 <i class="oi oi-list-rich"></i> Get Dividend Payable
             </button>
         </div>
@@ -77,13 +80,13 @@
                             <input type="number" class="form-control" id="totalDividendPaid"
                                          @bind="model.DividendPaid"
                                          @bind:event="oninput"
-                                         @onchange="()=>ValidateDividendPayment()"/>
+                                         @bind:after="ValidateDividendPayment" disabled="@saving"/>
                             <label for="totalDividendPaid">Total Dividend Paid</label>
                         </div>
                     </div>
                     <!-- Right-aligned submit button -->
                     <div class="col-md-3">
-                        <button type="submit" class="btn btn-primary" disabled="@(!IsValid())">
+                        <button type="button" class="btn btn-primary" disabled="@(saving || !IsValid())" @onclick="Initiate">
                             <i class="oi oi-check"></i>
                             Initiate
                         </button>
@@ -92,7 +95,7 @@
             </div>
         </div>
     }
-</EditForm>
+</section>
 
 @code {
     #region parameters
@@ -107,11 +110,9 @@
     #endregion
 
     private DtoDividendPayment model = new DtoDividendPayment();
-    private List<DividendOrIntOnTDPaymentVM> dividendList = new();
-    private DtoStaging_Details stagingDetails = new();
-    private int TotalDividendPayable = 0;
-    private int TotalDividendPaid = 0;
-    private string brCode = "";
+    private bool saving;
+    private string? error;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if(firstRender )
@@ -138,16 +139,10 @@
     {
         string asOnDate = model.Transaction_Date.ToString("dd-MM-yyyy");
         var result = await _httpClient.GetFromJsonAsync<List<DividendOrIntOnTDPaymentVM>>($"api/Member/MemTrn/DividendPayableByMemId/{model.Mem_Id}/{asOnDate}/{model.BrCode }");
-        if(result != null && result.Any())
-        {
-            dividendList = new();
-            dividendList = result.ToList();
-            var payable = dividendList.Sum(x => x.Int_Bal);
-            model.DividendPayable = payable;
-            model.DivideneList = new();
-            model.DivideneList = dividendList;
-        }
-        StateHasChanged();
+        model.DivideneList = result ?? [];
+        model.DividendPayable = model.DivideneList.Sum(x => x.Int_Bal);
+        model.DividendPaid = 0;
+        error = null;
     }
 
     private void ValidateDividendPayment()
@@ -189,57 +184,39 @@
         }
     }
 
-    private bool IsValid()
-    {
-        if (model.DivideneList == null || !model.DivideneList.Any())
-        {
-            return false;
-        }
-
-        // Check if any recovery amount is greater than outstanding
-        if (model.DividendPaid > model.DividendPayable )
-        {
-            return false;
-        }
-
-        // Check if total recovery is greater than zero
-        if (model.DivideneList.Sum(l => l.Dividend_Paid ) <= 0)
-        {
-            return false;
-        }
-
-        return true;
-    }
+    private bool IsValid() => model.DividendPaid > 0 && model.DividendPaid <= model.DividendPayable
+        && model.DivideneList?.Sum(row => row.Dividend_Paid) == model.DividendPaid;
 
     private async Task Initiate()
     {
-        string accountName = "";
+        if (saving || !IsValid()) return;
+        saving = true;
+        error = null;
         try
         {
-            var responseStaging = await _httpClient.GetAsync($"api/Accounts/GetAccountName/{AccountId}");
-
-            if (responseStaging.IsSuccessStatusCode)
-            {
-                accountName = await responseStaging.Content.ReadAsStringAsync();
-            }
-            else if (responseStaging.StatusCode == HttpStatusCode.NotFound)
-            {
-                accountName = ""; // or some default value
-            }
-            else
-            {
-                // Handle other error cases
-                throw new HttpRequestException($"Error: {responseStaging.StatusCode}");
-            }
+            await StageDividendAsync();
         }
-        catch (Exception ex)
+        catch (HttpRequestException)
         {
-            // Handle exception
-            Console.WriteLine($"Error fetching account name: {ex.Message}");
+            error = "Could not confirm the dividend payment. Reload the member before retrying.";
         }
+        finally
+        {
+            saving = false;
+        }
+    }
 
+    private async Task StageDividendAsync()
+    {
+        using var account = await _httpClient.GetAsync($"api/Accounts/GetAccountName/{AccountId}");
+        if (!account.IsSuccessStatusCode)
+        {
+            error = "Could not load the dividend payment account.";
+            return;
+        }
+        var accountName = await account.Content.ReadAsStringAsync();
         string dividendJsonData = ConvertToJson(model);
-        stagingDetails = new()
+        var stagingDetails = new DtoStaging_Details()
         {
             Id = 0,
             Staging_Id = 0,
@@ -263,7 +240,12 @@
             AdjustmentPayment_Amount = CashOrAdjustment == 2 ? model.DividendPaid : 0,
             Transaction_Type = "Member Transaction"
         };
-        var response = await _httpClient.PostAsJsonAsync<DtoStaging_Details>($"api/Staging/AddStaging", stagingDetails);
+        using var response = await _httpClient.PostAsJsonAsync("api/Staging/AddStaging", stagingDetails);
+        if (!response.IsSuccessStatusCode)
+        {
+            error = "Dividend payment was not initiated. Check the member’s pending transactions and try again.";
+            return;
+        }
         await OnDividendPaymentInitiate.InvokeAsync(model);
     }
 

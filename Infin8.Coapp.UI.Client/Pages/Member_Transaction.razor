@@ -395,7 +395,6 @@
     private DtoTermDepositFixedDepositLoan FDLoan = new();
     private DtoTermDepositLoanRecovery FDLoanRecovery = new();
     private DtoLedgerBalance LedgerBalance = new();
-    private DtoDividendPayment DividendPayment = new();
     private LockerRentReceiptDto LockerRentReceipt = new();
     private LockerClosureDto LockerClosure = new LockerClosureDto();
     #endregion
@@ -3933,56 +3932,26 @@
         }
     }
 
-    private void DividendPaymentInitiate(DtoDividendPayment initiate)
+    private async Task DividendPaymentInitiate(DtoDividendPayment payment)
     {
-        DividendPayment = new();
-        int payable = initiate.DivideneList!.Sum(x => x.IntCalc_Amt) - initiate.DivideneList!.Sum(x => x.IntPaid_Amt);
-        int paid = initiate.DivideneList!.Sum(x => x.Dividend_Paid);
+        if (payment.Mem_Id != transaction.Member_Id || payment.Transaction_Date != transaction.Transaction_Date)
+            return;
 
-        DividendPayment.Mem_Id = initiate.Mem_Id;
-        DividendPayment.Member_No = initiate.Member_No;
-        DividendPayment.Member_Name = initiate.Member_Name;
-        DividendPayment.Transaction_Date = initiate.Transaction_Date;
-        DividendPayment.DividendPayable = initiate.DividendPayable;
-        DividendPayment.DividendPaid = initiate.DividendPaid;
-        DividendPayment.DivideneList = new();
-        DividendPayment.DivideneList = initiate.DivideneList;
-        DividendPayment.BrCode = brCode;
-        DividendPayment.Created_By = createdBy;
-
-        UpdateDividendPaymentTransaction();
         isComponentLoaded = false;
         isLedgerSection = false;
         isTransactionSection = true;
         transaction.Account_Id = 0;
-    }
 
-    private void UpdateDividendPaymentTransaction()
-    {
-        string accountName = AllAccountTransaction.Where(x => x.Acc_Id == transaction.Account_Id).Select(x => x.Acc_Name!).First();
-        string status = AllAccountTransaction.Where(x => x.Acc_Id == transaction.Account_Id).Select(x => x.Acc_Status!).First();
-
-        AccountTransactionVM trn = new()
+        // AddStaging returns no ID. Use the persisted rows for Make Transaction.
+        transactionAccountsList.Clear();
+        await UpdateTransactionsFromStaging("I", brCode);
+        if (!transactionAccountsList.Any(row => row.AccountId == payment.AccountId
+            && row.Member_Id == payment.Mem_Id && row.Created_By == payment.Created_By && row.Staging_Id > 0)
+            || transactionAccountsList.Select(row => row.Staging_Id).Distinct().Count() != 1)
         {
-            CashAdjId = transaction.Cash_Adjustment,
-            LedId = 0,
-            AccountId = transaction.Account_Id,
-            AccountName = accountName,
-            ReceiptAmount = 0,
-            PaymentAmount = DividendPayment.DividendPaid,
-            ChequeNo = string.Empty,
-            ChequeDate = null,
-            IssueBankName = string.Empty,
-            Status = status,
-            Member_Id = transaction.Member_Id,
-            Member_No = transaction.Member_No,
-            PerNo = string.Empty,
-            Member_Name = transaction.Member_Name,
-            CashReceipt = 0,
-            CashPayment = transaction.Cash_Adjustment == 1 ? DividendPayment.DividendPaid : 0,
-        };
-        transactionAccountsList.Add(trn);
-        transaction.Account_Id = 0;
+            transactionAccountsList.Clear();
+            await JSRuntime.InvokeVoidAsync("alert", "Dividend payment was initiated. Reload the member to verify the staged amounts before submitting.");
+        }
     }
     #endregion
 
