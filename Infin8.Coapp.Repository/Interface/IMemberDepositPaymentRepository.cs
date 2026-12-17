@@ -10,6 +10,8 @@ public interface IMemberDepositPaymentRepository
     Task<mem_master?> GetMemberAsync(decimal memberId, string branch, bool update = false);
     Task<bool> HasPendingAsync(decimal memberId, string branch, decimal excludingStagingId);
     Task<bool> HasApprovedAsync(decimal memberId, string branch);
+    Task<MemberDepositPaymentArchive?> GetArchivedSettlementAsync(decimal stagingId, string branch);
+    Task<List<MemberDepositPaymentHistoryItem>> GetHistoryAsync(string branch, DateTime date);
     Task<bool> IsSettlementAsync(decimal stagingId, string branch);
     Task<(Staging_Master? Master, Staging_Details? Detail)> GetSettlementAsync(decimal stagingId, string branch);
     Task<MemberSettlementData> LoadAsync(decimal memberId, string branch, DateTime date);
@@ -18,10 +20,9 @@ public interface IMemberDepositPaymentRepository
     Task<List<SBCA_Master>> GetSavingsAccountsAsync(decimal memberId, string branch);
     Task AddDetailsAsync(Staging_Details detail);
     Task AddMemberRowsAsync(List<Mem_Trn> rows, string branch);
-    Task AddBankReferenceAsync(Fin_Voucher_Bank entry);
-    Task AddDepositRowsAsync(List<Deposit_Trn> rows, string branch);
-    Task<(int Receipt, int Payment)> NextVoucherNumbersAsync(string branch, decimal year);
 }
+
+public sealed record MemberDepositPaymentArchive(string? Data, decimal? VoucherId);
 
 public sealed record MemberSettlementData(
     List<Mem_Trn> LedgerRows,

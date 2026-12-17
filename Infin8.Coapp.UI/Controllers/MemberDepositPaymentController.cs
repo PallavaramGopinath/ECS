@@ -30,6 +30,16 @@ public sealed class MemberDepositPaymentController(MemberDepositPaymentHandler h
         catch (EcsRecoveryException error) { return BadRequest(error.Message); }
     }
 
+    [HttpGet("history")]
+    [Authorize(Roles = "Admin,Checker")]
+    public async Task<ActionResult<List<MemberDepositPaymentHistoryItem>>> History([FromQuery] DateOnly date)
+    {
+        var branch = this.GetUserInfoDto().BrCode;
+        if (string.IsNullOrWhiteSpace(branch)) return Forbid();
+        if (date == default || date == DateOnly.MaxValue) return BadRequest("Select a valid business date.");
+        return Ok(await handler.GetHistoryAsync(branch, date.ToDateTime(TimeOnly.MinValue)));
+    }
+
     [HttpGet("staged/{stagingId:decimal}")]
     public async Task<ActionResult<MemberDepositPaymentStaging>> Staged(decimal stagingId)
     {

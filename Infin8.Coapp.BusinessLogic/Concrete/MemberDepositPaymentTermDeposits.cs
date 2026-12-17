@@ -7,7 +7,7 @@ namespace Infin8.Coapp.BusinessLogic;
 
 public sealed partial class MemberDepositPaymentHandler
 {
-    private async Task AddTermDepositsAsync(MemberDepositPaymentVM result, string branch, decimal stageId)
+    private async Task AddTermDepositsAsync(MemberDepositPaymentVM result, string branch, decimal stageId, decimal excessFdInterestLedger)
     {
         var data = await Repository.GetTermDepositsAsync(result.MemberId, branch, result.Date);
         if (data.Accounts.Count == 0) return;
@@ -90,8 +90,9 @@ public sealed partial class MemberDepositPaymentHandler
             if (booked + fresh != 0)
             {
                 bool recover = booked + fresh < 0;
+                var ledger = recover && (scheme.TDSchemeType is "F" or "C") ? excessFdInterestLedger : scheme.IntLed_Id;
                 result.Lines.Add(new(recover ? MemberSettlementKind.TermInterestRecovery : MemberSettlementKind.TermInterest,
-                    td.TD_Id, scheme.IntLed_Id, name + (recover ? " interest adjustment" : " interest"), recover,
+                    td.TD_Id, ledger, name + (recover ? " excess interest recovery" : " interest"), recover,
                     recover ? -booked : booked, recover ? -fresh : fresh, InterestThrough: through));
             }
             else if (fresh != 0)

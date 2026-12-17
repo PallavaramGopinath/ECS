@@ -65,7 +65,7 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
         AddDeposits(result, data, map);
         AddSavings(result, data, await Repository.GetSavingsAccountsAsync(member.mem_id, branch));
         await AddLoansAsync(result, branch, data.SecuredLoans);
-        await AddTermDepositsAsync(result, branch, stagingId);
+        await AddTermDepositsAsync(result, branch, stagingId, map.FD_Excess_IntPaid_Id);
 
         foreach (var line in result.Lines.Where(line => !data.Ledgers.Contains(line.LedgerId)))
             result.Blockers.Add($"{line.Particulars}: the posting ledger is missing or inactive.");

@@ -29,6 +29,20 @@ namespace Infin8.Coapp.UI.Controllers
         public Task<ActionResult<MemberDividendRunVM>> TransferEcsDividend(DtoDividendCalculation calculation) =>
             RunEcsDividend(calculation, transfer: true);
 
+        [Authorize(Roles = "Admin")]
+        [HttpDelete("PendingEcsDividend/{periodId:decimal}")]
+        public async Task<IActionResult> DiscardPendingEcsDividend(decimal periodId)
+        {
+            var branch = this.GetUserInfoDto().BrCode;
+            if (string.IsNullOrWhiteSpace(branch)) return Forbid();
+            try
+            {
+                await _memPayableHandler.DiscardPendingEcsDividendAsync(periodId, branch);
+                return NoContent();
+            }
+            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+        }
+
         private async Task<ActionResult<MemberDividendRunVM>> RunEcsDividend(DtoDividendCalculation calculation, bool transfer)
         {
             var user = this.GetUserInfoDto();

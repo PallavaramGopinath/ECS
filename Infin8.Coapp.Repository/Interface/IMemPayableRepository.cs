@@ -15,5 +15,6 @@ namespace Infin8.Coapp.Repository
 
         Task<MemberDividendRunVM> CalculateDividendAsync(DtoDividendCalculation calculation);
         Task<MemberDividendRunVM> TransferDividendAsync(DtoDividendCalculation calculation);
+        Task<bool> DiscardPendingDividendAsync(decimal periodId, string branch);
     }
 }

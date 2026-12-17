@@ -70,20 +70,20 @@
         <div class="row">
             <div class="col-md-4">
                 <div class="form-floating mb-3">
-                    <InputDate id="fromDate" class="form-select shadow-none" @bind-Value="model.FromDate" />
+                    <InputDate id="fromDate" class="form-select shadow-none" @bind-Value="model.FromDate" disabled="@(ecs && model.PbleType == 1 && (busy || canTransfer))" />
                     <label for="fromDate">From Date</label>
                 </div>
             </div>
             <div class="col-md-4">
                 <div class="form-floating mb-3">
-                    <InputDate id="toDate" class="form-select shadow-none" @bind-Value="model.ToDate" />
+                    <InputDate id="toDate" class="form-select shadow-none" @bind-Value="model.ToDate" disabled="@(ecs && model.PbleType == 1 && (busy || canTransfer))" />
                     <label for="toDate">To Date</label>
                 </div>
 
             </div>
             <div class="col-md-4">
                 <div class="form-floating mb-3">
-                    <InputNumber id="roi" class="form-select shadow-none" @bind-Value="model.Roi" />
+                    <InputNumber id="roi" class="form-select shadow-none" @bind-Value="model.Roi" disabled="@(ecs && model.PbleType == 1 && (busy || canTransfer))" />
                     <label for="roi">Rate of Interest</label>
                 </div>
             </div>
@@ -121,10 +121,19 @@
 <div class="d-flex justify-content-between mt-4 mb-4">
     <div>
         <!-- Left-aligned buttons -->
-        <button type="button" class="btn btn-danger me-2" @onclick="Delete">
-            <i class="bi bi-trash"></i>
-            Delete
-        </button>
+        @if (ecs && model.PbleType == 1)
+        {
+            <button type="button" class="btn btn-outline-danger me-2" disabled="@(busy || !canTransfer)" @onclick="DiscardPending">
+                Discard pending calculation
+            </button>
+        }
+        else
+        {
+            <button type="button" class="btn btn-danger me-2" @onclick="Delete">
+                <i class="bi bi-trash"></i>
+                Delete
+            </button>
+        }
         <button type="button" class="btn btn-success" @onclick="Transfer" disabled="@(ecs && model.PbleType == 1 && (busy || !canTransfer))">
             <i class="bi bi-arrow-right"></i>
             Transfer
@@ -144,6 +153,7 @@
 
     DtoDividendCalculation model = new();
     private bool ecs, busy, canTransfer;
+    private decimal? pendingPeriodId;
     private string? message;
 
     // Financial-year dates, used when an account has no processed period yet.
@@ -190,6 +200,7 @@
     {
         var pending = await GetLastPayableAsync("C");
         canTransfer = ecs && model.PbleType == 1 && pending != null;
+        pendingPeriodId = canTransfer ? pending?.PbleMaster_Id : null;
         model.GeneralBodyApproved = false;
         if (canTransfer)
         {
@@ -223,6 +234,41 @@
     {
 
     }
+    private async Task DiscardPending()
+    {
+        if (busy || !canTransfer || pendingPeriodId is not decimal periodId) return;
+        if (!await JSRuntime.InvokeAsync<bool>("confirm", "Discard this pending dividend calculation so the period can be recalculated?"))
+            return;
+
+        busy = true;
+        try
+        {
+            var path = FormattableString.Invariant($"api/Dividend/PendingEcsDividend/{periodId}");
+            using var response = await _httpClient.DeleteAsync(path);
+            if (!response.IsSuccessStatusCode)
+            {
+                message = (await response.Content.ReadAsStringAsync()).Trim('"');
+                return;
+            }
+
+            var from = model.FromDate;
+            var through = model.ToDate;
+            await LoadNextPeriodAsync();
+            if (!canTransfer)
+            {
+                model.FromDate = from;
+                model.ToDate = through;
+                model.Roi = 0;
+            }
+            message = "Pending dividend calculation discarded. The period can be calculated again.";
+        }
+        catch (HttpRequestException)
+        {
+            message = "The discard result could not be loaded. Refresh the period before retrying.";
+        }
+        finally { busy = false; }
+    }
+
     private Task Calculate() => RunDividendAsync(transfer: false);
     private Task Transfer() => RunDividendAsync(transfer: true);
 

@@ -64,13 +64,9 @@ namespace Infin8.Coapp.Repository
             if (await periods.AnyAsync(p => p.FromDate < end && p.ToDate >= from))
                 return new MemberDividendRunVM(0, 0, 0);
 
-            var cancellations = from master in CSISContext.Staging_Master
-                                join detail in CSISContext.Staging_Details on master.Staging_Id equals detail.Staging_Id
-                                where master.BrCode == branch && detail.BrCode == branch && master.Staging_Status == "V"
-                                     && detail.Staging_Status == "V" && detail.Related_Account_Id == MemberDepositPaymentVM.AccountId
-                                group master by master.Member_Id into groupByMember
-                                select new { MemberId = groupByMember.Key, Date = groupByMember.Max(s => s.Created_Date) };
-            var closedDates = await cancellations.ToDictionaryAsync(c => c.MemberId, c => c.Date);
+            var closedDates = await MemberDepositPaymentRepository.ApprovedCancellations(CSISContext, branch)
+                .GroupBy(s => s.MemberId).Select(g => new { MemberId = g.Key, Date = g.Max(s => s.Date) })
+                .ToDictionaryAsync(s => s.MemberId, s => s.Date);
             var members = await CSISContext.mem_master.AsNoTracking().Where(m => m.brcode == branch && m.membertype == 1
                 && !m.memberdelete).OrderBy(m => m.mem_id).Select(m => new { m.mem_id, m.accountcloseddate }).ToListAsync();
             var shares = await CSISContext.Mem_Trn.AsNoTracking().Where(t => t.BrCode == branch && t.Trn_Type == 3
@@ -78,9 +74,14 @@ namespace Infin8.Coapp.Repository
                 && (t.Rpt_Amt != 0 || t.Pmt_Amt != 0)).OrderBy(t => t.Trn_Date).ThenBy(t => t.Trn_SlNo)
                 .Select(t => new { t.Mem_Id, t.Trn_Date, t.Rpt_Amt, t.Pmt_Amt }).ToListAsync();
             var history = shares.ToLookup(t => t.Mem_Id);
-            var lastPeriod = await periods.MaxAsync(p => (decimal?)p.PbleMaster_Id) ?? 0;
+            var floor = BranchScopedId.Floor(branch);
+            var limit = floor + BranchScopedId.MaxRunningNumber;
+            var lastPeriod = await CSISContext.Mem_Payable_Master
+                .Where(p => p.PbleMaster_Id >= floor && p.PbleMaster_Id <= limit)
+                .MaxAsync(p => (decimal?)p.PbleMaster_Id);
             var periodId = BranchScopedId.Next(branch, lastPeriod);
-            var lastRow = await CSISContext.Mem_Payable.Where(p => p.BrCode == branch).MaxAsync(p => (decimal?)p.Pble_Id) ?? 0;
+            var lastRow = await CSISContext.Mem_Payable.Where(p => p.Pble_Id >= floor && p.Pble_Id <= limit)
+                .MaxAsync(p => (decimal?)p.Pble_Id) ?? floor;
             var rows = new List<Mem_Payable>();
             var memberCount = 0;
 
@@ -135,6 +136,23 @@ namespace Infin8.Coapp.Repository
             });
             CSISContext.Mem_Payable.AddRange(rows);
             return new MemberDividendRunVM(periodId, memberCount, rows.Sum(row => (decimal)row.Interest_Amount));
+        }
+
+        public async Task<bool> DiscardPendingDividendAsync(decimal periodId, string branch)
+        {
+            var period = await CSISContext.Mem_Payable_Master.SingleOrDefaultAsync(p => p.BrCode == branch
+                && p.PbleMaster_Id == periodId && p.PbleType == 1 && !p.Master_Delete && p.Master_Status == "C");
+            if (period == null) return false;
+
+            var rows = await CSISContext.Mem_Payable.Where(p => p.BrCode == branch && p.PbleMaster_Id == periodId
+                && !p.Pble_Delete).ToListAsync();
+            if (rows.Any(p => p.Pble_Status != "C") || await CSISContext.Mem_Trn.AnyAsync(t => t.BrCode == branch
+                && t.PbleMaster_Id == periodId && t.Trn_Type == 3 && !t.MemTrn_Delete && t.Voc_Status == "V"))
+                return false;
+
+            foreach (var row in rows) row.Pble_Delete = true;
+            period.Master_Delete = true;
+            return true;
         }
 
         public async Task<MemberDividendRunVM> TransferDividendAsync(DtoDividendCalculation calculation)

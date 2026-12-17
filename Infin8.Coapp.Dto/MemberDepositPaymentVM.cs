@@ -41,3 +41,5 @@ public sealed record MemberDepositPaymentRequest(string Revision, string? Mode, 
 
 public sealed record MemberDepositPaymentStaging(MemberDepositPaymentVM Settlement, MemberDepositPaymentRequest Payment,
     decimal? VoucherId = null);
+
+public sealed record MemberDepositPaymentHistoryItem(decimal StagingId, string Member, decimal? VoucherId);

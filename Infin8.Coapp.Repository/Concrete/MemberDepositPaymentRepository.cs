@@ -11,8 +11,8 @@ public sealed class MemberDepositPaymentRepository(CSISContext db) : IMemberDepo
         $"SELECT pg_advisory_xact_lock(hashtextextended({"DP:" + branch}, 0))");
 
     public Task<Business_Day?> GetBusinessDayAsync(string branch) => db.Business_Day.AsNoTracking()
-        .Where(day => day.BrCode == branch && !day.Calendar_Delete && day.Calendar_Status == "N")
-        .OrderBy(day => day.Calendar_Id).FirstOrDefaultAsync();
+        .Where(day => day.BrCode == branch && !day.Calendar_Delete && day.Calendar_Status == ((char)Status.DayBegin).ToString())
+        .SingleOrDefaultAsync();
 
     public Task<mem_master?> GetMemberAsync(decimal memberId, string branch, bool update = false)
     {
@@ -30,12 +30,50 @@ public sealed class MemberDepositPaymentRepository(CSISContext db) : IMemberDepo
          select detail.Id).AnyAsync();
 
     public Task<bool> HasApprovedAsync(decimal memberId, string branch) =>
-        (from master in db.Staging_Master
-         join detail in db.Staging_Details on master.Staging_Id equals detail.Staging_Id
-         where master.BrCode == branch && detail.BrCode == branch && master.Member_Id == memberId
-              && master.Staging_Status == "V" && detail.Staging_Status == "V"
-              && detail.Related_Account_Id == MemberDepositPaymentVM.AccountId
-         select detail.Id).AnyAsync();
+        ApprovedCancellations(db, branch).AnyAsync(settlement => settlement.MemberId == memberId);
+
+    internal static IQueryable<ApprovedMemberCancellation> ApprovedCancellations(CSISContext db, string branch)
+    {
+        var current = from master in db.Staging_Master
+                      join detail in db.Staging_Details on master.Staging_Id equals detail.Staging_Id
+                      where master.BrCode == branch && detail.BrCode == branch && master.Staging_Status == "V"
+                          && detail.Staging_Status == "V" && detail.Related_Account_Id == MemberDepositPaymentVM.AccountId
+                      select new { master.Member_Id, master.Staging_Id, master.Created_Date, master.Voc_Id };
+        var archived = from entry in db.Staging_History
+                       where entry.BrCode == branch && entry.Staging_Status == "V"
+                           && entry.Related_Account_Id == MemberDepositPaymentVM.AccountId
+                       select new { entry.Member_Id, entry.Staging_Id, entry.Created_Date, entry.Voc_Id };
+        return current.Union(archived).Select(row => new ApprovedMemberCancellation
+        {
+            MemberId = row.Member_Id, StagingId = row.Staging_Id, Date = row.Created_Date, VoucherId = row.Voc_Id
+        });
+    }
+
+    public Task<MemberDepositPaymentArchive?> GetArchivedSettlementAsync(decimal stagingId, string branch) =>
+        db.Staging_History.AsNoTracking().Where(entry => entry.BrCode == branch && entry.Staging_Id == stagingId
+            && entry.Related_Account_Id == MemberDepositPaymentVM.AccountId && entry.Staging_Status == "V")
+            .OrderByDescending(entry => entry.Created_Date).ThenByDescending(entry => entry.Id)
+            .Select(entry => new MemberDepositPaymentArchive(entry.Related_Account_Data, entry.Voc_Id)).FirstOrDefaultAsync();
+
+    public Task<List<MemberDepositPaymentHistoryItem>> GetHistoryAsync(string branch, DateTime date)
+    {
+        var start = date.Date;
+        var end = start.AddDays(1);
+        return (from settlement in ApprovedCancellations(db, branch)
+                join member in db.mem_master.Where(m => m.brcode == branch) on settlement.MemberId equals member.mem_id
+                where settlement.Date >= start && settlement.Date < end
+                orderby member.memberno, settlement.StagingId
+                select new MemberDepositPaymentHistoryItem(settlement.StagingId,
+                    member.memberno + " " + member.membername, settlement.VoucherId)).ToListAsync();
+    }
+
+    internal sealed class ApprovedMemberCancellation
+    {
+        public decimal MemberId { get; init; }
+        public decimal StagingId { get; init; }
+        public DateTime Date { get; init; }
+        public decimal? VoucherId { get; init; }
+    }
 
     public Task<bool> IsSettlementAsync(decimal stagingId, string branch) =>
         db.Staging_Details.AnyAsync(d => d.BrCode == branch && d.Staging_Id == stagingId
@@ -138,7 +176,10 @@ public sealed class MemberDepositPaymentRepository(CSISContext db) : IMemberDepo
     {
         if (rows.Count == 0) return;
         var memberIds = rows.Select(r => r.Mem_Id).Distinct().ToList();
-        var id = await db.Mem_Trn.Where(t => t.BrCode == branch).MaxAsync(t => (decimal?)t.Mem_Trn_Id) ?? 0;
+        var floor = BranchScopedId.Floor(branch);
+        var limit = floor + BranchScopedId.MaxRunningNumber;
+        var id = await db.Mem_Trn.Where(t => t.Mem_Trn_Id >= floor && t.Mem_Trn_Id <= limit)
+            .MaxAsync(t => (decimal?)t.Mem_Trn_Id) ?? floor;
         var serials = await db.Mem_Trn.Where(t => t.BrCode == branch && memberIds.Contains(t.Mem_Id))
             .GroupBy(t => new { t.Mem_Id, t.Trn_Type, t.Led_Id })
             .Select(g => new { g.Key.Mem_Id, g.Key.Trn_Type, g.Key.Led_Id, Serial = g.Max(t => t.Trn_SlNo) })
@@ -154,38 +195,4 @@ public sealed class MemberDepositPaymentRepository(CSISContext db) : IMemberDepo
         db.Mem_Trn.AddRange(rows);
     }
 
-    public async Task AddBankReferenceAsync(Fin_Voucher_Bank entry)
-    {
-        entry.Fvb_Id = (await db.Fin_Voucher_Bank.MaxAsync(b => (decimal?)b.Fvb_Id) ?? 0) + 1;
-        db.Fin_Voucher_Bank.Add(entry);
-    }
-
-    public async Task AddDepositRowsAsync(List<Deposit_Trn> rows, string branch)
-    {
-        if (rows.Count == 0) return;
-        var id = await db.Deposit_Trn.Where(t => t.BrCode == branch).MaxAsync(t => (decimal?)t.Trn_Id) ?? 0;
-        var member = rows[0].Mem_Id;
-        var serials = await db.Deposit_Trn.Where(t => t.BrCode == branch && t.Mem_Id == member)
-            .GroupBy(t => t.Deposit_Id).Select(g => new { Id = g.Key, Serial = g.Max(t => t.Trn_SlNo) })
-            .ToDictionaryAsync(g => g.Id, g => g.Serial);
-        foreach (var row in rows)
-        {
-            id = BranchScopedId.Next(branch, id);
-            row.Trn_Id = id;
-            row.Trn_SlNo = serials.GetValueOrDefault(row.Deposit_Id) + 1;
-            serials[row.Deposit_Id] = row.Trn_SlNo;
-        }
-        db.Deposit_Trn.AddRange(rows);
-    }
-
-    public async Task<(int Receipt, int Payment)> NextVoucherNumbersAsync(string branch, decimal year)
-    {
-        var vouchers = db.Fin_Voucher.Where(v => v.BrCode == branch && v.Yr_Id == year);
-        var receipt = await vouchers.Where(v => v.Voc_Rpt_Mode == "AR" || v.Voc_Rpt_Mode == "QR")
-            .MaxAsync(v => (int?)v.Voc_Rpt_SlNo) ?? 0;
-        var payment = await vouchers.Where(v => v.Voc_Pmt_Mode == "VR" || v.Voc_Pmt_Mode == "PT"
-            || v.Voc_Pmt_Mode == "PC" || v.Voc_Pmt_Mode == "PQ" || v.Voc_Pmt_Mode == "PA")
-            .MaxAsync(v => (int?)v.Voc_Pmt_SlNo) ?? 0;
-        return (receipt + 1, payment + 1);
-    }
 }

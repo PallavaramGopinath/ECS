@@ -31,6 +31,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
+                if (transfer) await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(branch);
                 await _unitOfWork.MemberDepositPayment.LockAsync(branch);
                 var day = await _unitOfWork.MemberDepositPayment.GetBusinessDayAsync(branch);
                 if (day is not { Yr_Id: > 0 } || calculation.ToDate.Date >= day.Calendar_Date.Date)
@@ -54,6 +55,28 @@ namespace Infin8.Coapp.BusinessLogic
                 await _unitOfWork.CompleteAsync();
                 _unitOfWork.CommitTransaction();
                 return result;
+            }
+            catch
+            {
+                _unitOfWork.RollBack();
+                throw;
+            }
+        }
+
+        public async Task DiscardPendingEcsDividendAsync(decimal periodId, string branch)
+        {
+            var society = await _unitOfWork.General.GetSocietyData(branch);
+            if ((society?.Bank_Type ?? 0).ToInstitutionType() != InstitutionType.ECS)
+                throw new EcsRecoveryException("This dividend workflow is available only for ECS member dividends.");
+
+            _unitOfWork.BeginTransaction();
+            try
+            {
+                await _unitOfWork.MemberDepositPayment.LockAsync(branch);
+                if (!await _unitOfWork.MemPayable.DiscardPendingDividendAsync(periodId, branch))
+                    throw new EcsRecoveryException("Only an untransferred dividend calculation can be discarded.");
+                await _unitOfWork.CompleteAsync();
+                _unitOfWork.CommitTransaction();
             }
             catch
             {

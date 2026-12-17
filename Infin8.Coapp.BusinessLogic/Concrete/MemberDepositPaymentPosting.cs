@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
+using Infin8.Coapp.Repository;
 using Infin8.Coapp.Utility;
 
 namespace Infin8.Coapp.BusinessLogic;
@@ -12,9 +13,15 @@ public sealed partial class MemberDepositPaymentHandler
     public async Task<MemberDepositPaymentStaging?> GetStagedAsync(decimal stagingId, string branch)
     {
         var (master, detail) = await Repository.GetSettlementAsync(stagingId, branch);
-        if (master == null || detail == null) return null;
-        return Read(detail) with { VoucherId = master.Staging_Status == "V" ? master.Voc_Id : null };
+        if (master != null && detail != null)
+            return Read(detail.Related_Account_Data) with { VoucherId = master.Staging_Status == "V" ? master.Voc_Id : null };
+
+        var archived = await Repository.GetArchivedSettlementAsync(stagingId, branch);
+        return archived == null ? null : Read(archived.Data) with { VoucherId = archived.VoucherId };
     }
+
+    public Task<List<MemberDepositPaymentHistoryItem>> GetHistoryAsync(string branch, DateTime date) =>
+        Repository.GetHistoryAsync(branch, date);
 
     public async Task<decimal> StageAsync(decimal memberId, MemberDepositPaymentRequest request, string branch, decimal user)
     {
@@ -101,7 +108,7 @@ public sealed partial class MemberDepositPaymentHandler
             if (!admin && master.Created_By == checker)
                 throw new EcsRecoveryException("A different Checker must approve the cancellation.");
 
-            var staged = Read(detail);
+            var staged = Read(detail.Related_Account_Data);
             var member = await RequireMemberAsync(master.Member_Id, branch, update: true);
             var day = await GetDayAsync(branch);
             var map = await work.MapGeneral.GetMapGeneralAsync(branch);
@@ -126,11 +133,11 @@ public sealed partial class MemberDepositPaymentHandler
         }
     }
 
-    private static MemberDepositPaymentStaging Read(Staging_Details detail)
+    private static MemberDepositPaymentStaging Read(string? data)
     {
         try
         {
-            return JsonSerializer.Deserialize<MemberDepositPaymentStaging>(detail.Related_Account_Data ?? "")
+            return JsonSerializer.Deserialize<MemberDepositPaymentStaging>(data ?? "")
                 ?? throw new JsonException();
         }
         catch (JsonException)
@@ -182,18 +189,16 @@ public sealed partial class MemberDepositPaymentHandler
         }
 
         var narration = $"Member cancellation · {settlement.Member}";
-        var numbers = await Repository.NextVoucherNumbersAsync(branch, year);
+        var (receiptNumber, paymentNumber) = await work.EcsLoanDisbursement.GetNextVoucherSlNosAsync(year, branch);
+        var allocator = await work.EcsRecovery.CreateIdAllocatorAsync(branch);
+        await allocator.PrimeSerialsAsync(loans.Select(loan => loan.Loan_Id), [member], settlement.TermDepositIds);
+        var voucherId = allocator.NextVocId();
         var hasReceipt = settlement.Recoverable > 0;
-        var header = GetModalObject.GetFinVoucherObject(0, "", 0, date, 5, "MTRN", (double)settlement.Payable, true,
-            hasReceipt ? numbers.Receipt : 0, hasReceipt ? $"AR/{numbers.Receipt}" : null, hasReceipt ? "AR" : null,
-            numbers.Payment, $"VR/{numbers.Payment}", "VR", user, year, branch, member, narration);
-        var (saved, voucherId) = await work.FinVoucher.AddFinVoucherAsync(header);
-        if (!saved) throw new InvalidOperationException("The member cancellation voucher could not be added.");
-
-        var voucherLines = new List<Fin_Voucher_Trn>();
-        var memberRows = new List<Mem_Trn>();
-        var depositRows = new List<Deposit_Trn>();
-        var loanRows = new List<Loan_Trn>();
+        var header = GetModalObject.GetFinVoucherObject(voucherId, "", 0, date, 5, "MTRN", (double)settlement.Payable, true,
+            hasReceipt ? receiptNumber : 0, hasReceipt ? $"AR/{receiptNumber}" : null, hasReceipt ? "AR" : null,
+            paymentNumber, $"VR/{paymentNumber}", "VR", user, year, branch, member, narration);
+        var posting = new EcsRecoverySavePosting { Voucher = header };
+        var voucherLines = posting.VoucherTrns;
         var adjustmentPaymentsRemaining = payment.Mode == "cash" ? settlement.Recoverable : settlement.Payable;
         foreach (var line in settlement.Lines)
         {
@@ -233,13 +238,17 @@ public sealed partial class MemberDepositPaymentHandler
                         row.IntCalc_Date = date;
                         break;
                 }
-                memberRows.Add(row);
+                row.Mem_Trn_Id = allocator.NextMemTrnId();
+                row.Trn_SlNo = allocator.NextMemTrnSlNo(member, row.Trn_Type, row.Led_Id);
+                posting.MemTrns.Add(row);
             }
             if (line.Kind is MemberSettlementKind.Deposit or MemberSettlementKind.DepositInterest or MemberSettlementKind.DepositPenal)
             {
-                depositRows.Add(new Deposit_Trn
+                var depositId = (int)line.AccountId;
+                posting.DepositTrns.Add(new Deposit_Trn
                 {
-                    Deposit_Id = (int)line.AccountId, Mem_Id = member, Trn_Date = date, Is_Active = true,
+                    Trn_Id = allocator.NextDepositTrnId(), Trn_SlNo = allocator.NextDepositTrnSlNo(member, depositId),
+                    Deposit_Id = depositId, Mem_Id = member, Trn_Date = date, Is_Active = true,
                     Voc_Id = voucherId, Usr_Id = user, Yr_Id = year, BrCode = branch,
                     Pble_Master_Id = (int)line.PeriodId,
                     Status = line.Kind == MemberSettlementKind.DepositInterest ? "I" : line.Recoverable ? "R" : "P",
@@ -261,9 +270,10 @@ public sealed partial class MemberDepositPaymentHandler
             var penal = group.SingleOrDefault(l => l.Kind == MemberSettlementKind.LoanPenal);
             loan.LastIntApplication_Date = date;
             if (penal != null) loan.LastPIApplication_Date = date;
-            loanRows.Add(new Loan_Trn
+            posting.LoanTrns.Add(new Loan_Trn
             {
-                Loan_Id = loan.Loan_Id, Demand_Id = BranchScopedId.Floor(branch), Trn_Status = "R", Trn_Date = date,
+                Trn_Id = allocator.NextLoanTrnId(), Trn_SlNo = allocator.NextLoanTrnSlNo(loan.Loan_Id),
+                Loan_Id = loan.Loan_Id, Demand_Id = allocator.ZeroId, Trn_Status = "R", Trn_Date = date,
                 PrlColl_Amt = (double)(principal?.Amount ?? 0), IntCalc_Amt = (double)(interest?.Fresh ?? 0),
                 IntCalc_Date = date, IntColl_Amt = (double)(interest?.Amount ?? 0),
                 PICalc_Amt = (double)(penal?.Fresh ?? 0), PIColl_Amt = (double)(penal?.Amount ?? 0),
@@ -287,7 +297,8 @@ public sealed partial class MemberDepositPaymentHandler
                 var entry = GetModalObject.GetFinVocBankObject(date, member, "O", bank.Name, voucherId, ledger,
                     (double)settlement.Net, payment.Reference!, payment.ReferenceDate, null, 0, false, null, "", null, 0,
                     user, year, false, branch);
-                await Repository.AddBankReferenceAsync(entry);
+                entry.Fvb_Id = allocator.NextFvbId();
+                posting.BankRows.Add(entry);
             }
         }
 
@@ -296,12 +307,14 @@ public sealed partial class MemberDepositPaymentHandler
             voucherLines.Sum(l => Money(l.Voc_Pmt)) - cashPayment != settlement.Payable)
             throw new InvalidOperationException("The member cancellation voucher is out of balance.");
 
-        await Repository.AddDepositRowsAsync(depositRows, branch);
-        var termRows = BuildTermDepositRows(settlement, voucherId, user, branch);
-        if (termRows.Count > 0) await work.TermDepositTrn.AddTermDepositTrnListAsync(termRows);
-        await Repository.AddMemberRowsAsync(memberRows, branch);
-        if (loanRows.Count > 0) await work.LoanTrn.AddLoanTrnListAsync(loanRows);
-        await work.FinVoucherTrn.AddFinVoucherTrnList(voucherLines);
+        foreach (var row in BuildTermDepositRows(settlement, voucherId, user, branch))
+        {
+            row.TDTrn_Id = allocator.NextRdTrnId();
+            row.Trn_SlNo = allocator.NextRdTrnSlNo(row.TD_Id);
+            posting.RdTrns.Add(row);
+        }
+        foreach (var line in voucherLines) line.Voc_Trn_Id = allocator.NextVocTrnId();
+        await work.EcsRecovery.AddSaveAsync(posting);
         result.Voc_Id = voucherId;
         result.Voc_Rpt_No = header.Voc_Rpt_No;
         result.Voc_Pmt_No = header.Voc_Pmt_No;

@@ -12,6 +12,7 @@ namespace Infin8.Coapp.BusinessLogic
     {
         Task<bool> AddMemPayableAsync(Mem_Payable memPayable);
         Task<MemberDividendRunVM> RunEcsDividendAsync(DtoDividendCalculation calculation, string branch, decimal user, bool transfer);
+        Task DiscardPendingEcsDividendAsync(decimal periodId, string branch);
         Task<bool> EditMemPayableAsync(Mem_Payable memPayable);
     }
 }
