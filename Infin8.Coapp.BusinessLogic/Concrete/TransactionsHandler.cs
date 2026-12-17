@@ -1,4 +1,5 @@
-﻿using Infin8.Coapp.Dto;
+﻿using Infin8.Coapp.Utility.Enums;
+using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
 using Infin8.Coapp.Utility;
@@ -109,6 +110,8 @@ namespace Infin8.Coapp.BusinessLogic
                 {
                     return voucherData!;
                 }
+                if (transactions.Any(line => line.Related_Account_Id == MemberDepositPaymentVM.AccountId))
+                    throw new EcsRecoveryException("This cancellation requires the Member Deposit Payment approval workflow.");
                 voucherData.brCode = transactions!.Select(x => x.BrCode).FirstOrDefault();
                 
                 foreach(var trn in transactions )
@@ -143,6 +146,16 @@ namespace Infin8.Coapp.BusinessLogic
 
                 //Checked_By = transactions.Select(x => x.Checked_By).First();
                 Transacted_Member_Id = transactions.Select(x => x.Transacted_Member_Id).First();
+                if (type == "Member Transaction" && Transacted_Member_Id > 0)
+                {
+                    await _unitOfWork.MemberDepositPayment.LockAsync(brCode);
+                    transactions = await _unitOfWork.TransactionsRepository.GetStagingDataByStagingId(stagingId);
+                    if (transactions.Count == 0)
+                        throw new EcsRecoveryException("This transaction is no longer pending approval.");
+                    if (transactions.Any(line => line.Related_Account_Id != 29) &&
+                        await _unitOfWork.MemberDepositPayment.HasApprovedAsync(Transacted_Member_Id, brCode))
+                        throw new EcsRecoveryException("This member's settlement is complete. Use Member Dividend Payment for any later dividend.");
+                }
                 var mem = await _unitOfWork.Members.GetMemberDetailsByMemIdAsync(Transacted_Member_Id);
                 if (mem != null)
                 {
@@ -886,7 +899,20 @@ namespace Infin8.Coapp.BusinessLogic
                             decimal dividendLedId = await _unitOfWork.MapGeneral.GetDividendLedIdAsync(brCode);
                             dividendPmt = Utility.JsonbObject.ConvertFromJsonForDividendPayment(trns.Related_Account_Data!);
                             Narration = dividendPmt.Member_No + " " + dividendPmt.Member_Name;
-                            foreach (var div in dividendPmt.DivideneList!)
+                            var selectedDividends = dividendPmt.DivideneList ?? [];
+                            var dividendSociety = await _unitOfWork.General.GetSocietyData(brCode);
+                            if ((dividendSociety?.Bank_Type ?? 0).ToInstitutionType() == InstitutionType.ECS)
+                            {
+                                var currentDividends = await _unitOfWork.MemTrn.GetDividendPayableListAsync(
+                                    trns.Account_Holder_Member_Id, Transacted_Date, brCode, postedOnly: true);
+                                if (dividendPmt.Mem_Id != trns.Account_Holder_Member_Id || dividendPmt.Transaction_Date.Date != Transacted_Date.Date
+                                    || dividendPmt.DividendPaid <= 0 || dividendPmt.DividendPaid != trns.Payment_Amount
+                                    || selectedDividends.Sum(d => d.Dividend_Paid) != dividendPmt.DividendPaid
+                                    || selectedDividends.GroupBy(d => d.PbleMaster_Id).Any(g => g.Count() > 1 || g.First().Dividend_Paid < 0
+                                        || g.First().Dividend_Paid > (currentDividends.Find(d => d.PbleMaster_Id == g.Key)?.Int_Bal ?? 0)))
+                                    throw new EcsRecoveryException("The dividend payable changed. Reject this transaction and initiate it again.");
+                            }
+                            foreach (var div in selectedDividends.Where(d => d.Dividend_Paid > 0))
                             {
                                 dividend = Utility.GetModalObject.GetMemTrnObject(3, dividendPmt.Mem_Id, ledId, dividendPmt.Transaction_Date, 0, 0, false, false, vocId, Checked_By, yrId, 1, 0, null,div.Dividend_Paid, "P", div.PbleMaster_Id , 0, 0, brCode);
                                 dividendList.Add(dividend);

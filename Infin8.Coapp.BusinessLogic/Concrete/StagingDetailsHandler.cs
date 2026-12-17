@@ -81,6 +81,10 @@ namespace Infin8.Coapp.BusinessLogic
                 };
                 stagingId = await _unitOfWork.StagingMaster.AddStagingMaster(master);
             }
+            if (isStagingCreated && !string.IsNullOrWhiteSpace(stagingDetails.BrCode) &&
+                await _unitOfWork.MemberDepositPayment.IsSettlementAsync(stagingId, stagingDetails.BrCode))
+                return false;
+
             return await _unitOfWork.StagingDetails.AddStagingDetails(stagingDetails, stagingId);   
         }
 

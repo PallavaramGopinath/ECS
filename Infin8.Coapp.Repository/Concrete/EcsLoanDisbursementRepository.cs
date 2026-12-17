@@ -1,4 +1,4 @@
-using Infin8.Coapp.Dto;
+﻿using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Utility;
 using Microsoft.EntityFrameworkCore;
@@ -271,7 +271,10 @@ namespace Infin8.Coapp.Repository
                              select (int?)v.Voc_Rpt_SlNo).MaxAsync() ?? 0;
             var pmt = await (from v in CSISContext.Fin_Voucher
                              where v.Yr_Id == yrId && v.BrCode == brCode
-                                   && (v.Voc_Pmt_Mode == "VR" || v.Voc_Pmt_Mode == "PQ")
+                                   && (v.Voc_Pmt_Mode == "VR" || v.Voc_Pmt_Mode == "PT" || v.Voc_Pmt_Mode == "PC"
+                                       || v.Voc_Pmt_Mode == "PQ" || v.Voc_Pmt_Mode == "PA"
+                                       || v.Voc_Rpt_Mode == "PT" || v.Voc_Rpt_Mode == "PC"
+                                       || v.Voc_Rpt_Mode == "PQ" || v.Voc_Rpt_Mode == "PA")
                              select (int?)v.Voc_Pmt_SlNo).MaxAsync() ?? 0;
             return (rpt + 1, pmt + 1);
         }

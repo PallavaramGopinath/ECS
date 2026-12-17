@@ -1,4 +1,4 @@
-using Infin8.Coapp.Dto;
+﻿using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
 using Infin8.Coapp.Utility;
@@ -54,6 +54,7 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 await _unitOfWork.EcsShareCapitalSetup.LockLoanCalculationAsync(includeShareCapitalSetup: false);
+                await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(ctx.BrCode);
                 // Ids are read inside the transaction; sanctions are re-read and re-validated here too.
                 var alloc = await _unitOfWork.EcsLoanDisbursement.CreateIdAllocatorAsync(ctx.BrCode);
                 var build = await BuildAsync(request, ctx, alloc);

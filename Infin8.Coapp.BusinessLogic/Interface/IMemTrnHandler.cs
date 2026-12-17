@@ -19,6 +19,6 @@ namespace Infin8.Coapp.BusinessLogic
         Task<double> GetMemTrnByMemIdAndLedIdAsync(decimal memId, decimal ledId,string brCode);
         Task<double> GetmemTrnTotalSuspenseAmount(decimal memId, int trnType,string brCode);
         Task<List<MemberTransactionVM>> GetMemberTrnBalanceList(decimal MemId, int TrnType, string brCode);
-        Task<List<DividendOrIntOnTDPaymentVM>> GetDividendPayableListAsync(decimal memId, DateTime asOnDate, string brCode);
+        Task<List<DividendOrIntOnTDPaymentVM>> GetDividendPayableListAsync(decimal memId, DateTime asOnDate, string brCode, bool postedOnly = false);
     }
 }

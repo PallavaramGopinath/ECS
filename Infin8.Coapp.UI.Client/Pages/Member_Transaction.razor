@@ -1,4 +1,4 @@
-﻿@page "/member-transactions"
+@page "/member-transactions"
 @using System.Linq
 @inject IJSRuntime JSRuntime
 @using Infin8.Coapp.Dto
@@ -9,6 +9,7 @@
 @using System.Text.Json
 @using System.Text.Json.Serialization
 @using Infin8.Coapp.Utility
+@using Infin8.Coapp.Utility.Enums
 @using System.Reflection
 @* @rendermode @(new InteractiveServerRenderMode(prerender: true)) *@
 
@@ -123,7 +124,8 @@
                                     <InputSelect class="form-select shadow-none" @bind-Value="transaction.Account_Id"
                                                  @bind-Value:after="handlerShowAccountModal">
                                         <option value="0">--Select Account Name--</option>
-                                        @foreach (var account in accountItems)
+                                        @foreach (var account in accountItems.Where(account =>
+                                            isEcsMemberTransactions || account.Value != MemberDepositPaymentVM.AccountId.ToString()))
                                         {
                                             <option value="@account.Value">@account.Text</option>
                                         }
@@ -404,6 +406,7 @@
     #endregion
 
     private bool _isDataLoaded = false;
+    private bool isEcsMemberTransactions;
     // protected override async Task OnInitializedAsync()
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -412,6 +415,7 @@
         {
             var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
             brCode = userInfoDto.BrCode!;
+            isEcsMemberTransactions = userInfoDto.SocietyType.ToInstitutionType() == InstitutionType.ECS;
             transaction.Transaction_Date = userInfoDto.CurrentDate;
             transaction.Cheque_Date = userInfoDto.CurrentDate;
             transaction.Yr_Id = userInfoDto.YrId;
@@ -815,8 +819,22 @@
             return;
         }
 
+        if (isEcsMemberTransactions && transaction.Account_Id == MemberDepositPaymentVM.AccountId)
+        {
+            currentComponent = typeof(Infin8.Coapp.UI.Client.Components.Member.Member_Deposit_Payment);
+            parameters = new Dictionary<string, object>
+            {
+                { "MemberId", transaction.Member_Id },
+                { "OnClose", EventCallback.Factory.Create(this, CloseMemberSettlement) },
+                { "OnInitiated", EventCallback.Factory.Create<DateTime>(this, MemberSettlementInitiated) }
+            };
+            isComponentLoaded = true;
+            isLedgerSection = false;
+            isBankAccount = false;
+            isTransactionSection = false;
+            return;
+        }
         ledgerNameItems = await GetLedgerNameList();
-        // StateHasChanged();
         await GetComponentName(transaction.Account_Id);
         isDdlLedger = false;
         // StateHasChanged();
@@ -2112,6 +2130,13 @@
 
     private async Task GetViewComponentName(AccountTransactionVM account)
     {
+        if (account.AccountId == MemberDepositPaymentVM.AccountId)
+        {
+            viewComponent = typeof(Infin8.Coapp.UI.Client.Components.Member.Member_Deposit_Payment);
+            parameters = new Dictionary<string, object> { { "StagingId", account.Staging_Id } };
+            showModal = true;
+            return;
+        }
         string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
         try
         {
@@ -2896,6 +2921,20 @@
         isLedgerSection = false;
         isTransactionSection = true;
         transaction.Account_Id = 0;
+    }
+
+    private void CloseMemberSettlement()
+    {
+        transaction.Account_Id = 0;
+        isComponentLoaded = false;
+        isTransactionSection = true;
+    }
+
+    private async Task MemberSettlementInitiated(DateTime date)
+    {
+        transaction.Transaction_Date = date;
+        await UpdateTransactionsFromStaging("I", brCode);
+        CloseMemberSettlement();
     }
 
     private void CloseRDRefundComponent(bool closeSignalFromChild)

@@ -22,7 +22,7 @@ namespace Infin8.Coapp.Repository
             decimal vocId = 0;
             try
             {
-                decimal maxId = await CSISContext.Fin_Voucher.MaxAsync(x => x.Voc_Id);
+                decimal maxId = await CSISContext.Fin_Voucher.MaxAsync(x => (decimal?)x.Voc_Id) ?? 0;
                 maxId++;
                 vocId = maxId;
                 finVouocher.Voc_Id = maxId;

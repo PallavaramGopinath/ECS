@@ -66,6 +66,7 @@ namespace Infin8.Coapp.Repository
         private EcsLoanRecoveryRepository? _ecsLoanRecoveryRepository;
         private EcsRdReceiptRepository? _ecsRdReceiptRepository;
         private EcsRdRefundRepository? _ecsRdRefundRepository;
+        private IMemberDepositPaymentRepository? _memberDepositPaymentRepository;
         private EcsRdCreateRepository? _ecsRdCreateRepository;
         private EcsRdLoanRepository? _ecsRdLoanRepository;
         private EcsRdLoanReceiptRepository? _ecsRdLoanReceiptRepository;
@@ -243,6 +244,7 @@ namespace Infin8.Coapp.Repository
         public IEcsLoanRecoveryRepository EcsLoanRecovery => _ecsLoanRecoveryRepository ??= new EcsLoanRecoveryRepository(_context);
         public IEcsRdReceiptRepository EcsRdReceipt => _ecsRdReceiptRepository ??= new EcsRdReceiptRepository(_context);
         public IEcsRdRefundRepository EcsRdRefund => _ecsRdRefundRepository ??= new EcsRdRefundRepository(_context);
+        public IMemberDepositPaymentRepository MemberDepositPayment => _memberDepositPaymentRepository ??= new MemberDepositPaymentRepository(_context);
         public IEcsRdCreateRepository EcsRdCreate => _ecsRdCreateRepository ??= new EcsRdCreateRepository(_context);
         public IEcsRdLoanRepository EcsRdLoan => _ecsRdLoanRepository ??= new EcsRdLoanRepository(_context);
         public IEcsRdLoanReceiptRepository EcsRdLoanReceipt => _ecsRdLoanReceiptRepository ??= new EcsRdLoanReceiptRepository(_context);

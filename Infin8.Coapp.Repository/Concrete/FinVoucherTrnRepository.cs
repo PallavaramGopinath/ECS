@@ -19,8 +19,10 @@ namespace Infin8.Coapp.Repository
 
         public Task<PostedVoucherPrintVM?> GetApprovedVoucherAsync(decimal vocId, string brCode)
         {
+            var settlements = MemberDepositPaymentRepository.ApprovedCancellations(CSISContext, brCode);
             var headers = CSISContext.Fin_Voucher.Where(v => CSISContext.Staging_Master.Any(s =>
-                s.BrCode == brCode && s.Staging_Status == "V" && s.Voc_Id == v.Voc_Id));
+                s.BrCode == brCode && s.Staging_Status == "V" && s.Voc_Id == v.Voc_Id)
+                || settlements.Any(s => s.VoucherId == v.Voc_Id));
             // The checker posting adds a cash control row alongside the itemised entries.
             var lines = CSISContext.Fin_Voucher_Trn.Where(t => !(t.Status == "C" && t.Voc_Trn_Type == 1));
             return PostedVoucherQuery.ReadAsync(CSISContext, headers, lines, vocId, brCode);
@@ -49,7 +51,7 @@ namespace Infin8.Coapp.Repository
             bool result = false;
             try
             {
-                decimal maxId = CSISContext.Fin_Voucher_Trn.Max(x => x.Voc_Trn_Id);
+                decimal maxId = CSISContext.Fin_Voucher_Trn.Max(x => (decimal?)x.Voc_Trn_Id) ?? 0;
                 foreach (var finVoucherTrn in finVoucherTrnList)
                 {
                     maxId++;

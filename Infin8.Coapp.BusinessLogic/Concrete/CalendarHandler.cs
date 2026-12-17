@@ -67,6 +67,7 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 _unitOfWork.BeginTransaction();
+                await _unitOfWork.MemberDepositPayment.LockAsync(dayProcess.BrCode!);
 
                 // A day with no Maker/Checker (staging) transactions must still close: ECS demand, recovery and
                 // migrated vouchers post without staging rows. Empty lists just skip steps 3-4 and 10-11.

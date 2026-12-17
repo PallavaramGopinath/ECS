@@ -1,4 +1,4 @@
-using Infin8.Coapp.Models;
+﻿using Infin8.Coapp.Models;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Utility;
 using Microsoft.EntityFrameworkCore;
@@ -303,20 +303,21 @@ namespace Infin8.Coapp.Repository
 
         public async Task<EcsRecoveryIdAllocator> CreateIdAllocatorAsync(string brCode)
         {
-            // Ids are branch-prefixed (brcode + 7-digit serial): MAX within the branch, never below the zero id.
+            // Count every occupied key in the numeric namespace, including legacy rows tagged with another branch.
             decimal zero = BranchScopedId.Floor(brCode);
+            decimal limit = zero + BranchScopedId.MaxRunningNumber;
             decimal Floor(decimal? v) => Math.Max(v ?? 0, zero);
 
             return new EcsRecoveryIdAllocator(CSISContext, brCode)
             {
                 LineId = Floor(await CSISContext.Mem_Demand.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Id)),
-                VocId = Floor(await CSISContext.Fin_Voucher.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Voc_Id)),
-                VocTrnId = Floor(await CSISContext.Fin_Voucher_Trn.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Voc_Trn_Id)),
-                FvbId = Floor(await CSISContext.Fin_Voucher_Bank.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Fvb_Id)),
-                LoanTrnId = Floor(await CSISContext.Loan_Trn.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Trn_Id)),
-                DepositTrnId = Floor(await CSISContext.Deposit_Trn.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Trn_Id)),
-                MemTrnId = Floor(await CSISContext.Mem_Trn.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Mem_Trn_Id)),
-                RdTrnId = Floor(await CSISContext.TermDeposit_Trn.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.TDTrn_Id)),
+                VocId = Floor(await CSISContext.Fin_Voucher.Where(x => x.Voc_Id >= zero && x.Voc_Id <= limit).MaxAsync(x => (decimal?)x.Voc_Id)),
+                VocTrnId = Floor(await CSISContext.Fin_Voucher_Trn.Where(x => x.Voc_Trn_Id >= zero && x.Voc_Trn_Id <= limit).MaxAsync(x => (decimal?)x.Voc_Trn_Id)),
+                FvbId = Floor(await CSISContext.Fin_Voucher_Bank.Where(x => x.Fvb_Id >= zero && x.Fvb_Id <= limit).MaxAsync(x => (decimal?)x.Fvb_Id)),
+                LoanTrnId = Floor(await CSISContext.Loan_Trn.Where(x => x.Trn_Id >= zero && x.Trn_Id <= limit).MaxAsync(x => (decimal?)x.Trn_Id)),
+                DepositTrnId = Floor(await CSISContext.Deposit_Trn.Where(x => x.Trn_Id >= zero && x.Trn_Id <= limit).MaxAsync(x => (decimal?)x.Trn_Id)),
+                MemTrnId = Floor(await CSISContext.Mem_Trn.Where(x => x.Mem_Trn_Id >= zero && x.Mem_Trn_Id <= limit).MaxAsync(x => (decimal?)x.Mem_Trn_Id)),
+                RdTrnId = Floor(await CSISContext.TermDeposit_Trn.Where(x => x.TDTrn_Id >= zero && x.TDTrn_Id <= limit).MaxAsync(x => (decimal?)x.TDTrn_Id)),
             };
         }
 

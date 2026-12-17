@@ -1,4 +1,6 @@
-﻿using Infin8.Coapp.BusinessLogic;
+﻿using Infin8.Coapp.UI.Controllers;
+using Infin8.Coapp.Utility.Enums;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -310,11 +312,18 @@ namespace API.Controllers
         #region Dividend
         [HttpGet]
         [Route("MemTrn/DividendPayableByMemId/{memId:decimal}/{asOnDate}/{brCode}")]
-        public async Task<ActionResult<List<DividendOrIntOnTDPaymentVM>>> GetDividendPayableByMemId(decimal memId, string asOnDate, string brCode)
+        public async Task<ActionResult<List<DividendOrIntOnTDPaymentVM>>> GetDividendPayableByMemId(decimal memId, string asOnDate, string brCode,
+            [FromServices] IGeneralHandler general)
         {
             List<DividendOrIntOnTDPaymentVM> divideneList = new();
-            DateTime.TryParse(asOnDate, out DateTime asOnDateFormatted);
-            var result = await _memTrnHandler.GetDividendPayableListAsync(memId, asOnDateFormatted, brCode);
+            if (this.GetUserInfoDto().BrCode != brCode) return Forbid();
+            if (!DateTime.TryParseExact(asOnDate, "dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var asOnDateFormatted) &&
+                !DateTime.TryParse(asOnDate, out asOnDateFormatted))
+                return BadRequest("The dividend date is invalid.");
+            var society = await general.GetSocietyData(brCode);
+            var ecs = (society?.Bank_Type ?? 0).ToInstitutionType() == InstitutionType.ECS;
+            var result = await _memTrnHandler.GetDividendPayableListAsync(memId, asOnDateFormatted, brCode, ecs);
             if(result != null && result.Any())
             {
                 divideneList = result.ToList();
