@@ -15,10 +15,13 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
     public async Task<MemberDepositPaymentVM> PreviewAsync(decimal memberId, string branch)
     {
         await RequireEcsAsync(branch);
-        var member = await RequireMemberAsync(memberId, branch);
+        var member = await RequireMemberAsync(memberId, branch, preview: true);
         var day = await GetDayAsync(branch);
         var map = await work.MapGeneral.GetMapGeneralAsync(branch);
-        return await CalculateAsync(member, day, map, 0);
+        var settlement = await CalculateAsync(member, day, map, 0);
+        if (member.memberstatus == 2)
+            settlement.Blockers.Insert(0, "This member is inactive. You can review the balances, but cancellation is unavailable.");
+        return settlement;
     }
 
     private async Task RequireEcsAsync(string branch)
@@ -28,12 +31,13 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
             throw new EcsRecoveryException("Member Deposit Payment is available only to ECS societies.");
     }
 
-    private async Task<mem_master> RequireMemberAsync(decimal memberId, string branch, bool update = false)
+    private async Task<mem_master> RequireMemberAsync(decimal memberId, string branch, bool update = false, bool preview = false)
     {
         var member = await Repository.GetMemberAsync(memberId, branch, update);
         if (member is not { membertype: 1 })
             throw new EcsRecoveryException("The member was not found in this ECS branch.");
-        if (member.memberstatus != 1 || member.isaccountclosed)
+        var eligible = member.memberstatus == 1 || (preview && member.memberstatus == 2);
+        if (member.isaccountclosed || !eligible)
             throw new EcsRecoveryException("Only an active member can be cancelled.");
         return member;
     }
