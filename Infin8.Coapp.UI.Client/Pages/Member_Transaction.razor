@@ -825,8 +825,9 @@
             parameters = new Dictionary<string, object>
             {
                 { "MemberId", transaction.Member_Id },
+                { "CashOrAdjustment", transaction.Cash_Adjustment },
                 { "OnClose", EventCallback.Factory.Create(this, CloseMemberSettlement) },
-                { "OnInitiated", EventCallback.Factory.Create<DateTime>(this, MemberSettlementInitiated) }
+                { "OnInitiated", EventCallback.Factory.Create<(decimal, DateTime, decimal)>(this, MemberSettlementInitiated) }
             };
             isComponentLoaded = true;
             isLedgerSection = false;
@@ -2682,12 +2683,15 @@
             return;
         }
 
-        if (!transactionAccountsList.Any(a => a.ReceiptAmount > 0 || a.PaymentAmount > 0))
+        var settlementOnly = isEcsMemberTransactions && transactionAccountsList.Count == 1
+            && transactionAccountsList[0].AccountId == MemberDepositPaymentVM.AccountId;
+        if (!settlementOnly && !transactionAccountsList.Any(a => a.ReceiptAmount > 0 || a.PaymentAmount > 0))
         {
             await JSRuntime.InvokeVoidAsync("alert", "Please add at least one account with amount");
             return;
         }
-        if (transaction.Cash_Adjustment == 2)
+        // A standalone cancellation includes its own balancing bank credit at approval.
+        if (transaction.Cash_Adjustment == 2 && !settlementOnly)
         {
             double receipt = transactionAccountsList.Sum(x => x.AdjustmentReceipt);
             double payment = transactionAccountsList.Sum(x => x.AdjustmentPaymnet);
@@ -2930,11 +2934,20 @@
         isTransactionSection = true;
     }
 
-    private async Task MemberSettlementInitiated(DateTime date)
+    private async Task MemberSettlementInitiated((decimal MemberId, DateTime Date, decimal StagingId) initiated)
     {
-        transaction.Transaction_Date = date;
-        await UpdateTransactionsFromStaging("I", brCode);
+        if (transaction.Member_Id != initiated.MemberId) return;
+        transaction.Transaction_Date = initiated.Date;
         CloseMemberSettlement();
+        await UpdateTransactionsFromStaging("I", brCode);
+        var row = transactionAccountsList.FirstOrDefault(a => a.Staging_Id == initiated.StagingId
+            && a.Member_Id == initiated.MemberId && a.AccountId == MemberDepositPaymentVM.AccountId);
+        if (row == null)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", "Cancellation was initiated. Reload the member to see the staged amounts before submitting.");
+            return;
+        }
+        transaction.Cash_Adjustment = row.CashAdjId;
     }
 
     private void CloseRDRefundComponent(bool closeSignalFromChild)

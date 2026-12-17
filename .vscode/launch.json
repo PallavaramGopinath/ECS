@@ -2,16 +2,10 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "ECS: Watch (hot reload, localhost:5247)",
-      "type": "node-terminal",
-      "request": "launch",
-      "command": "dotnet watch run --launch-profile http",
-      "cwd": "${workspaceFolder}/Infin8.Coapp.UI"
-    },
-    {
       "name": "ECS: Launch HTTP (localhost:5247)",
       "type": "coreclr",
       "request": "launch",
+      "launchSettingsProfile": "http",
       "preLaunchTask": "build",
       "program": "${workspaceFolder}/Infin8.Coapp.UI/bin/Debug/net10.0/Infin8.Coapp.UI.dll",
       "args": [],
@@ -26,6 +20,13 @@
         "ASPNETCORE_ENVIRONMENT": "Development",
         "ASPNETCORE_URLS": "http://localhost:5247"
       }
+    },
+    {
+      "name": "ECS: Watch (hot reload, localhost:5247)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "dotnet watch run --launch-profile http",
+      "cwd": "${workspaceFolder}/Infin8.Coapp.UI"
     },
     {
       "name": ".NET: Launch Infin8.Coapp.UI (https)",
