@@ -1,4 +1,6 @@
-﻿using Infin8.Coapp.BusinessLogic;
+﻿using Infin8.Coapp.Dto;
+using Microsoft.AspNetCore.Authorization;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -9,10 +11,30 @@ namespace Infin8.Coapp.UI.Controllers
     [ApiController]
     public class DividendController : ControllerBase
     {
-        private IMemPayableMasterHandler _memPayableMasterHandler;
-        public DividendController( IMemPayableMasterHandler memPayableMasterHandler )
+        private readonly IMemPayableMasterHandler _memPayableMasterHandler;
+        private readonly IMemPayableHandler _memPayableHandler;
+        public DividendController(IMemPayableMasterHandler memPayableMasterHandler, IMemPayableHandler memPayableHandler)
         {
             _memPayableMasterHandler = memPayableMasterHandler;
+            _memPayableHandler = memPayableHandler;
+        }
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost("CalculateEcsDividend")]
+        public Task<ActionResult<MemberDividendRunVM>> CalculateEcsDividend(DtoDividendCalculation calculation) =>
+            RunEcsDividend(calculation, transfer: false);
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost("TransferEcsDividend")]
+        public Task<ActionResult<MemberDividendRunVM>> TransferEcsDividend(DtoDividendCalculation calculation) =>
+            RunEcsDividend(calculation, transfer: true);
+
+        private async Task<ActionResult<MemberDividendRunVM>> RunEcsDividend(DtoDividendCalculation calculation, bool transfer)
+        {
+            var user = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode)) return Forbid();
+            try { return Ok(await _memPayableHandler.RunEcsDividendAsync(calculation, user.BrCode, user.UserId, transfer)); }
+            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
         }
 
         [HttpGet]

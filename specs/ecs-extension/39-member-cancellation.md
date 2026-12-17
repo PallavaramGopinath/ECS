@@ -1,0 +1,71 @@
+# 39 — ECS member cancellation · Member Deposit Payment
+
+**Implementation specification.** In Member Transaction (`/member-transactions`), select **Member Deposit Payment** (`account_transactions.acc_id = 27`). The ECS component is `Infin8.Coapp.UI.Client/Components/Member/Member_Deposit_Payment.razor`. It uses the existing Member Transaction entry point and Checker workflow.
+
+## 1. Settlement and cancellation
+
+Settle what the society owes the member against what it must recover from the member. Calculate both sides as at the branch business day. Display any net amount payable and pay it directly to the member. Collect any shortfall before cancelling. On successful final save, close the settled accounts and set `mem_master.memberstatus = 2` in the same commit, including when the net settlement is zero. Keep the member number, identity and transaction history available for the subsequent dividend calculation and payment.
+
+### What to show on the component
+
+| Side | Separate rows |
+| --- | --- |
+| Payable to member | Refundable share capital, member suspense creditors, refundable thrift and family welfare deposits and other eligible member deposits, savings balances where applicable, related interest, and declared unpaid dividend by year. Show eligible fixed deposits, recurring deposits and security deposits separately, subject to §6. |
+| Recoverable by society | Outstanding principal by loan account, ordinary interest, applicable penal interest, member suspense debtors, and any other confirmed recoverable balance. Show a blocker against any account or obligation that prevents cancellation. |
+
+Show the member number and name, business date, account or ledger and identifier, principal or balance, unpaid interest already recorded, fresh interest and charges where applicable, and the amount to settle. Show total payable, total recoverable and **net settlement = total payable − total recoverable**. Derive the amounts on the server. A cancellation settles the applicable balances in full.
+
+| Net result | Settlement treatment |
+| --- | --- |
+| Positive | Pay the difference directly to the member using an approved branch cash or bank settlement mode. Record any required bank reference. |
+| Zero with balances to offset | Post the offset and complete cancellation. There is no cash or bank movement. |
+| Zero with all balances already clear | Allow status-only cancellation. Record the business date and approval. |
+| Negative | Display the amount still due from the member. Collect and post the shortfall through the existing receipt flow first. Refresh the settlement from posted balances and continue only once the recalculated net is zero or positive. |
+
+## 2. Balances and interest as at the business day
+
+- Obtain the open business date, branch and financial year on the server for preview and approval. Use posted, valid, non-deleted records for that branch, member and account as at that date. If the date changes before approval, refresh the settlement and obtain approval for the new figures.
+- **Payable interest.** For each interest-bearing deposit or savings account in scope, show unpaid interest already recognised and calculate any additional interest due as at settlement. Use the product's balance history, rates, last covered date and closure rules. Account for previous payments and postings once, including accrued or provided interest where applicable. Follow the product's maturity or premature-closure treatment where relevant.
+- **Recoverable interest.** Calculate the full loan payoff as at the same business day, including unpaid ordinary interest and fresh accrual. Calculate penal interest separately wherever the scheme applies it. Reuse the existing ECS loan and product calculations, including their date boundaries, balance or rate changes and rounding. A demand figure alone can omit accrual or payments since the demand date.
+- Use the branch's scheme and ledger mappings. Surface missing rates, missing mappings, pending transactions and encumbrances against the affected accounts so the operator can resolve them. An account with an unresolved balance cannot be marked settled. Apply the existing product rules for linked loans and deposits, lien release and account closure.
+
+## 3. Dividend at cancellation and after General Body approval
+
+1. **Pay dividend already due.** Include posted and approved unpaid dividend available as at the business date. Group by dividend period and `PbleMaster_Id` (`mem_payable_master.pbletype = 1`). Use the positive balance of dividend calculated less dividend already paid from the member's posted entries. Record the payment against each original payable period in `mem_trn` through the mapped dividend payable ledger. This clears the amount from the pending list once paid.
+2. **Defer dividend awaiting approval.** A dividend that the General Body has yet to approve, including the current financial year's dividend in the usual case, contributes zero to the cancellation payout. A prior-year dividend awaiting approval follows the same rule. The component does not estimate, accrue or pay undeclared dividend.
+3. **Include eligible inactive members in the later dividend run.** Retain the business date of cancellation and the member's share capital history. When the General Body approves a period, use the approved dividend rules and historical qualifying share balances for that period. Include the eligible portion before cancellation even if the member is now inactive and the share balance is zero. Apply the approved period cutoff to determine entitlement.
+4. **Pay later through Member Dividend Payment (`acc_id = 29`).** The authorised operator must be able to find the inactive member, view the newly posted payable by year, and pay it under the same member number while the member remains inactive. Verify eligibility in both the calculation and payment paths. The receipt of a later dividend leaves ordinary ECS demand stopped.
+
+## 4. Save and posting
+
+1. **Maker.** Select the member and review the settlement breakdown and mode. Stage the account and amount breakdown for the Checker when the net is zero or positive. If there is a shortfall, refresh the settlement after the receipt has posted. The member remains active while the request is pending.
+2. **Checker.** Recalculate all balances and interest using current posted data and validate membership status, settlement mode and account eligibility. If the recalculated net is negative, return the request for collection of the shortfall. If any other material amount, business date or account eligibility changed, return the request for a fresh review. Prevent duplicate pending cancellations and ensure a retry or concurrent approval can produce only one settlement.
+3. **Post atomically.** Post the gross payment and recovery splits to their mapped ledgers and matching member or product subledgers. Pay any positive net directly to the member. Link the amounts, account closures, approved cancellation date and member status change to the same saved settlement. Update `mem_master.memberstatus = 2` only on successful final save, including zero-balance cancellations. Rejection or a posting failure leaves the member active and rolls back any entries from the cancellation attempt. Use the existing inactive-member rules to stop ordinary demand and prevent a pending recovery for a settled account from posting again.
+4. **Voucher and reporting.** Preserve the member reference and the `DP` marker used by the Members Cancellation report. For a cash payout, the cash control row records the physical payment in the cash book and represents a cash credit in the ledger balance check. After a posting commits, show the applicable receipt and payment vouchers, with their posted numbers, business date, ledger splits, bank references and totals. Support printing a member copy and an office copy, and reopening the same vouchers from the saved transaction. A status-only cancellation with no accounting entries has no voucher.
+
+## 5. Review examples
+
+| Case | Expected result |
+| --- | --- |
+| Payable ₹25,500, including ₹500 declared unpaid dividend and ₹1,000 deposit interest, against ₹9,200 recoverable including ₹200 loan interest | Show and pay ₹16,300. Clear both sides, record the dividend payment against its year and set `memberstatus = 2` in the committed posting. |
+| A dividend period shows ₹1,200 declared and ₹400 already paid. The current year is awaiting General Body approval. | Include ₹800 for the declared period. After later approval, calculate the eligible current-year dividend from the historical share balance and allow its payment to the same inactive member. |
+| One loan receipt or dividend payment posts after the Maker stages cancellation | The Checker sees a changed breakdown and the Maker reviews the refreshed figures before posting. |
+| Payable ₹4,000 and recoverable ₹4,500 | Show a ₹500 shortfall and keep the member active. After the ₹500 receipt posts, recalculate and allow cancellation once the net is zero or positive. |
+| Payable and recoverable offset exactly | Post the underlying entries and complete cancellation with no external payout. |
+| All balances are already clear | Approve the cancellation and set `memberstatus = 2` without issuing a voucher. |
+| Approval fails or two operators attempt to approve the same cancellation | Failed posting leaves the member and books unaltered. Simultaneous approvals yield one committed settlement. |
+
+## 6. Confirmed product and membership rules
+
+- Include eligible singly held fixed, recurring and security deposits. Require separate handling for joint accounts and accounts pledged under a lien. Use the product's existing interest and closure rules.
+- Use the configured branch deposit and welfare percentages and ledger mapping for the family welfare allocation. Missing or inconsistent configuration blocks settlement.
+- The membership update sets `mem_master.memberstatus = 2`. The approved staging record retains the business date for the later dividend calculation, including a cancellation with no accounting entries.
+- The existing Dividend Calculation screen calculates the General Body's approved rate for the selected period and transfers the payable to member accounts. Calculate from historical share capital movements up to the applicable cutoff. Transfer creates payable subledger entries using the existing dividend workflow. Payment is made through Member Dividend Payment.
+
+[Account catalogue setup](39-member-cancellation.sql) updates transaction 27 in environments where the entry needs enabling. The feature uses the existing schema.
+
+## References
+
+- TSIS `TSISWF/TSIS/uc_DepositPayment.cs`, especially `BtnGetPaymentDetails_Click` and `UpdateDepositPaymentObject`. The WinForms component reads share capital, suspense payables, savings, member deposits and year-wise unpaid dividend and deposit interest. It hands off payment entries under `DP` and requests status 2 when a payment is entered. Its date and family welfare options provide context for ECS review.
+- ECS `Pages/Member_Transaction.razor` initiates transaction 27 and `StagingController` routes approval to the ECS settlement workflow. Existing dividend payment uses case 29. `ReportsMemberRepository.GetMemberCancellationVouchersAsync` recognises posted `DP` vouchers.
+- [ECS demand and inactive members](12a-ecs-demand-calculation.md), [RD refund and product closure](16-rd-refund.md), [deposit interest design](36-deposit-interest-calculation.md), and [ECS account and ledger references](37-onboarding.md).

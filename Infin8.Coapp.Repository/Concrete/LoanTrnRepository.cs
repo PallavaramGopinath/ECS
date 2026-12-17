@@ -33,7 +33,7 @@ namespace Infin8.Coapp.Repository
             {
                 foreach (var loan in loanTrnList)
                 {
-                    maxId = await CSISContext.Loan_Trn.MaxAsync(x => x.Trn_Id);
+                    maxId = await CSISContext.Loan_Trn.MaxAsync(x => (decimal?)x.Trn_Id) ?? 0;
                     maxId++;
                     maxSlNo = Get_MaxLoanSlNo(loan.Loan_Id);
                     loan.Trn_Id = maxId;

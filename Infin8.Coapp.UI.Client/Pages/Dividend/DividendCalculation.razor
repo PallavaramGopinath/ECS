@@ -7,6 +7,7 @@
 @rendermode InteractiveWebAssembly
 @using Infin8.Coapp.Models
 @using Infin8.Coapp.Utility
+@using Infin8.Coapp.Utility.Enums
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
 @inject AuthenticationStateProvider AuthenticationStateProvider
@@ -102,6 +103,17 @@
                 </div>
             </div>
         </div>
+        @if (ecs && model.PbleType == 1)
+        {
+            <div class="form-check">
+                <InputCheckbox id="general-body-approved" class="form-check-input" @bind-Value="model.GeneralBodyApproved" />
+                <label class="form-check-label" for="general-body-approved">The General Body approved this dividend rate</label>
+            </div>
+            @if (message != null)
+            {
+                <p class="mt-3" role="status">@message</p>
+            }
+        }
     </div>
 </div>
 
@@ -113,14 +125,14 @@
             <i class="bi bi-trash"></i>
             Delete
         </button>
-        <button type="button" class="btn btn-success" @onclick="Transfer">
+        <button type="button" class="btn btn-success" @onclick="Transfer" disabled="@(ecs && model.PbleType == 1 && (busy || !canTransfer))">
             <i class="bi bi-arrow-right"></i>
             Transfer
         </button>
     </div>
 
     <!-- Right-aligned submit button -->
-    <button type="button" class="btn btn-primary" @onclick="Calculate">
+    <button type="button" class="btn btn-primary" @onclick="Calculate" disabled="@(ecs && model.PbleType == 1 && (busy || !model.GeneralBodyApproved || canTransfer))">
         <i class="bi bi-calculator"></i>
         Calculate
     </button>
@@ -131,6 +143,8 @@
     List<Map_SuspenseAccounts> ledgerList = new();
 
     DtoDividendCalculation model = new();
+    private bool ecs, busy, canTransfer;
+    private string? message;
 
     // Financial-year dates, used when an account has no processed period yet.
     DateTime yrBeginningDate;
@@ -141,6 +155,7 @@
         if (firstRender)
         {
             var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            ecs = userInfoDto.SocietyType.ToInstitutionType() == InstitutionType.ECS;
             yrBeginningDate = userInfoDto.YrBeginningDate;
             yrEndDate = userInfoDto.YrEndDate;
             model.CurrentDate = userInfoDto.CurrentDate;
@@ -173,7 +188,17 @@
     // moved on by one year. With no history for the account, fall back to the financial year.
     private async Task LoadNextPeriodAsync()
     {
-        var last = await GetLastPayableAsync("C") ?? await GetLastPayableAsync("T");
+        var pending = await GetLastPayableAsync("C");
+        canTransfer = ecs && model.PbleType == 1 && pending != null;
+        model.GeneralBodyApproved = false;
+        if (canTransfer)
+        {
+            model.FromDate = pending!.FromDate;
+            model.ToDate = pending.ToDate;
+            model.Roi = pending.ROI_Pble;
+            return;
+        }
+        var last = pending ?? await GetLastPayableAsync("T");
         if (last != null)
         {
             model.FromDate = last.FromDate.AddYears(1);
@@ -184,6 +209,7 @@
         {
             model.FromDate = yrBeginningDate;
             model.ToDate = yrEndDate;
+            if (ecs && model.PbleType == 1) model.Roi = 0;
         }
     }
 
@@ -197,14 +223,31 @@
     {
 
     }
-    private void Calculate()
+    private Task Calculate() => RunDividendAsync(transfer: false);
+    private Task Transfer() => RunDividendAsync(transfer: true);
+
+    private async Task RunDividendAsync(bool transfer)
     {
-
+        if (!ecs || model.PbleType != 1 || busy) return;
+        busy = true;
+        try
+        {
+            var action = transfer ? "TransferEcsDividend" : "CalculateEcsDividend";
+            using var response = await _httpClient.PostAsJsonAsync($"api/Dividend/{action}", model);
+            if (!response.IsSuccessStatusCode)
+            {
+                message = (await response.Content.ReadAsStringAsync()).Trim('"');
+                return;
+            }
+            var result = await response.Content.ReadFromJsonAsync<MemberDividendRunVM>();
+            message = result == null ? "Dividend saved." :
+                $"Dividend {(transfer ? "transferred" : "calculated")} for {result.Members:N0} members · ₹{result.Amount:N2}.";
+            await LoadNextPeriodAsync();
+        }
+        catch (HttpRequestException)
+        {
+            message = "The dividend run result could not be loaded. Refresh the period before retrying.";
+        }
+        finally { busy = false; }
     }
-
-    private void Transfer()
-    {
-
-    }
-
 }

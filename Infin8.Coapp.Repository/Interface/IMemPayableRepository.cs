@@ -13,6 +13,7 @@ namespace Infin8.Coapp.Repository
         Task<bool> AddMemPayableAsync(Mem_Payable memPayable);
         Task<bool> EditMemPayableAsync(Mem_Payable memPayable);
 
-        Task<bool> Calculate_Dividend(DtoDividendCalculation dividendCalculate);
+        Task<MemberDividendRunVM> CalculateDividendAsync(DtoDividendCalculation calculation);
+        Task<MemberDividendRunVM> TransferDividendAsync(DtoDividendCalculation calculation);
     }
 }

@@ -132,6 +132,13 @@
                             <tr class="total"><th scope="row">Total</th><td class="amount">@Money(Voucher.Total(receipt))</td></tr>
                         </tbody>
                     </table>
+                    @if (!receipt)
+                    {
+                        @foreach (var payment in Voucher.MemberSettlementPayments)
+                        {
+                            <p><strong>Direct payment to member</strong> · @payment.Led_Name · ₹@Money((decimal)payment.Voc_Rpt + (decimal)payment.Voc_Pmt)</p>
+                        }
+                    }
                     @if (banks.Count > 0)
                     {
                         <h2>Remittance references</h2>

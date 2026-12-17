@@ -1,4 +1,4 @@
-﻿@page "/checker-dashboard"
+@page "/checker-dashboard"
 @* @rendermode @(new InteractiveServerRenderMode(prerender: false)) *@
 @* @rendermode InteractiveAuto *@
 @using Infin8.Coapp.Dto
@@ -577,6 +577,13 @@ else
 
     private async Task GetViewComponentName(AccountTransactionVM account)
     {
+        if (account.AccountId == MemberDepositPaymentVM.AccountId)
+        {
+            viewComponent = typeof(Infin8.Coapp.UI.Client.Components.Member.Member_Deposit_Payment);
+            parameters = new Dictionary<string, object> { { "StagingId", account.Staging_Id } };
+            showModal = true;
+            return;
+        }
         string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
         try
         {

@@ -361,20 +361,23 @@ namespace Infin8.Coapp.Repository
             return memTrnList!;
         }
 
-        public async Task<List<DividendOrIntOnTDPaymentVM>> GetDividendPayableListAsync(decimal memId, DateTime asOnDate, string brCode)
+        public async Task<List<DividendOrIntOnTDPaymentVM>> GetDividendPayableListAsync(decimal memId, DateTime asOnDate, string brCode, bool postedOnly = false)
         {
             List<DividendOrIntOnTDPaymentVM> dividendList = new();
             try
             {
                 var result = await (from trn in CSISContext.Mem_Trn
                                     join dividend in CSISContext.Mem_Payable_Master on trn.PbleMaster_Id equals dividend.PbleMaster_Id
-                                    where trn.Mem_Id == memId && trn.Trn_Date <= asOnDate && trn.MemTrn_Delete == false
-                                    && trn.Trn_Type == 3 && trn.BrCode == brCode
+                                    where trn.Mem_Id == memId && (postedOnly ? trn.Trn_Date < asOnDate.Date.AddDays(1) : trn.Trn_Date <= asOnDate)
+                                    && !trn.MemTrn_Delete && trn.Trn_Type == 3 && trn.BrCode == brCode
+                                    && (!postedOnly || (trn.Voc_Status == "V" && dividend.BrCode == brCode
+                                        && dividend.PbleType == 1 && !dividend.Master_Delete && dividend.Master_Status == "T"
+                                        && (dividend.Transfered_Date ?? dividend.Calculate_Date ?? dividend.ToDate) < asOnDate.Date.AddDays(1)))
                                     group new { trn, dividend } by new
                                     {
                                         trn.Mem_Id,
                                         trn.PbleMaster_Id,
-                                        trn.Led_Id ,
+                                        Led_Id = postedOnly ? dividend.Led_Id : trn.Led_Id,
                                         trn.Trn_Type,
                                         dividend.PbleType ,
                                         dividend.FromDate ,
@@ -384,7 +387,7 @@ namespace Infin8.Coapp.Repository
                                     where g.Key.Mem_Id == memId
                                              && g.Key.Trn_Type == 3
                                              && g.Key.BrCode == brCode
-                                             && (g.Sum(x => (int)x.trn.IntCalc_Amt) - g.Sum(x => (int)x.trn.IntPaid_Amt) > 0)
+                                             && (g.Sum(x => x.trn.IntCalc_Amt) - g.Sum(x => x.trn.IntPaid_Amt) >= 1)
                                     select new DividendOrIntOnTDPaymentVM
                                     {
                                         PbleMaster_Id = g.Key.PbleMaster_Id,
@@ -395,7 +398,9 @@ namespace Infin8.Coapp.Repository
                                         PbleType = g.Key.PbleType,
                                         IntCalc_Amt = g.Sum(x => (int)x.trn.IntCalc_Amt),
                                         IntPaid_Amt = g.Sum(x => (int)x.trn.IntPaid_Amt),
-                                        Int_Bal = g.Sum(x => (int)x.trn.IntCalc_Amt) - g.Sum(x => (int)x.trn.IntPaid_Amt),
+                                        Int_Bal = postedOnly
+                                            ? (int)Math.Floor(g.Sum(x => x.trn.IntCalc_Amt) - g.Sum(x => x.trn.IntPaid_Amt))
+                                            : g.Sum(x => (int)x.trn.IntCalc_Amt) - g.Sum(x => (int)x.trn.IntPaid_Amt),
                                         Dividend_Paid = 0
                                     }
                              ).ToListAsync();

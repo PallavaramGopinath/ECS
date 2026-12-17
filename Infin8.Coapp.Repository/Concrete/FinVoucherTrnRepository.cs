@@ -49,7 +49,7 @@ namespace Infin8.Coapp.Repository
             bool result = false;
             try
             {
-                decimal maxId = CSISContext.Fin_Voucher_Trn.Max(x => x.Voc_Trn_Id);
+                decimal maxId = CSISContext.Fin_Voucher_Trn.Max(x => (decimal?)x.Voc_Trn_Id) ?? 0;
                 foreach (var finVoucherTrn in finVoucherTrnList)
                 {
                     maxId++;
