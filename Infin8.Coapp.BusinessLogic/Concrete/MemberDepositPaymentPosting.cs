@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
@@ -8,6 +9,10 @@ namespace Infin8.Coapp.BusinessLogic;
 
 public sealed partial class MemberDepositPaymentHandler
 {
+    private const int VoucherDescriptionLength = 25;
+    private const int VoucherLineNarrationLength = 100;
+    private const int VoucherNarrationLength = 255;
+
     public Task<bool> IsSettlementAsync(decimal stagingId, string branch) => Repository.IsSettlementAsync(stagingId, branch);
 
     public async Task<MemberDepositPaymentStaging?> GetStagedAsync(decimal stagingId, string branch)
@@ -188,7 +193,7 @@ public sealed partial class MemberDepositPaymentHandler
             return result;
         }
 
-        var narration = $"Member cancellation · {settlement.Member}";
+        var narration = FitVoucherText($"Member cancellation · {settlement.Member}", VoucherNarrationLength);
         var (receiptNumber, paymentNumber) = await work.EcsLoanDisbursement.GetNextVoucherSlNosAsync(year, branch);
         var allocator = await work.EcsRecovery.CreateIdAllocatorAsync(branch);
         await allocator.PrimeSerialsAsync(loans.Select(loan => loan.Loan_Id), [member], settlement.TermDepositIds);
@@ -207,12 +212,16 @@ public sealed partial class MemberDepositPaymentHandler
             var adjustmentDebit = Math.Min(Money(debit), adjustmentPaymentsRemaining);
             var cashDebit = Money(debit) - adjustmentDebit;
             adjustmentPaymentsRemaining -= adjustmentDebit;
+            var lineNarration = FitVoucherText(line.Particulars, VoucherLineNarrationLength);
+            var description = line.Kind == MemberSettlementKind.Dividend
+                ? "Approved dividend"
+                : FitVoucherText(line.Particulars, VoucherDescriptionLength);
             if (credit > 0 || adjustmentDebit > 0)
                 voucherLines.Add(GetModalObject.GetFinVoucherTrObject(voucherId, line.LedgerId, credit, (double)adjustmentDebit, 2,
-                    line.Particulars, false, user, year, "DP", line.Particulars, member, branch, line.AccountId, 0, 0));
+                    lineNarration, false, user, year, "DP", description, member, branch, line.AccountId, 0, 0));
             if (cashDebit > 0)
                 voucherLines.Add(GetModalObject.GetFinVoucherTrObject(voucherId, line.LedgerId, 0, (double)cashDebit, 1,
-                    line.Particulars, false, user, year, "DP", line.Particulars, member, branch, line.AccountId, 0, 0));
+                    lineNarration, false, user, year, "DP", description, member, branch, line.AccountId, 0, 0));
             if (line.Kind is MemberSettlementKind.ShareCapital or MemberSettlementKind.Creditor or MemberSettlementKind.Debtor
                 or MemberSettlementKind.Dividend or MemberSettlementKind.Savings or MemberSettlementKind.SavingsInterest)
             {
@@ -290,8 +299,9 @@ public sealed partial class MemberDepositPaymentHandler
             var net = (double)settlement.Net;
             // Cash control rows store the physical movement. A bank payout uses the ledger credit column.
             voucherLines.Add(GetModalObject.GetFinVoucherTrObject(voucherId, ledger, bank == null ? 0 : net, bank == null ? net : 0, mode,
-                "Direct payment to " + settlement.Member, false, user, year, MemberDepositPaymentVM.SettlementLedgerStatus,
-                payment.Reference ?? "", member, branch, 0, 0, 0));
+                FitVoucherText("Direct payment to " + settlement.Member, VoucherLineNarrationLength), false, user, year,
+                MemberDepositPaymentVM.SettlementLedgerStatus,
+                FitVoucherText(payment.Reference ?? "", VoucherDescriptionLength), member, branch, 0, 0, 0));
             if (bank != null)
             {
                 var entry = GetModalObject.GetFinVocBankObject(date, member, "O", bank.Name, voucherId, ledger,
@@ -319,5 +329,17 @@ public sealed partial class MemberDepositPaymentHandler
         result.Voc_Rpt_No = header.Voc_Rpt_No;
         result.Voc_Pmt_No = header.Voc_Pmt_No;
         return result;
+    }
+
+    private static string FitVoucherText(string text, int maxCharacters)
+    {
+        // PostgreSQL counts Unicode characters while .NET indexes UTF-16 code units.
+        var length = 0;
+        foreach (var character in text.EnumerateRunes())
+        {
+            if (maxCharacters-- == 0) return text[..length];
+            length += character.Utf16SequenceLength;
+        }
+        return text;
     }
 }

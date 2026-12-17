@@ -47,6 +47,12 @@
                         </tbody>
                     </table>
                 </div>
+                @foreach (var scheme in settlement.Lines.Where(line => line.Kind == MemberSettlementKind.WelfareAllocation))
+                {
+                    var interest = settlement.Lines.Where(line => line.Kind == MemberSettlementKind.DepositInterest
+                        && line.AccountId == scheme.AccountId).Sum(line => line.Amount);
+                    <p>Family welfare interest @Money(interest) · Member share @Money(interest - scheme.Amount) · Scheme share @Money(scheme.Amount)</p>
+                }
             }
             <dl class="row mb-3">
                 <dt class="col-sm-5">Total payable</dt><dd class="col-sm-7">@Money(settlement.Payable)</dd>
@@ -119,8 +125,9 @@
 
 @code {
     [Parameter] public decimal MemberId { get; set; }
+    [Parameter] public int CashOrAdjustment { get; set; }
     [Parameter] public decimal StagingId { get; set; }
-    [Parameter] public EventCallback<DateTime> OnInitiated { get; set; }
+    [Parameter] public EventCallback<(decimal MemberId, DateTime Date, decimal StagingId)> OnInitiated { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
 
     private static readonly CultureInfo India = CultureInfo.GetCultureInfo("en-IN");
@@ -133,8 +140,7 @@
     private decimal bankId;
     private string? reference;
     private DateTime? referenceDate;
-    private bool CanInitiate => !busy && settlement is { Net: >= 0, Blockers.Count: 0 } &&
-        (settlement.Net == 0 || mode == "cash" || (mode == "bank" && bankId > 0 && !string.IsNullOrWhiteSpace(reference) && referenceDate.HasValue));
+    private bool CanInitiate => !busy && StagingId == 0 && settlement is { Net: >= 0, Blockers.Count: 0 };
 
     protected override Task OnParametersSetAsync() => Load();
 
@@ -158,6 +164,14 @@
             {
                 settlement = await response.Content.ReadFromJsonAsync<MemberDepositPaymentVM>();
                 referenceDate = settlement?.Date;
+                mode = CashOrAdjustment switch
+                {
+                    1 when settlement?.CashAvailable == true => "cash",
+                    2 when settlement?.Banks.Count > 0 => "bank",
+                    _ => ""
+                };
+                bankId = 0;
+                reference = null;
             }
             else
             {
@@ -177,14 +191,30 @@
     private async Task Initiate()
     {
         if (!CanInitiate || settlement == null) return;
+        if (settlement.Net > 0 && mode == "")
+        {
+            error = "Select how to pay the member before initiating cancellation.";
+            return;
+        }
+        if (settlement.Net > 0 && mode == "bank" && (bankId <= 0 || string.IsNullOrWhiteSpace(reference)
+            || !referenceDate.HasValue || referenceDate.Value.Date > settlement.Date))
+        {
+            error = "Select the bank ledger and enter a reference and date on or before the business day.";
+            return;
+        }
         busy = true;
         error = null;
         try
         {
             var request = new MemberDepositPaymentRequest(settlement.Revision, mode, bankId, reference, referenceDate);
             using var response = await Http.PostAsJsonAsync($"api/member-deposit-payment/stage/{MemberId}", request);
-            if (response.IsSuccessStatusCode) await OnInitiated.InvokeAsync(settlement.Date);
-            else error = await ErrorAsync(response);
+            if (!response.IsSuccessStatusCode)
+            {
+                error = await ErrorAsync(response);
+                return;
+            }
+            var stagingId = await response.Content.ReadFromJsonAsync<decimal>();
+            await OnInitiated.InvokeAsync((settlement.MemberId, settlement.Date, stagingId));
         }
         catch (HttpRequestException)
         {

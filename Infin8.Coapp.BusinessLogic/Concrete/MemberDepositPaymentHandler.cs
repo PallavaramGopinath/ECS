@@ -16,9 +16,20 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
     {
         await RequireEcsAsync(branch);
         var member = await RequireMemberAsync(memberId, branch);
-        var day = await GetDayAsync(branch);
+        var day = await Repository.GetBusinessDayAsync(branch);
+        string? calendarBlocker = null;
+        if (day is not { Yr_Id: > 0 })
+        {
+            calendarBlocker = day == null
+                ? "Preview only. Run Day Begin and refresh the settlement before cancellation."
+                : "Preview only. Check the financial year on the open business day before cancellation.";
+            day = await GetPreviewDayAsync(branch);
+        }
         var map = await work.MapGeneral.GetMapGeneralAsync(branch);
-        return await CalculateAsync(member, day, map, 0);
+        var settlement = await CalculateAsync(member, day, map, 0);
+        if (calendarBlocker != null)
+            settlement.Blockers.Insert(0, calendarBlocker);
+        return settlement;
     }
 
     private async Task RequireEcsAsync(string branch)
@@ -33,8 +44,8 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
         var member = await Repository.GetMemberAsync(memberId, branch, update);
         if (member is not { membertype: 1 })
             throw new EcsRecoveryException("The member was not found in this ECS branch.");
-        if (member.memberstatus != 1 || member.isaccountclosed)
-            throw new EcsRecoveryException("Only an active member can be cancelled.");
+        if (member.isaccountclosed || member.memberstatus is not (1 or 2))
+            throw new EcsRecoveryException("This membership is closed or ineligible for cancellation.");
         return member;
     }
 
@@ -44,6 +55,21 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
         if (day is not { Yr_Id: > 0 })
             throw new EcsRecoveryException("No business day with a financial year is open in this branch.");
         return day;
+    }
+
+    private async Task<Business_Day> GetPreviewDayAsync(string branch)
+    {
+        // Member Transactions can show the next working day before Day Begin.
+        DayBeginInfo calendar;
+        try
+        {
+            calendar = await work.FinYearMaster.GetDayBeginInfo(branch);
+        }
+        catch (InvalidOperationException)
+        {
+            throw new EcsRecoveryException("Check the branch calendar and financial year before previewing settlement.");
+        }
+        return new Business_Day { Calendar_Date = calendar.CurrentDate, Yr_Id = calendar.YearId };
     }
 
     private async Task<MemberDepositPaymentVM> CalculateAsync(mem_master member, Business_Day day,
@@ -67,6 +93,13 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
         await AddLoansAsync(result, branch, data.SecuredLoans);
         await AddTermDepositsAsync(result, branch, stagingId, map.FD_Excess_IntPaid_Id);
 
+        // Legacy inactive members can still have balances. Never repeat a posted cancellation,
+        // including after Day End or when a later dividend becomes payable.
+        if (await Repository.HasApprovedAsync(member.mem_id, branch))
+            result.Blockers.Add("Cancellation has already been approved. Use Member Dividend Payment for any later dividend.");
+        else if (member.memberstatus == 2 && result.Payable == 0 && result.Recoverable == 0)
+            result.Blockers.Add("This inactive member has no remaining balances to settle.");
+
         foreach (var line in result.Lines.Where(line => !data.Ledgers.Contains(line.LedgerId)))
             result.Blockers.Add($"{line.Particulars}: the posting ledger is missing or inactive.");
         result.CashAvailable = map.Cash_Led_Id > 0 && data.Ledgers.Contains(map.Cash_Led_Id);
@@ -76,7 +109,7 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
 
         result.Revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            result.MemberId, result.Date, result.YearId, result.Lines, result.TermDepositIds, map.Cash_Led_Id, result.Banks
+            result.MemberId, member.memberstatus, result.Date, result.YearId, result.Lines, result.TermDepositIds, map.Cash_Led_Id, result.Banks
         })));
         return result;
     }
@@ -142,21 +175,34 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
                 continue;
             }
             var name = product.Deposit_Name ?? $"Member deposit {group.Key}";
-            if (MissingWelfareRules(product, group.Key == map.FamilyWelfareDepsitDM_Id, data.Ledgers) && (balance > 0 || booked > 0))
-                result.Blockers.Add($"{name}: configure the branch deposit and welfare percentages and the welfare ledger.");
             if (balance > 0)
                 result.Lines.Add(new(MemberSettlementKind.Deposit, group.Key, product.Led_Id, name, false, balance));
             if (penal > 0)
                 result.Lines.Add(new(MemberSettlementKind.DepositPenal, group.Key, product.PI_Led_Id ?? 0, name + " penal interest", true, penal));
 
             bool familyWelfare = group.Key == map.FamilyWelfareDepsitDM_Id;
+            bool thrift = group.Key == map.ThriftDeposit_DMId;
             var rates = data.Rates.Where(r => r.Deposit_Id == group.Key)
                 .Select(r => new Rate(r.Wef!.Value.ToDateTime(TimeOnly.MinValue), (decimal)r.Interest_Rate)).ToList();
+            var depositRate = (decimal)product.Percentage_Towards_Deposit;
+            var schemeRate = (decimal)product.Percentage_Towards_Other_Ledger;
+            var splitTotal = depositRate + schemeRate;
+            // Branches store the split as rate points (e.g. 2 + 2 at 4%) or as shares of 100.
+            var validSplit = false;
+            if (familyWelfare && (balance > 0 || booked > 0))
+            {
+                var annualRate = rates.LastOrDefault(rate => rate.From <= result.Date)?.Annual;
+                validSplit = depositRate >= 0 && schemeRate >= 0 && splitTotal > 0
+                    && (splitTotal == annualRate || splitTotal == 100)
+                    && (schemeRate == 0 || product.Other_Led_Id > 0 && data.Ledgers.Contains(product.Other_Led_Id));
+                if (!validSplit)
+                    result.Blockers.Add($"{name}: check the branch interest split and family welfare scheme ledger.");
+            }
             var balances = group.Select(t => new BalanceChange(t.Trn_Date.Date, (decimal)t.Receipt_Amount - (decimal)t.Paid_Amount)).ToList();
             var last = group.Max(t => t.Interest_Calculated_Date);
             var fresh = 0m;
-            if (balance > 0 && (product.Interest_Led_id > 0 || group.Key == map.ThriftDeposit_DMId || familyWelfare || rates.Count > 0))
-                fresh = Accrue(result, name, balances, rates, last);
+            if (balance > 0 && (product.Interest_Led_id > 0 || thrift || familyWelfare || rates.Count > 0))
+                fresh = Accrue(result, name, balances, rates, last, wholeRupees: thrift || familyWelfare);
             if (booked + fresh == 0) continue;
 
             foreach (var period in byPeriod.Where(period => period.Balance > 0))
@@ -165,19 +211,19 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
             if (fresh > 0)
                 result.Lines.Add(new(MemberSettlementKind.DepositInterest, group.Key, product.Interest_Led_id,
                     name + " interest to settlement", false, 0, fresh));
-            if (!familyWelfare || product.Percentage_Towards_Other_Ledger <= 0 || MissingWelfareRules(product, familyWelfare, data.Ledgers))
-                continue;
-            var allocation = Money((booked + fresh) * (decimal)product.Percentage_Towards_Other_Ledger / 100);
+            if (!validSplit || schemeRate == 0) continue;
+
+            // Split the total once. The scheme gets the odd rupee even when some interest
+            // was booked earlier. Attribute the rounding difference to the fresh portion.
+            decimal SchemeShare(decimal interest) => schemeRate == splitTotal ? interest
+                : Math.Min(interest, Math.Round(interest * schemeRate / splitTotal, MidpointRounding.AwayFromZero));
+            var allocation = SchemeShare(booked + fresh);
+            var schemeBooked = SchemeShare(booked);
             if (allocation > 0)
                 result.Lines.Add(new(MemberSettlementKind.WelfareAllocation, group.Key, product.Other_Led_Id,
-                    name + " welfare allocation", true, allocation));
+                    "Family welfare scheme", true, schemeBooked, allocation - schemeBooked));
         }
     }
-
-    private static bool MissingWelfareRules(Deposit_Masters deposit, bool isFamilyWelfare, HashSet<decimal> ledgers) =>
-        isFamilyWelfare && (Money(deposit.Percentage_Towards_Deposit + deposit.Percentage_Towards_Other_Ledger) != 100
-            || deposit.Percentage_Towards_Deposit < 0 || deposit.Percentage_Towards_Other_Ledger < 0
-            || deposit.Percentage_Towards_Other_Ledger > 0 && !ledgers.Contains(deposit.Other_Led_Id));
 
     private static void AddSavings(MemberDepositPaymentVM result, MemberSettlementData data, List<SBCA_Master> accounts)
     {
@@ -238,6 +284,24 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
             }
             EcsLoanDuesCalculator.FillBalances(loan, ledger,
                 rates[loan.Loan_Id].Select(r => new EcsRateEvent(r.Roi_Wef, r.Roi, r.Pi)).ToList(), result.Date);
+            // Some legacy final receipts recorded the application date only on the master.
+            // Principal repayment alone never clears either accrued interest head.
+            if (loan.TotalDisbursed > 0 && loan.TotalDisbursed == loan.TotalPrlCollection)
+            {
+                var payoff = ledger.Where(t => t.PrlColl_Amt > 0).Max(t => t.Trn_Date.Date);
+                var settledInterest = account.LastIntApplication_Date?.Date == payoff && loan.IntOverdue == 0
+                    && ledger.Any(t => t.Trn_Date.Date == payoff && t.IntColl_Amt > 0);
+                if (settledInterest) loan.IntNow = 0;
+
+                // A legacy payoff without any penal history must not restart penal
+                // accrual from disbursement. Preserve independent penal assessments.
+                var noPenalHistory = account.LastPIApplication_Date == null && ledger.All(t =>
+                    t.PICalc_Date == null && t.PICalc_Amt == 0 && t.PIColl_Amt == 0);
+                var settledPenal = account.LastPIApplication_Date?.Date == payoff && loan.PIOverdue == 0
+                    && ledger.Any(t => t.Trn_Date.Date == payoff && t.PIColl_Amt > 0);
+                if (settledPenal || (settledInterest && noPenalHistory)) loan.PINow = 0;
+            }
+
             Add(MemberSettlementKind.LoanPrincipal, loan.PrlLed_Id, name + " principal", loan.PrlOutstanding, 0);
             Add(MemberSettlementKind.LoanInterest, loan.IntLed_Id, name + " interest", loan.IntOverdue, loan.IntNow);
             Add(MemberSettlementKind.LoanPenal, loan.PILed_Id, name + " penal interest", loan.PIOverdue, loan.PINow);
@@ -254,7 +318,7 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
     private sealed record BalanceChange(DateTime Date, decimal Amount);
 
     private static decimal Accrue(MemberDepositPaymentVM result, string name, List<BalanceChange> changes,
-        List<Rate> rates, DateTime? appliedThrough)
+        List<Rate> rates, DateTime? appliedThrough, bool wholeRupees = false)
     {
         var movements = changes.Where(change => change.Amount != 0).GroupBy(change => change.Date)
             .ToDictionary(group => group.Key, group => group.Sum(change => change.Amount));
@@ -278,7 +342,7 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
             balance += movements.GetValueOrDefault(end);
             date = end;
         }
-        return Money(total);
+        return Math.Round(total, wholeRupees ? 0 : 2, MidpointRounding.AwayFromZero);
     }
 
     private static decimal Money(double value) => Money((decimal)value);
