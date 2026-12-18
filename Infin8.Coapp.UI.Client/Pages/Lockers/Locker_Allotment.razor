@@ -493,59 +493,6 @@
     </div>
 </div>
 
-<!-- Close Locker Modal -->
-<div class="modal fade" id="closeLockerModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <div class="modal-header bg-danger text-white">
-                <h5 class="modal-title">
-                    <i class="bi bi-exclamation-triangle me-2"></i>
-                    Close Locker Allotment
-                </h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div class="alert alert-warning">
-                    <i class="bi bi-info-circle me-2"></i>
-                    Are you sure you want to close this locker allotment?
-                </div>
-
-                <div class="mb-3">
-                    <label class="form-label fw-bold">Closure Date</label>
-                    <input type="date" class="form-control" @bind="closureDate" />
-                </div>
-
-                <div class="mb-3">
-                    <label class="form-label fw-bold">Refund Amount (₹)</label>
-                    <input type="number" class="form-control" @bind="refundAmount" step="100" />
-                    <small class="text-muted">Calculate interest earned minus pending rent</small>
-                </div>
-
-                @if (closingAllotment != null)
-                {
-                    <div class="card bg-light mt-3">
-                        <div class="card-body">
-                            <h6 class="card-title">Summary</h6>
-                            <p class="mb-1"><strong>Member:</strong> @closingAllotment.CustomerName</p>
-                            <p class="mb-1"><strong>Locker:</strong> @closingAllotment.LockerNumber</p>
-                            <p class="mb-1"><strong>Deposit Amount:</strong> @closingAllotment.DepositAmount.ToString("N0")</p>
-                            <hr />
-                            <p class="mb-0 text-success"><strong>Refund Amount:</strong> @refundAmount.ToString("N0")</p>
-                        </div>
-                    </div>
-                }
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button type="button" class="btn btn-danger" @onclick="ConfirmCloseLocker">
-                    <i class="bi bi-lock me-1"></i>
-                    Confirm Close
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
-
 @code {
     // [Inject] private LockerAllotmentService AllotmentService { get; set; } = default!;
     // [Inject] private IJSRuntime JS { get; set; } = default!;
@@ -554,7 +501,6 @@
     private List<LockerAllotmentVM> filteredAllotments = new();
     private LockerAllotmentVM newAllotment = new();
     private LockerAllotmentVM? selectedAllotment;
-    private LockerAllotmentVM? closingAllotment;
 
     // private List<MemberLookupDto> searchResults = new();
     private List<MemberDetailsVM> searchResults = new();
@@ -571,8 +517,6 @@
     private int pageSize = 10;
     private int totalPages = 1;
 
-    private double refundAmount;
-    private DateTime closureDate = DateTime.Today;
 
     private decimal YrId = 110050000030;
     private DateTime CurrentDate = DateTime.UtcNow;
@@ -827,49 +771,10 @@
 
     private async Task CloseAllotment(LockerAllotmentVM allotment)
     {
-        closingAllotment = allotment;
-        refundAmount = allotment.DepositAmount; // Default to full deposit
-        closureDate = CurrentDate;
-        // JS.InvokeVoidAsync("new bootstrap.Modal", "#closeLockerModal").Then(async modal => await modal.show());
-        await JSRuntime.InvokeVoidAsync("modalHelpers.hideModal", "closeLockerModal");
-    }
-
-    private async Task ConfirmCloseLocker()
-    {
-        if (closingAllotment == null)
-        {
-            await JSRuntime.InvokeVoidAsync("alert", "No locker allotment selected for closure.");
-            return;
-        }
-        var response = await _httpClient.PostAsJsonAsync("api/Locker/CloseLockerAllotment", closingAllotment);
-        if (response.IsSuccessStatusCode)
-        {
-            await JSRuntime.InvokeVoidAsync("alert", "Locker allottment closed successfully!");
-            await LoadAllotments();
-            await JSRuntime.InvokeVoidAsync("modalHelpers.showModal", "newAllotmentModal");
-            // await JSRuntime.InvokeVoidAsync("bootstrap.Modal.getInstance", "#newAllotmentModal").Then(async modal => await modal.hide());
-        }
-        else
-        {
-            await JSRuntime.InvokeVoidAsync("alert", "Failed in close locker allotment");
-        }
-        // var response = await _httpClient.PutAsJsonAsync($"api/Locker/CloseLockerAllotment/{closingAllotment.Id}", new { RefundAmount = refundAmount, ClosureDate = closureDate });)
-
-        // if (closingAllotment != null)
-        // {
-        //     var response = await AllotmentService.CloseAllotmentAsync(closingAllotment.Id, refundAmount, closureDate);
-        //     if (response.Success)
-        //     {
-        //         await JSRuntime.InvokeVoidAsync("alert", "Locker closed successfully!");
-        //         await LoadAllotments();
-        //         // await JS.InvokeVoidAsync("bootstrap.Modal.getInstance", "#closeLockerModal").Then(async modal => await modal.hide());
-        //         await JSRuntime.InvokeVoidAsync("modalHelpers.hideModal", "closeLockerModal");
-        //     }
-        //     else
-        //     {
-        //         await JSRuntime.InvokeVoidAsync("alert", $"Error: {response.Message}");
-        //     }
-        // }
+        // A closure refunds the deposit and frees the locker only through an approved voucher (specs/lockers/02-locker-closure.md).
+        await JSRuntime.InvokeVoidAsync("alert",
+            $"To close locker {allotment.LockerNumber}, open Member Transactions for {allotment.CustomerName} and choose Locker Closure. " +
+            "The deposit is refunded and the locker freed when a Checker approves it.");
     }
 
     private void ChangePage(int page)

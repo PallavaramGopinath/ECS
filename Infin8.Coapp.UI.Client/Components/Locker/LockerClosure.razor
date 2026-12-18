@@ -1,210 +1,215 @@
-﻿@using Infin8.Coapp.Dto
-@using Infin8.Coapp.Models
+﻿@* Locker Closure — acc 57 (specs/lockers/02-locker-closure.md). Hosted by Member_Transaction.razor through DynamicComponent.
+   The figures come from api/Locker/ClosureBalances; approval (TransactionsHandler case 57) recomputes them. *@
+@using Infin8.Coapp.Dto
 @using Infin8.Coapp.Utility
-@using System.Text.Json
-@using System.Text.Json.Serialization
-@using System.Net
-@inject HttpClient _httpClient
-@inject IJSRuntime JSRuntime
-@inject TransactionStateService TransactionState
-
-@rendermode InteractiveWebAssembly
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using System.Globalization
+@using System.Net
+@using System.Text.Json
+@rendermode InteractiveWebAssembly
+@inject HttpClient _httpClient
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
 @attribute [Authorize(Roles = "Admin,Maker,Checker")]
 
-<!--Locker Closure-->
-<div class="mt-4">
-    <h4 class-mb-2>Locker Rent Receipt</h4>
+<div>
+    <h3 class="mb-2">Locker Closure</h3>
     <hr class="mt-0" />
-    <EditForm Model="@model" OnValidSubmit="InitiateLockerRentReceipt">
-        <DataAnnotationsValidator />
-        <ValidationSummary />
-        <!--Locker details-->
-        <div class="row mb-4">
-            <div class="col-md-12">
-                <div class="card p-3">
-                    <div class="card-header">
-                        <h5>Locker Details</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="row">
-                            <div class="col-md-3 mb-3">
-                                <div class="form-floating">
-                                    <InputSelect id="lockerId" class="form-select" @bind-Value="locker_Id"
-                                                 @bind-Value:after="fetchLockerData">
-                                        <option value="">Select Locker</option>
-                                        @foreach (var locker in lockerClosureBalanceList)
-                                        {
-                                            <option value="@locker.LockerId">@locker.LockerNumber - @locker.SizeName </option>
-                                        }
-                                    </InputSelect>
-                                    <label for="lockerId">Select loan product</label>
-                                </div>
-                            </div>
-                            @if (lockerData != null && lockerData.LockerId != 0)
-                            {
-                                <div class="col-md-3 mb-3">
-                                    <div class="form-floating">
-                                        <InputNumber id="depositRefund" class="form-control" @bind-Value="lockerData.DepositRefundAmount" readonly />
-                                        <label for="depositRefund">Deposit Refund Amount</label>
-                                    </div>
-                                </div>
 
-                                <div class="col-md-3 mb-3">
-                                    <div class="form-floating">
-                                        <input type="number" id="InterestPayable" class="form-control"
-                                               value="@((lockerData.InterestPreviousBalance + lockerData.InterestCalculated).ToString("0.00"))"
-                                               readonly />
-                                        <label for="InterestPayalbe">Interest Payable</label>
-                                    </div>
-                                </div>
-                                <div class="col-md-3 mb-3">
-                                    <div class="form-floating">
-                                        <InputNumber id="rent" class="form-control" @bind-Value="lockerData.RentAmount" readonly />
-                                        <label for="rent">Rent Amount</label>
-                                    </div>
-                                </div>
-                                <div class="col-md-3 mb-3">
-                                    <div class="form-floating">
-                                        <InputNumber id="rentReceivable" class="form-control" @bind-Value="lockerData.RentReceivable" readonly />
-                                        <label for="rentReceivable">Rent Receivable</label>
-                                    </div>
-                                </div>
-                                <div class="col-md-3 mb-3">
-                                    <div class="form-floating">
-                                        <InputNumber id="rentReceived" class="form-control" @bind-Value="model.RentReceived"
-                                                     @onblur="ValidateLedgerEntry" />
-                                        <label for="rentReceived">Rent Received</label>
-                                    </div>
-                                </div>
-                            }
-                        </div>
+    @if (!isReady)
+    {
+        <div class="d-flex align-items-center gap-2 text-muted">
+            <div class="spinner-border spinner-border-sm" role="status"></div> Loading…
+        </div>
+    }
+    else
+    {
+        <div class="mb-2 text-muted small">
+            Member <strong>@MemberNumber</strong> — @MemberName · Closure date <strong>@TransactionDate.ToString("dd-MM-yyyy")</strong>
+            · @(CashOrAdjustment == 1 ? "Cash" : "Adjustment")
+        </div>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger">@errorMessage</div>
+        }
+
+        @if (lines.Count == 0)
+        {
+            @if (string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="alert alert-info">The member has no active locker allotment.</div>
+            }
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered align-middle small">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Select</th>
+                            <th>Locker</th>
+                            <th>Allotted on</th>
+                            <th>Deposit</th>
+                            <th class="text-end">ROI %</th>
+                            <th class="text-end">Days</th>
+                            <th class="text-end">Deposit refund</th>
+                            <th class="text-end">Interest payable</th>
+                            <th class="text-end">Rent due</th>
+                            <th class="text-end">Net</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var line in lines)
+                        {
+                            bool blocked = !string.IsNullOrEmpty(line.Block);
+                            <tr class="@(blocked ? "text-muted" : "")">
+                                <td>
+                                    <input type="radio" class="form-check-input" name="lockerClosure" disabled="@blocked"
+                                           checked="@(selected?.AllotmentId == line.AllotmentId)"
+                                           @onchange="() => Select(line)" />
+                                </td>
+                                <td>
+                                    @line.LockerNumber <span class="text-muted">@line.SizeName</span>
+                                    @if (blocked)
+                                    {
+                                        <div class="small text-warning">@line.Block</div>
+                                    }
+                                </td>
+                                <td>@line.AllotmentDate.ToString("dd-MM-yyyy")</td>
+                                <td>
+                                    @if (line.DepositId == 0)
+                                    {
+                                        <span class="text-muted">None</span>
+                                    }
+                                    else
+                                    {
+                                        @(string.IsNullOrWhiteSpace(line.DepositNo) ? $"TD {line.DepositId}" : line.DepositNo)
+                                        <div class="small text-muted">from @D(line.DepositDate)</div>
+                                    }
+                                </td>
+                                <td class="text-end">@line.InterestRate.ToString("0.##")</td>
+                                <td class="text-end">@line.InterestDays</td>
+                                <td class="text-end">@F(line.DepositRefundAmount)</td>
+                                <td class="text-end">@F(line.InterestPayable)</td>
+                                <td class="text-end">@F(line.RentDue)</td>
+                                <td class="text-end fw-semibold @(line.NetAmount < 0 ? "text-danger" : "")">@F(line.NetAmount)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            @if (selected != null)
+            {
+                <div class="row g-3">
+                    <div class="col-md-5">
+                        <table class="table table-sm small mb-0">
+                            <tr><td>Deposit refund</td><td class="text-end">₹@F(selected.DepositRefundAmount)</td></tr>
+                            <tr>
+                                <td>Interest payable <span class="text-muted">(@selected.InterestDays days at @selected.InterestRate.ToString("0.##") %)</span></td>
+                                <td class="text-end">₹@F(selected.InterestPayable)</td>
+                            </tr>
+                            <tr><td>Less rent due</td><td class="text-end">₹@F(selected.RentDue)</td></tr>
+                            <tr class="fw-semibold">
+                                <td>@(selected.NetAmount >= 0 ? "Net payable to member" : "Net receivable from member")</td>
+                                <td class="text-end">₹@F(Math.Abs(selected.NetAmount))</td>
+                            </tr>
+                        </table>
+                    </div>
+                    <div class="col-md-7">
+                        <label for="closureRemarks" class="form-label small mb-1">Remarks</label>
+                        <textarea id="closureRemarks" class="form-control form-control-sm" rows="2" maxlength="500"
+                                  @bind="remarks"></textarea>
+                        <div class="small text-muted mt-1">The locker becomes Vacant when a Checker approves the closure.</div>
                     </div>
                 </div>
-            </div>
+            }
+        }
+
+        <div class="mt-3 d-flex gap-2">
+            @if (lines.Count > 0)
+            {
+                <button type="button" class="btn btn-primary" disabled="@(!CanInitiate)" @onclick="InitiateClosure">
+                    @if (isSubmitting)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1"></span>
+                    }
+                    <i class="bi bi-check2-circle"></i> Initiate
+                </button>
+            }
+            <button type="button" class="btn btn-secondary" @onclick="CloseComponent"><i class="bi bi-x-circle"></i> Close</button>
         </div>
-    </EditForm>
+    }
 </div>
-
-<!-- Button group -->
-<div class="d-flex justify-content-between mt-4 mb-4">
-    <div>
-        <!-- Left-aligned buttons -->
-        <button type="button" class="btn btn-secondary me-2" @onclick="CloseComponent">
-            <i class="oi oi-x"></i>
-            Close
-        </button>
-        @* <button type="reset" class="btn btn-outline-secondary">
-            <i class="oi oi-action-undo"></i>
-            Reset
-        </button> *@
-    </div>
-
-    <!-- Right-aligned submit button -->
-    <button type="submit" class="btn btn-primary" @onclick="InitiateLockerRentReceipt" disabled="@(model.RentReceived <= 0)">
-        <i class="oi oi-check"></i>
-        Initiate
-    </button>
-</div>
-
 
 @code {
-    #region parameter
+    #region parameters
     [Parameter] public int AccountId { get; set; }
     [Parameter] public int CashOrAdjustment { get; set; }
-    [Parameter] public int ReceiptOrPayment { get; set; }
     [Parameter] public decimal MemberId { get; set; }
     [Parameter] public string? MemberNumber { get; set; }
     [Parameter] public string? MemberName { get; set; }
-    [Parameter] public DateTime Transactiondate { get; set; }
-
+    [Parameter] public DateTime TransactionDate { get; set; }
     [Parameter] public EventCallback<bool> OnLockerClosureComponentClose { get; set; }
     [Parameter] public EventCallback<LockerClosureDto> OnLockerClosureInitiate { get; set; }
     #endregion
 
-    #region variables
-    private LockerClosureDto model = new LockerClosureDto();
-    private List<LockerClosureBalanceDto> lockerClosureBalanceList = new();
-    private DtoStaging_Details stagingDetails = new();
-    LockerClosureBalanceDto lockerData = new();
-    private decimal locker_Id = 0;
-    private bool isError = false;
-    private string errorMessage = string.Empty;
+    private static readonly CultureInfo IndianCulture = CreateIndianCulture();
 
-    private double InterestPayable => lockerData.InterestPreviousBalance + lockerData.InterestCalculated;
-    #endregion
+    private bool isReady;
+    private bool isSubmitting;
+    private string brCode = "";
+    private decimal userId;
+    private decimal yrId;
+    private string? errorMessage;
+    private string? remarks;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-            model.CustomerId = MemberId;
-            model.AccountId = AccountId;
-            model.CashOrAdjustment = CashOrAdjustment;
-            model.CustomerName = MemberName;
-            model.CustomerNo = MemberNumber;
-            model.ReceiptOrPayment = ReceiptOrPayment;
-            model.TransactionDate = Transactiondate;
-            model.BrCode = userInfoDto.BrCode;
-            model.Created_By = userInfoDto.UserId;
-            model.YrId = userInfoDto.YrId;
-            await GetLockerClosureBalanceList();
-            StateHasChanged();
-        }
-    }
+    private List<LockerClosureBalanceDto> lines = new();
+    private LockerClosureBalanceDto? selected;
 
-    private async Task GetLockerClosureBalanceList()
+    private bool CanInitiate => !isSubmitting && selected != null && string.IsNullOrEmpty(selected.Block);
+
+    protected override async Task OnInitializedAsync()
     {
         try
         {
-            string currentDate = Transactiondate.ToString("yyyy-MM-dd");
-            var result = await _httpClient.GetFromJsonAsync<List<LockerClosureBalanceDto>>($"api/Locker/GetLockerClosureBalance/{model.CustomerId}/{currentDate}/{model.BrCode}");
-            if (result != null)
-            {
-                lockerClosureBalanceList.Clear();
-                lockerClosureBalanceList.AddRange(result);
-            }
-            StateHasChanged();
+            var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            brCode = userInfoDto.BrCode ?? "";
+            userId = userInfoDto.UserId;
+            yrId = userInfoDto.YrId;
+            await LoadAsync();
         }
         catch (Exception ex)
         {
-            isError = true;
-            errorMessage = $"Exception: {ex.Message}";
+            errorMessage = $"Could not load the member's lockers: {ex.Message}";
         }
-    }
-
-    private void fetchLockerData()
-    {
-        lockerData = lockerClosureBalanceList.FirstOrDefault(x => x.LockerId == locker_Id) ?? new LockerClosureBalanceDto();
-        model.LockerId = lockerData.LockerId;
-        model.AllotmentId = lockerData.AllotmentId;
-        model.LockerNumber = lockerData.LockerNumber;
-        model.DepositId = lockerData.DepositId;
-        model.DepositNo = lockerData.DepositNo;
-        model.DepositRefundAmount = lockerData.DepositRefundAmount;
-        model.InterestCalculated = lockerData.InterestCalculated;
-        model.InterestCalculatedDate = lockerData.InterestCalculatedDate;
-        model.RentReceived = lockerData.RentReceived;
-        model.InterestCalculated = lockerData.InterestCalculated;
-        model.InterestCalculatedDate = lockerData.InterestCalculatedDate;
-
-    }
-
-    private void ValidateLedgerEntry()
-    {
-        if (lockerData != null)
+        finally
         {
-            if (model.RentReceived != lockerData.RentAmount)
-            {
-                JSRuntime.InvokeVoidAsync("alert", "Rent received amount not equal to rent amount");
-                model.RentReceived = lockerData.RentAmount;
-                StateHasChanged();
-            }
+            isReady = true;
         }
+    }
+
+    private async Task LoadAsync()
+    {
+        var response = await _httpClient.GetAsync($"api/Locker/ClosureBalances/{MemberId}");
+        if (response.IsSuccessStatusCode)
+        {
+            lines = await response.Content.ReadFromJsonAsync<List<LockerClosureBalanceDto>>() ?? new();
+            selected = lines.Count(l => string.IsNullOrEmpty(l.Block)) == 1 ? lines.First(l => string.IsNullOrEmpty(l.Block)) : null;
+        }
+        else
+        {
+            errorMessage = response.StatusCode == HttpStatusCode.BadRequest
+                ? await response.Content.ReadAsStringAsync()
+                : $"Could not load the member's lockers ({(int)response.StatusCode}).";
+        }
+    }
+
+    private void Select(LockerClosureBalanceDto line)
+    {
+        if (string.IsNullOrEmpty(line.Block)) selected = line;
     }
 
     private async Task CloseComponent()
@@ -212,88 +217,102 @@
         await OnLockerClosureComponentClose.InvokeAsync(true);
     }
 
-    private async Task InitiateLockerRentReceipt()
+    private async Task InitiateClosure()
     {
-        string accountName = "";
+        if (!CanInitiate || selected == null) return;
+        isSubmitting = true;
+        errorMessage = null;
         try
         {
-            if (model.RentReceived == 0)
+            string accountName = "Locker Closure";
+            try
             {
-                await JSRuntime.InvokeVoidAsync("alert", "Rent received amount not entered");
+                var nameResponse = await _httpClient.GetAsync($"api/Accounts/GetAccountName/{AccountId}");
+                if (nameResponse.IsSuccessStatusCode) accountName = await nameResponse.Content.ReadAsStringAsync();
+            }
+            catch (HttpRequestException)
+            {
+                // keep the default module name
+            }
+
+            var line = selected;
+            var model = new LockerClosureDto
+            {
+                CustomerId = MemberId,
+                AccountId = AccountId,
+                CashOrAdjustment = CashOrAdjustment,
+                CustomerName = MemberName,
+                CustomerNo = MemberNumber,
+                TransactionDate = TransactionDate.Date,
+                AllotmentId = line.AllotmentId,
+                LockerId = line.LockerId,
+                LockerNumber = line.LockerNumber,
+                DepositId = line.DepositId,
+                DepositNo = line.DepositNo,
+                DepositRefundAmount = line.DepositRefundAmount,
+                InterestDays = line.InterestDays,
+                InterestEarned = line.InterestEarned,
+                InterestPayable = line.InterestPayable,
+                RentDue = line.RentDue,
+                NetAmount = line.NetAmount,
+                Remarks = string.IsNullOrWhiteSpace(remarks) ? null : remarks.Trim(),
+                BrCode = brCode,
+                Created_By = userId,
+                YrId = yrId
+            };
+
+            var (receipt, payment) = LockerClosureCalculator.LineAmounts(line.NetAmount);
+            bool cash = CashOrAdjustment == 1;
+            var stagingDetails = new DtoStaging_Details
+            {
+                Id = 0,
+                Staging_Id = 0,
+                Member_Id = MemberId,
+                Ledger_Id = 0,
+                Related_Account_Id = AccountId,
+                Receipt_Amount = receipt,
+                Payment_Amount = payment,
+                Module_Name = accountName,
+                Cash_Or_Adjustment = CashOrAdjustment,
+                Related_Account_Data = JsonSerializer.Serialize(model),
+                Created_By = userId,
+                Created_Date = TransactionDate,
+                Checked_By = 0,
+                Checked_Date = null,
+                Staging_Status = "I",
+                BrCode = brCode,
+                CashReceipt_Amount = cash ? receipt : 0,
+                AdjustmentReceipt_Amount = cash ? 0 : receipt,
+                CashPayment_Amount = cash ? payment : 0,
+                AdjustmentPayment_Amount = cash ? 0 : payment,
+                Transaction_Type = "Member Transaction"
+            };
+
+            var response = await _httpClient.PostAsJsonAsync("api/Staging/AddStaging", stagingDetails);
+            if (!response.IsSuccessStatusCode)
+            {
+                errorMessage = $"Could not initiate the locker closure ({(int)response.StatusCode}).";
                 return;
             }
-            var responseStaging = await _httpClient.GetAsync($"api/Accounts/GetAccountName/{AccountId}");
-
-            if (responseStaging.IsSuccessStatusCode)
-            {
-                accountName = await responseStaging.Content.ReadAsStringAsync();
-            }
-            else if (responseStaging.StatusCode == HttpStatusCode.NotFound)
-            {
-                accountName = ""; // or some default value
-            }
-            else
-            {
-                // Handle other error cases
-                throw new HttpRequestException($"Error: {responseStaging.StatusCode}");
-            }
+            await OnLockerClosureInitiate.InvokeAsync(model);
         }
         catch (Exception ex)
         {
-            // Handle exception
-            Console.WriteLine($"Error fetching account name: {ex.Message}");
+            errorMessage = $"Could not initiate the locker closure: {ex.Message}";
         }
-        string lockerClosureJsonData = ConvertToJson(model);
-        double cashRecipt = 0, cashPayment = 0, adjReceipt = 0, adjPayment = 0;
-        if (CashOrAdjustment == 1)
+        finally
         {
-            cashRecipt = model.RentReceived;
-            cashPayment = 0;
-            adjReceipt = 0;
-            adjPayment = 0;
+            isSubmitting = false;
         }
-        else
-        {
-            cashRecipt = 0;
-            cashPayment = 0;
-            adjReceipt = model.RentReceived;
-            adjPayment = 0;
-        }
-        stagingDetails = new()
-        {
-            Id = 0,
-            Staging_Id = 0,
-            Member_Id = MemberId,
-            Ledger_Id = 0,
-            Related_Account_Id = AccountId,
-            Receipt_Amount = model.RentReceived,
-            Payment_Amount = 0,
-            Module_Name = accountName,
-            Cash_Or_Adjustment = CashOrAdjustment,
-            Related_Account_Data = lockerClosureJsonData,
-            Created_By = model.Created_By,
-            Created_Date = Transactiondate,
-            Checked_By = 0,
-            Checked_Date = null,
-            Staging_Status = "I",
-            BrCode = model.BrCode,
-            CashReceipt_Amount = cashRecipt,
-            CashPayment_Amount = cashPayment,
-            AdjustmentReceipt_Amount = adjReceipt,
-            AdjustmentPayment_Amount = adjPayment,
-            Transaction_Type = "Member Transaction"
-        };
-        var response = await _httpClient.PostAsJsonAsync<DtoStaging_Details>($"api/Staging/AddStaging", stagingDetails);
-        await TransactionState.NotifyIntiate(true);
     }
 
-    private string ConvertToJson(LockerClosureDto lockerClosure)
+    private static string D(DateTime? d) => d.HasValue ? d.Value.ToString("dd-MM-yyyy") : "";
+
+    private static CultureInfo CreateIndianCulture()
     {
-        var options = new JsonSerializerOptions
-        {
-            WriteIndented = false, // Compact JSON
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-        };
-        return JsonSerializer.Serialize(lockerClosure, options);
+        try { return CultureInfo.CreateSpecificCulture("en-IN"); }
+        catch { return CultureInfo.InvariantCulture; }
     }
+
+    private static string F(double v) => v.ToString("N2", IndianCulture);
 }

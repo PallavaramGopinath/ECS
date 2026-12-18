@@ -25,10 +25,13 @@ namespace Infin8.Coapp.BusinessLogic
         readonly IEcsRdRefundHandler _ecsRdRefundHandler;
         readonly IEcsRdLoanHandler _ecsRdLoanHandler;
         readonly IEcsRdLoanReceiptHandler _ecsRdLoanReceiptHandler;
+        readonly ILockerClosuresHandler _lockerClosuresHandler;
         public TransactionsHandler(IUnitOfWork unitOfWork, IEcsLoanRecoveryHandler ecsLoanRecoveryHandler,
             IEcsRdReceiptHandler ecsRdReceiptHandler, IEcsRdCreateHandler ecsRdCreateHandler, IEcsRdRefundHandler ecsRdRefundHandler,
-            IEcsRdLoanHandler ecsRdLoanHandler, IEcsRdLoanReceiptHandler ecsRdLoanReceiptHandler)
+            IEcsRdLoanHandler ecsRdLoanHandler, IEcsRdLoanReceiptHandler ecsRdLoanReceiptHandler,
+            ILockerClosuresHandler lockerClosuresHandler)
         {
+            _lockerClosuresHandler = lockerClosuresHandler;
             _ecsRdRefundHandler = ecsRdRefundHandler;
             _ecsRdLoanHandler = ecsRdLoanHandler;
             _ecsRdLoanReceiptHandler = ecsRdLoanReceiptHandler;
@@ -101,6 +104,7 @@ namespace Infin8.Coapp.BusinessLogic
             int rdRefundLines = 0;    // spec 16 §8 rule 9: one RD Refund line per voucher
             int rdLoanLines = 0;      // spec 17 §8 rule 12: one Loan on RD line per voucher
             int rdLoanReceiptLines = 0;   // spec 18 §8 rule 6: one RD Loan Receipt line per voucher
+            HashSet<decimal> closedAllotments = new();   // specs/lockers/02 §5.1: an allotment closes once per voucher
             try
             {
                 _unitOfWork.BeginTransaction();
@@ -1772,6 +1776,9 @@ namespace Infin8.Coapp.BusinessLogic
                             settingRentReceipt = await _unitOfWork.LockerSettings.GetLockerSetting(trns.BrCode!);
                             LockerRentReceiptDto rentReceipt = new();
                             rentReceipt = Utility.JsonbObject.ConvertFromJsonForLockerRentReceipt(trns.Related_Account_Data!);
+                            // A closed allotment takes no more rent (specs/lockers/02-locker-closure.md §6).
+                            if (await _unitOfWork.LockerClosures.GetAllotmentStatusAsync(rentReceipt.AllotmentId, brCode) != LockerStatuses.ActiveAllotment)
+                                throw new EcsRecoveryException($"Locker {rentReceipt.LockerNumber}: the allotment is not active, so it takes no rent. Reject the rent receipt.");
                             if(rentReceipt.RentReceived >0)
                             {
                                 vocTrn = new();
@@ -1795,6 +1802,27 @@ namespace Infin8.Coapp.BusinessLogic
                             }
                             break;
                         #endregion
+                        case 57:    /// Locker closure (specs/lockers/02-locker-closure.md §5)
+                            #region Locker closure
+                            LockerClosureDto lockerClosure;
+                            try
+                            {
+                                lockerClosure = Utility.JsonbObject.ConvertFromJsonForLockerClosure(trns.Related_Account_Data ?? "")
+                                    ?? throw new EcsRecoveryException("Locker closure data is missing. Reject it and re-initiate.");
+                            }
+                            catch (System.Text.Json.JsonException)
+                            {
+                                throw new EcsRecoveryException("Locker closure data is unreadable. Reject it and re-initiate.");
+                            }
+                            if (!closedAllotments.Add(lockerClosure.AllotmentId))
+                                throw new EcsRecoveryException($"This voucher closes locker {lockerClosure.LockerNumber} twice. Reject it and re-initiate.");
+                            var closurePosting = await _lockerClosuresHandler.BuildPostingAsync(lockerClosure, stagingId, Transacted_Date,
+                                trns.Account_Holder_Member_Id, trns.Receipt_Amount, trns.Payment_Amount, trns.Cash_Or_Adjustment,
+                                brCode, yrId, Checked_By, vocId, string.IsNullOrEmpty(Status) ? "LC" : Status);
+                            termDepositTrnList.AddRange(closurePosting.TermDepositTrns);
+                            finVoucherTrns.AddRange(closurePosting.VoucherTrns);
+                            #endregion
+                            break;
                         case 1000:  /// Account Trasanctions
                             vocTrn = new();
                             vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, trns.Ledger_Id, trns.Receipt_Amount, trns.Payment_Amount, trns.Cash_Or_Adjustment, Transacted_MemNo.Trim() + Transacted_MemName.Trim(), false, Checked_By, yrId, "G", "", trns.Account_Holder_Member_Id, brCode, 0, 0, 0);

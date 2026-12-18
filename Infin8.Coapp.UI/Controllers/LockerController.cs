@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Http;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
@@ -84,19 +85,6 @@ namespace Infin8.Coapp.UI.Controllers
         //    return Ok(result,allotmentId);
         //}
 
-        [HttpPost]
-        [Route("CloseLockerAllotment")]
-        public async Task<ActionResult<List<LockerAllotmentVM>>> CloseLockerAllotment([FromBody] Locker_Closures lockerClosure)
-        {
-            List<LockerAllotmentVM> lockerAllotments = new List<LockerAllotmentVM>();
-            var result = await _lockerClosuresHandler.CloseLockerAllotment(lockerClosure);
-            if (result != null && result.Count > 0)
-            {
-                lockerAllotments = result.ToList();
-            }
-            return Ok(lockerAllotments);
-        }
-
         [HttpGet]
         [Route("GetAllotmentWiseRent/{customerId:decimal}/{brCode}")]
         public async Task<ActionResult<List<LockerRentReceiptAllotmentWiseDto>>> GetAllotmentWiseRent(decimal customerId, string brCode)
@@ -110,18 +98,20 @@ namespace Infin8.Coapp.UI.Controllers
             return Ok(allotmentWiseRents);
         }
 
+        /// <summary>
+        /// Locker Closure, acc 57: the member's active allotments with their closure figures as on the business day
+        /// (specs/lockers/02-locker-closure.md §3). Branch and date come from the claims. Closing happens only when a
+        /// Checker approves the staged line (TransactionsHandler.SaveTransaction case 57).
+        /// </summary>
         [HttpGet]
-        [Route("GetLockerClosureBalance/{customerId:decimal}/{currentDate}/{brCode}")]
-        public async Task<ActionResult<List<LockerClosureBalanceDto>>> GetLockerClosureBalanceList(decimal customerId, string currentDate, string brCode)
+        [Authorize]
+        [Route("ClosureBalances/{memId:decimal}")]
+        public async Task<ActionResult<List<LockerClosureBalanceDto>>> ClosureBalances(decimal memId)
         {
-            List<LockerClosureBalanceDto> balanceList = new();
-            DateTime.TryParse(currentDate, out DateTime currentDateUtc);
-            var result = await _lockerRentAdjustmentsHandler.GetLockerClosureBalanceListAsync(customerId, currentDateUtc , brCode);  
-            if(result != null && result.Count > 0)
-            {
-                balanceList = result.ToList();
-            }
-            return Ok(balanceList);
+            var u = this.GetUserInfoDto();
+            if (string.IsNullOrEmpty(u.BrCode) || u.CurrentDate == DateTime.MinValue)
+                return BadRequest("The session has no branch or business day. Sign in again.");
+            return Ok(await _lockerClosuresHandler.GetClosureBalancesAsync(memId, u.CurrentDate, u.BrCode));
         }
     }
 }

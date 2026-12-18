@@ -117,8 +117,12 @@ namespace Infin8.Coapp.Repository
             {
                 var query = await (from l in CSISContext.Lockers
                                    join s in CSISContext.Locker_Size_Master on l.Size_Id equals s.Id
-                                   where l.BrCode == brCode
-                           && l.Status == "Vacant"
+                                   where l.BrCode == brCode && s.BrCode == brCode
+                           && l.Status == LockerStatuses.Vacant
+                           // a Vacant locker that still has an Active allotment is not free (specs/lockers/02 §7)
+                           && !(from a in CSISContext.Locker_Allotments
+                                where a.Locker_Id == l.Id && a.BrCode == brCode && a.Status == LockerStatuses.ActiveAllotment
+                                select a.Id).Any()
                                    select new LockerLookupDto
                                    {
                                        Id = l.Id,
