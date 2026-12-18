@@ -7,8 +7,8 @@ namespace Infin8.Coapp.Reporting;
 
 public static class DayBookExport
 {
-    // A4 landscape, with a 24-point margin at each side.
-    private static readonly float[] Widths = [52, 108, 138, 28, 60, 60, 60, 108, 60, 60, 60];
+    // A4 landscape with 24-point margins. Allow 12 characters plus padding for Rpt No and Voc No.
+    private static readonly float[] Widths = [52, 64, 226, 28, 60, 60, 60, 64, 60, 60, 60];
     private const string AmountFormat = "#,##0.00";
     private enum Kind { Date, Ledger, Detail, Subtotal, Summary, Empty }
     private sealed record Row(Kind Kind, params SheetCell[] Cells);
@@ -32,6 +32,7 @@ public static class DayBookExport
         ];
         sheet.AddRange(rows.Select(r => new SheetRow(r.Cells.ToList(), Emphasis: r.Kind != Kind.Detail)));
         var widths = Widths.Select(w => w / 72d).ToArray();
+        widths[1] = widths[7] = 1.5; // Keep the original Excel number column widths.
         widths[2] = 4.5; // Excel does not wrap the member particulars like the PDF does.
         return ReportWorkbook.Write(headings, widths, sheet, landscape: true);
     }
@@ -94,7 +95,7 @@ public static class DayBookExport
 
         // Measure both headings and detail before assigning pages, so the footer can show the full page count.
         var titleLines = ReportFiles.Wrap(headings[0], width - 2 * left, title);
-        float headerY = 73 + (titleLines.Count - 1) * 14;
+        float headerY = 60 + (titleLines.Count - 1) * 14;
         float firstY = headerY + 32;
         PrintRow Measure(Row row)
         {
@@ -163,11 +164,9 @@ public static class DayBookExport
                 canvas.DrawText(line, width / 2, y, SKTextAlign.Center, title, ink);
                 y += 14;
             }
-            title.Size = 10;
-            canvas.DrawText(headings[1], width / 2, y - 2, SKTextAlign.Center, title, ink);
             title.Size = 11;
-            canvas.DrawText(headings[2], width / 2, y + 9, SKTextAlign.Center, title, ink);
-            canvas.DrawText(headings[3], width / 2, y + 19, SKTextAlign.Center, regular, muted);
+            canvas.DrawText(headings[2], width / 2, y - 2, SKTextAlign.Center, title, ink);
+            canvas.DrawText(headings[3], width / 2, y + 8, SKTextAlign.Center, regular, muted);
 
             var x = left;
             foreach (var (label, col) in new[] { ("Voc Date", 0), ("Rpt No", 1), ("Particulars", 2), ("GLF", 3) })
