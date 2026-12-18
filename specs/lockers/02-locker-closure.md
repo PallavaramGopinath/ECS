@@ -165,7 +165,8 @@ The size join also carries the branch now.
 
 ## 9. Departures and open items
 
-1. **ECS databases cannot allot yet.** `ECS` and `ecs_test` have no TD scheme 60001 (hard-coded in `case 55`) and
+1. **ECS databases cannot allot yet.** *Addressed by spec 03 (`03-ecs-locker-setup.md`): allotment now uses the
+   branch's own locker scheme, and `03-ecs-locker-setup.sql` creates the ledgers, schemes and settings.* `ECS` and `ecs_test` have no TD scheme 60001 (hard-coded in `case 55`) and
    no locker ledgers. `locker_settings` for 11005 points at rent ledger `110050000436`, which does not exist in
    `fin_ledger`. Acc 55 approval therefore fails there, and so nothing reaches closure. This is a data-setup task:
    per database, create the deposit, interest and rent ledgers and the 60001 scheme. `termdeposit_schemes` is keyed

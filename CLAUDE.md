@@ -461,7 +461,13 @@ refunds the deposit TD with interest, recovers rent due and frees the locker. Sp
   net = refund + interest payable − rent due; on a cash voucher rent is met by adjustment from interest, then deposit.
 - **Locks:** a pending acc 57 or acc 56 line of the allotment blocks a closure; `case 56` refuses a non-`Active` allotment.
   `UNIQUE (customer_id, locker_id, status)` allows one closed row per member and locker, so a second closure is blocked.
-- ECS databases have no TD scheme 60001 or locker ledgers, so acc 55 (and therefore closure) cannot post there yet.
+
+**Locker scheme and ledgers.** `case 55` opens the deposit under the branch's own type `L` scheme
+(`TermDepositSchemeRepository.GetLockerDepositSchemeAsync`), else the shared 60001 that PCARDB uses for every branch.
+`specs/lockers/03-ecs-locker-setup.sql` (idempotent, every ECS branch) adds the LOCKER DEPOSIT, INTEREST PAID ON LOCKER
+DEPOSIT and LOCKER RENT RECEIVED ledgers, the scheme (60001 for 11005, 14290060001 for 1429) and a valid
+`locker_settings` rent ledger. Applied to `ecs_test` only; run it on `ECS` / `ecs_test2` **after** this code is
+deployed, or older code posts 1429 deposits to 11005's scheme. Spec: `specs/lockers/03-ecs-locker-setup.md`.
 
 ## Gotchas
 
