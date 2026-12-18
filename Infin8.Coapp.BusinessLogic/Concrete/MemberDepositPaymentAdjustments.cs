@@ -72,6 +72,9 @@ public sealed partial class MemberDepositPaymentHandler
 
     private async Task<AdjustmentAccount> ValidateAdjustmentAsync(Staging_Details row, MemberDepositPaymentVM settlement, string branch)
     {
+        if (row.Related_Account_Id == EcsLoanRecoveryRepository.RecoveryAccountId)
+            throw new EcsRecoveryException(EcsLoanRecoveryHandler.PendingCancellation);
+
         static bool ValidAmount(double value) => value >= 0 && value < (double)decimal.MaxValue
             && value == (double)Money(value);
         if (!ValidAmount(row.Receipt_Amount) || !ValidAmount(row.Payment_Amount)
@@ -94,6 +97,8 @@ public sealed partial class MemberDepositPaymentHandler
     private static void CheckTotals(Staging_Details detail, List<Staging_Details> adjustments,
         MemberDepositPaymentVM settlement, string? mode)
     {
+        if (adjustments.Any(a => a.Related_Account_Id == EcsLoanRecoveryRepository.RecoveryAccountId))
+            throw new EcsRecoveryException(EcsLoanRecoveryHandler.PendingCancellation);
         if (detail.Member_Id != settlement.MemberId || Money(detail.Receipt_Amount) != settlement.Recoverable
             || Money(detail.Payment_Amount) != settlement.Payable)
             throw new EcsRecoveryException("The staged settlement amounts changed. Initiate the cancellation again.");

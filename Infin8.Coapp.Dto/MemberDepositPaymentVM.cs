@@ -37,6 +37,9 @@ public sealed class MemberDepositPaymentVM
     public decimal Payable => Lines.Where(line => !line.Recoverable).Sum(line => line.Amount);
     public decimal Recoverable => Lines.Where(line => line.Recoverable).Sum(line => line.Amount);
     public decimal Net => Payable - Recoverable;
+
+    public IEnumerable<MemberSettlementLine> LoanRecoveries() => Lines.Where(line =>
+        line.Kind is MemberSettlementKind.LoanPrincipal or MemberSettlementKind.LoanInterest or MemberSettlementKind.LoanPenal);
 }
 
 public sealed record MemberDepositPaymentRequest(string Revision, string? Mode, decimal BankId,

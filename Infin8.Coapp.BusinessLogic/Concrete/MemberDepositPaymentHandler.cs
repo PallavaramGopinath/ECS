@@ -201,7 +201,11 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
             var last = group.Max(t => t.Interest_Calculated_Date);
             var fresh = 0m;
             if (balance > 0 && (product.Interest_Led_id > 0 || thrift || familyWelfare || rates.Count > 0))
-                fresh = Accrue(result, name, balances, rates, last, wholeRupees: thrift || familyWelfare);
+            {
+                var rounding = familyWelfare ? InterestRounding.RupeesPerPeriod
+                    : thrift ? InterestRounding.TotalRupees : InterestRounding.TotalPaise;
+                fresh = Accrue(result, name, balances, rates, last, rounding);
+            }
             if (booked + fresh == 0) continue;
 
             foreach (var period in byPeriod.Where(period => period.Balance > 0))
@@ -315,9 +319,10 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
 
     private sealed record Rate(DateTime From, decimal Annual);
     private sealed record BalanceChange(DateTime Date, decimal Amount);
+    private enum InterestRounding { TotalPaise, TotalRupees, RupeesPerPeriod }
 
     private static decimal Accrue(MemberDepositPaymentVM result, string name, List<BalanceChange> changes,
-        List<Rate> rates, DateTime? appliedThrough, bool wholeRupees = false)
+        List<Rate> rates, DateTime? appliedThrough, InterestRounding rounding = InterestRounding.TotalPaise)
     {
         var movements = changes.Where(change => change.Amount != 0).GroupBy(change => change.Date)
             .ToDictionary(group => group.Key, group => group.Sum(change => change.Amount));
@@ -337,11 +342,21 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
                 result.Blockers.Add($"{name}: the interest rate effective on {date:dd MMM yyyy} is missing or invalid.");
                 return 0;
             }
-            if (balance > 0 && rate != null) total += balance * rate.Annual * (end - date).Days / 36500;
+            if (balance > 0 && rate != null)
+            {
+                var interest = balance * rate.Annual * (end - date).Days / 36500;
+                total += rounding == InterestRounding.RupeesPerPeriod
+                    ? Math.Round(interest, MidpointRounding.AwayFromZero) : interest;
+            }
             balance += movements.GetValueOrDefault(end);
             date = end;
         }
-        return Math.Round(total, wholeRupees ? 0 : 2, MidpointRounding.AwayFromZero);
+        return rounding switch
+        {
+            InterestRounding.RupeesPerPeriod => total,
+            InterestRounding.TotalRupees => Math.Round(total, MidpointRounding.AwayFromZero),
+            _ => Money(total)
+        };
     }
 
     private static decimal Money(double value) => Money((decimal)value);

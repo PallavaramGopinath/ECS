@@ -21,13 +21,19 @@ public sealed class MemberDepositPaymentRepository(CSISContext db) : IMemberDepo
     }
 
     public Task<bool> HasPendingAsync(decimal memberId, string branch, decimal excludingStagingId) =>
-        (from master in db.Staging_Master
+        PendingDetails(memberId, branch).AnyAsync(d => d.Staging_Id != excludingStagingId);
+
+    public Task<bool> HasPendingCancellationAsync(decimal memberId, string branch) =>
+        PendingDetails(memberId, branch).AnyAsync(d => d.Related_Account_Id == MemberDepositPaymentVM.AccountId);
+
+    private IQueryable<Staging_Details> PendingDetails(decimal memberId, string branch) =>
+         from master in db.Staging_Master
          join detail in db.Staging_Details on master.Staging_Id equals detail.Staging_Id
-         where master.BrCode == branch && detail.BrCode == branch && master.Staging_Id != excludingStagingId
+         where master.BrCode == branch && detail.BrCode == branch
               && (master.Member_Id == memberId || detail.Member_Id == memberId)
               && (master.Staging_Status == "I" || master.Staging_Status == "M")
               && (detail.Staging_Status == "I" || detail.Staging_Status == "M")
-         select detail.Id).AnyAsync();
+         select detail;
 
     public Task<bool> HasApprovedAsync(decimal memberId, string branch) =>
         ApprovedCancellations(db, branch).AnyAsync(settlement => settlement.MemberId == memberId);

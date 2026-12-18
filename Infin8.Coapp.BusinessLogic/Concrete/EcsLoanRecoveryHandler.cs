@@ -15,6 +15,7 @@ namespace Infin8.Coapp.BusinessLogic
     public class EcsLoanRecoveryHandler : IEcsLoanRecoveryHandler
     {
         private const double Tolerance = EcsRecoveryAppropriator.Tolerance;
+        internal const string PendingCancellation = "Member Deposit Payment already covers this member's loan balances. A separate ECS loan recovery is not allowed.";
         private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
         readonly IUnitOfWork _unitOfWork;
@@ -30,6 +31,9 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<EcsLoanRecoveryPreviewVM> GetRecoveryLoansAsync(decimal memId, EcsUserContextVM ctx)
         {
+            if (await _unitOfWork.MemberDepositPayment.HasPendingCancellationAsync(memId, ctx.BrCode))
+                return new EcsLoanRecoveryPreviewVM { ApplicationDate = ctx.CurrentDate.Date, Message = PendingCancellation };
+
             var openDay = await _unitOfWork.EcsLoanDisbursement.GetOpenBusinessDayAsync(ctx.BrCode);
             if (openDay?.Date != ctx.CurrentDate.Date)
             {
@@ -116,6 +120,8 @@ namespace Infin8.Coapp.BusinessLogic
             var society = await _unitOfWork.General.GetSocietyData(brCode);
             if ((society?.Bank_Type ?? 0).ToInstitutionType() != InstitutionType.ECS)
                 throw new EcsRecoveryException("ECS Loan Recovery can be approved only in an ECS society.");
+            if (await _unitOfWork.MemberDepositPayment.HasPendingCancellationAsync(staged.MemId, brCode))
+                throw new EcsRecoveryException(PendingCancellation);
 
             var openDay = await _unitOfWork.EcsLoanDisbursement.GetOpenBusinessDayAsync(brCode);
             if (appDate != stagingDate.Date || openDay?.Date != appDate)
