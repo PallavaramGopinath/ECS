@@ -475,7 +475,16 @@ namespace Infin8.Coapp.Utility
             };
             return JsonSerializer.Deserialize<LockerRentReceiptDto>(jsonData, options)!;
         }
+        /// <summary>acc 57 staged JSON. Null for an empty document; throws <see cref="JsonException"/> on malformed JSON.</summary>
+        public static LockerClosureDto? ConvertFromJsonForLockerClosure(string jsonData)
+        {
+            var options = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            };
+            return JsonSerializer.Deserialize<LockerClosureDto>(jsonData, options);
+        }
 
-        #endregion 
+        #endregion
     }
 }

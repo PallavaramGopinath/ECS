@@ -17,9 +17,9 @@ on two literals (`Utility/LockerStatuses.cs`):
 - `Vacant`: the allotment screen offers only these lockers.
 - `Allotted`: set when an acc 55 (Locker Allotment) staging line is approved.
 
-`Allotted` is never chosen by hand. Nothing sets a locker back to `Vacant`: closure (acc 57) has no case in
-`TransactionsHandler.SaveTransaction`. So the seeded lockers 101–103 of branch 11005 are "Allotted" with no
-`locker_allotments` row. The page flags such a locker as *Marked Allotted, no active allotment*, and the Admin may set
+`Allotted` is never chosen by hand. Approving a Locker Closure (acc 57) sets the locker back to `Vacant`
+(`02-locker-closure.md`); before that existed, nothing did. So the seeded lockers 101–103 of branch 11005 are
+"Allotted" with no `locker_allotments` row. The page flags such a locker as *Marked Allotted, no active allotment*, and the Admin may set
 it to another status.
 
 ## Lockers

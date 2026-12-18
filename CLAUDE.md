@@ -442,13 +442,26 @@ tally R1–R13, Verify, the declaration and the commit are not, so **nothing is 
 `specs/lockers/01-locker-master.md`.
 
 - `locker_status_master` is **global** (no `BrCode`) and read-only here; code depends on the literals in
-  `Utility/LockerStatuses.cs`. Allotment lists only `Vacant` lockers, and approving acc 55 sets `Allotted`. Nothing sets
-  a locker back to `Vacant`: acc 57 (closure) has no case in `SaveTransaction`.
+  `Utility/LockerStatuses.cs`. Allotment lists only `Vacant` lockers with no `Active` allotment and no pending acc 55
+  line, and approving acc 55 sets `Allotted`.
 - A locker is **in use** with an `Active` `locker_allotments` row or a pending (I/M) acc 55 staging line (its JSON's
   `LockerId`). In use, it cannot be changed. It can be deleted only if it was never allotted, because `lockers` has
   no soft-delete column. Sizes are never deleted; `Is_Active` retires them.
 - Ids are `brCode` + a 7-digit running number per branch (`Repository/Concrete/BranchSequence.cs`), under a table
   lock. A size's `Rent_Amount` is read live by rent receipts of existing allotments.
+
+**Locker Closure** (acc 57, Member Transaction component `Components/Locker/LockerClosure.razor`, no view component)
+refunds the deposit TD with interest, recovers rent due and frees the locker. Spec: `specs/lockers/02-locker-closure.md`.
+
+- **Flow.** `GET api/Locker/ClosureBalances/{memId}` (branch and date from claims) → `LockerClosuresHandler`. Approval:
+  `BuildAccountEntriesAsync` `case 57` → `LockerClosuresHandler.BuildPostingAsync`, which recomputes and refuses on any change,
+  then closes the TD (trn row through the shared TD list), sets the allotment `Closed`, adds `locker_closures` and a rent row
+  without saving, and sets the locker `Vacant`. `TransactionsHandler` now injects `ILockerClosuresHandler` too.
+- **Rules** are in `Utility/LockerClosureCalculator.cs` (pure, shared): interest = refund × TD ROI × days / 36500 rounded once;
+  net = refund + interest payable − rent due; on a cash voucher rent is met by adjustment from interest, then deposit.
+- **Locks:** a pending acc 57 or acc 56 line of the allotment blocks a closure; `case 56` refuses a non-`Active` allotment.
+  `UNIQUE (customer_id, locker_id, status)` allows one closed row per member and locker, so a second closure is blocked.
+- ECS databases have no TD scheme 60001 or locker ledgers, so acc 55 (and therefore closure) cannot post there yet.
 
 ## Gotchas
 

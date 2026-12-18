@@ -20,9 +20,13 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork = unitOfWork;
         }
 
+        /// <summary>Vacant lockers for a new allotment, less those already named in a pending (I/M) allotment line.</summary>
         public async Task<List<LockerLookupDto>> GetAvailableLockerList(string brCode)
         {
-            return await _unitOfWork.Lockers.GetAvailableLockerList(brCode);
+            var lockers = await _unitOfWork.Lockers.GetAvailableLockerList(brCode);
+            if (lockers.Count == 0) return lockers;
+            var pending = await GetPendingLockerIdsAsync(brCode);
+            return lockers.Where(l => !pending.Contains(l.Id)).ToList();
         }
 
         public async Task<bool> UpdateLockerStatusAsAllotted(decimal lockerId, string brCode)
