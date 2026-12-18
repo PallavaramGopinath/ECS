@@ -9,6 +9,7 @@ public interface IMemberDepositPaymentRepository
     Task<Business_Day?> GetBusinessDayAsync(string branch);
     Task<mem_master?> GetMemberAsync(decimal memberId, string branch, bool update = false);
     Task<bool> HasPendingAsync(decimal memberId, string branch, decimal excludingStagingId);
+    Task<bool> HasPendingCancellationAsync(decimal memberId, string branch);
     Task<bool> HasApprovedAsync(decimal memberId, string branch);
     Task<MemberDepositPaymentArchive?> GetArchivedSettlementAsync(decimal stagingId, string branch);
     Task<List<MemberDepositPaymentHistoryItem>> GetHistoryAsync(string branch, DateTime date);

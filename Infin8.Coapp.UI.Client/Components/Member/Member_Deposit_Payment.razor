@@ -13,7 +13,30 @@
         {
             <p class="alert alert-danger" role="alert">@error</p>
         }
-        @if (settlement != null)
+        @if (LoanRecoveryOnly && settlement != null)
+        {
+            var loans = settlement.LoanRecoveries().ToList();
+            <p><strong>@settlement.Member</strong> · Business day @settlement.Date.ToString("dd MMM yyyy", India)</p>
+            @if (loans.Count == 0)
+            {
+                <p class="mb-0" role="status">No ECS loan balance is due in this Member Deposit Payment. No separate recovery is needed.</p>
+            }
+            else
+            {
+                <p role="status">Member Deposit Payment already includes these loan balances. You cannot recover them again.</p>
+                <table class="table table-sm mb-0">
+                    <thead><tr><th scope="col">Loan details</th><th scope="col" class="text-end">Recovery amount</th></tr></thead>
+                    <tbody>
+                        @foreach (var line in loans)
+                        {
+                            <tr><td>@line.Particulars</td><td class="text-end">@Money(line.Amount)</td></tr>
+                        }
+                    </tbody>
+                    <tfoot><tr><th scope="row">Total loan recovery</th><td class="text-end fw-bold">@Money(loans.Sum(l => l.Amount))</td></tr></tfoot>
+                </table>
+            }
+        }
+        else if (settlement != null)
         {
             <p><strong>@settlement.Member</strong> · Business day @settlement.Date.ToString("dd MMM yyyy", India)</p>
             @if (settlement.AwaitingDayBegin && StagingId == 0)
@@ -151,6 +174,7 @@
     [Parameter] public decimal MemberId { get; set; }
     [Parameter] public int CashOrAdjustment { get; set; }
     [Parameter] public decimal StagingId { get; set; }
+    [Parameter] public bool LoanRecoveryOnly { get; set; }
     [Parameter] public EventCallback<(decimal MemberId, DateTime Date, decimal StagingId)> OnInitiated { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
 

@@ -23,6 +23,14 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<bool> AddStagingDetails(DtoStaging_Details dtostagingDetails, UserInfoDto user)
         {
+            if (dtostagingDetails.Related_Account_Id == EcsLoanRecoveryRepository.RecoveryAccountId)
+            {
+                if (string.IsNullOrWhiteSpace(user.BrCode) || dtostagingDetails.BrCode != user.BrCode)
+                    throw new EcsRecoveryException("Reload the member in the current branch before initiating recovery.");
+                if (await _unitOfWork.MemberDepositPayment.HasPendingCancellationAsync(dtostagingDetails.Member_Id, user.BrCode))
+                    throw new EcsRecoveryException(EcsLoanRecoveryHandler.PendingCancellation);
+            }
+
             //string accountType = "";
             decimal stagingId = 0;
             string stagingStatus = "";

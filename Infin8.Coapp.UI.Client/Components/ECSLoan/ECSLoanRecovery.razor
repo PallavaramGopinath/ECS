@@ -2,15 +2,12 @@
 @using Infin8.Coapp.Dto
 @using Infin8.Coapp.UI.Client.Components.ModalDialog
 @using Infin8.Coapp.Utility
-@using Infin8.Coapp.Utility.Enums
 @using Microsoft.AspNetCore.Authorization
-@using Microsoft.AspNetCore.Components.Authorization
 @using System.Globalization
 @using System.Net
 @using System.Text.Json
 @rendermode InteractiveWebAssembly
 @inject HttpClient _httpClient
-@inject AuthenticationStateProvider AuthenticationStateProvider
 
 @attribute [Authorize(Roles = "Admin,Maker,Checker")]
 
@@ -24,9 +21,9 @@
             <div class="spinner-border spinner-border-sm" role="status"></div> Loading…
         </div>
     }
-    else if (institution != InstitutionType.ECS)
+    else if (errorMessage != null && preview.Loans.Count == 0)
     {
-        <div class="alert alert-warning">ECS Loan Recovery is available only for Employees' Society (ECS) institutions.</div>
+        <div class="alert alert-warning" role="alert">@errorMessage</div>
         <button type="button" class="btn btn-secondary" @onclick="CloseRecovery"><i class="bi bi-x-circle"></i> Close</button>
     }
     else
@@ -179,6 +176,8 @@
 @code {
     #region parameters
     [Parameter] public int AccountId { get; set; }
+    [Parameter, EditorRequired] public string BranchCode { get; set; } = "";
+    [Parameter, EditorRequired] public decimal CreatedBy { get; set; }
     [Parameter] public int CashOrAdjustment { get; set; }
     [Parameter] public decimal MemberId { get; set; }
     [Parameter] public string? MemberNumber { get; set; }
@@ -192,9 +191,6 @@
 
     private bool isReady;
     private bool isSubmitting;
-    private InstitutionType institution = InstitutionType.Unknown;
-    private string brCode = "";
-    private decimal userId;
     private string? errorMessage;
 
     private EcsLoanRecoveryPreviewVM preview = new();
@@ -212,12 +208,8 @@
     {
         try
         {
-            var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-            brCode = userInfoDto.BrCode ?? "";
-            userId = userInfoDto.UserId;
-            institution = userInfoDto.SocietyType.ToInstitutionType();
-            preview.ApplicationDate = TransactionDate;
-            if (institution == InstitutionType.ECS) await LoadLoansAsync();
+            // RecoveryLoans checks the authenticated branch. Reuse the page's session for staging.
+            await LoadLoansAsync();
         }
         catch (Exception ex)
         {
@@ -231,7 +223,7 @@
 
     private async Task LoadLoansAsync()
     {
-        var response = await _httpClient.GetAsync($"api/loansanction/RecoveryLoans/{MemberId}");
+        using var response = await _httpClient.GetAsync($"api/loansanction/RecoveryLoans/{MemberId}");
         if (response.IsSuccessStatusCode)
         {
             preview = await response.Content.ReadFromJsonAsync<EcsLoanRecoveryPreviewVM>() ?? new();
@@ -240,9 +232,12 @@
         }
         else
         {
-            errorMessage = response.StatusCode == HttpStatusCode.Forbidden
-                ? "ECS Loan Recovery is available only to ECS societies."
-                : $"Could not load the member's loans ({(int)response.StatusCode}).";
+            errorMessage = response.StatusCode switch
+            {
+                HttpStatusCode.Forbidden => "ECS Loan Recovery is available only for Employees' Society (ECS) institutions.",
+                HttpStatusCode.ServiceUnavailable => "Could not verify the branch's institution type. Please try again.",
+                _ => $"Could not load the member's loans ({(int)response.StatusCode})."
+            };
         }
         Recompute();
     }
@@ -348,12 +343,12 @@
                 Module_Name = accountName,
                 Cash_Or_Adjustment = CashOrAdjustment,
                 Related_Account_Data = JsonSerializer.Serialize(model),
-                Created_By = userId,
+                Created_By = CreatedBy,
                 Created_Date = TransactionDate,
                 Checked_By = 0,
                 Checked_Date = null,
                 Staging_Status = "I",
-                BrCode = brCode,
+                BrCode = BranchCode,
                 CashReceipt_Amount = CashOrAdjustment == 1 ? amount : 0,
                 AdjustmentReceipt_Amount = CashOrAdjustment == 2 ? amount : 0,
                 CashPayment_Amount = 0,
@@ -361,10 +356,13 @@
                 Transaction_Type = "Member Transaction"
             };
 
-            var response = await _httpClient.PostAsJsonAsync("api/Staging/AddStaging", stagingDetails);
+            using var response = await _httpClient.PostAsJsonAsync("api/Staging/AddStaging", stagingDetails);
             if (!response.IsSuccessStatusCode)
             {
-                errorMessage = $"Could not initiate the recovery ({(int)response.StatusCode}).";
+                var reason = response.StatusCode == HttpStatusCode.BadRequest
+                    ? await response.Content.ReadAsStringAsync() : null;
+                errorMessage = string.IsNullOrWhiteSpace(reason)
+                    ? $"Could not initiate the recovery ({(int)response.StatusCode})." : reason;
                 return;
             }
             await OnECSLoanRecoveryInitiate.InvokeAsync(model);

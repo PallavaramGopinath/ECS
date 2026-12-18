@@ -293,8 +293,7 @@ public sealed partial class MemberDepositPaymentHandler
             }
         }
 
-        foreach (var group in settlement.Lines.Where(l => l.Kind is MemberSettlementKind.LoanPrincipal
-            or MemberSettlementKind.LoanInterest or MemberSettlementKind.LoanPenal).GroupBy(l => l.AccountId))
+        foreach (var group in settlement.LoanRecoveries().GroupBy(l => l.AccountId))
         {
             var loan = loans.Single(l => l.Loan_Id == group.Key);
             var principal = group.SingleOrDefault(l => l.Kind == MemberSettlementKind.LoanPrincipal);

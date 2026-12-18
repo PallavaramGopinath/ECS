@@ -320,9 +320,9 @@
 <!-- Modal for concerned transaction view -->
 <ModalDialog @bind-Show="showModal" Title="View Transactions">
     <ChildContent>
-        @if (viewComponent != null)
+        @if (showModal && viewComponent != null)
         {
-            <DynamicComponent Type="viewComponent" Parameters="parameters" />
+            <DynamicComponent Type="viewComponent" Parameters="viewParameters" />
         }
     </ChildContent>
 </ModalDialog>
@@ -692,6 +692,13 @@
             transaction.Account_Id = 0;
             isComponentLoaded = false;
             // StateHasChanged();
+            return;
+        }
+        if (transaction.Account_Id == 58 && transactionAccountsList.FirstOrDefault(a =>
+            a.Member_Id == transaction.Member_Id && a.AccountId == MemberDepositPaymentVM.AccountId) is { } settlement)
+        {
+            ClearAdjustmentEntry();
+            ShowMemberSettlement(settlement, loanRecoveryOnly: true);
             return;
         }
         if (AdjustmentCancellation is { } cancellation)
@@ -1536,6 +1543,8 @@
                 parameters = new Dictionary<string, object>
                 {
                     { "AccountId", transaction.Account_Id },
+                    { "BranchCode", brCode },
+                    { "CreatedBy", createdBy },
                     { "CashOrAdjustment", transaction.Cash_Adjustment },
                     { "MemberId", transaction.Member_Id },
                     { "MemberNumber", transaction.Member_No! },
@@ -2203,13 +2212,22 @@
         }
     }
 
+    private void ShowMemberSettlement(AccountTransactionVM account, bool loanRecoveryOnly = false)
+    {
+        viewComponent = typeof(Infin8.Coapp.UI.Client.Components.Member.Member_Deposit_Payment);
+        viewParameters = new()
+        {
+            ["StagingId"] = account.Staging_Id,
+            ["LoanRecoveryOnly"] = loanRecoveryOnly
+        };
+        showModal = true;
+    }
+
     private async Task GetViewComponentName(AccountTransactionVM account)
     {
         if (account.AccountId == MemberDepositPaymentVM.AccountId)
         {
-            viewComponent = typeof(Infin8.Coapp.UI.Client.Components.Member.Member_Deposit_Payment);
-            parameters = new Dictionary<string, object> { { "StagingId", account.Staging_Id } };
-            showModal = true;
+            ShowMemberSettlement(account);
             return;
         }
         string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
@@ -2258,15 +2276,11 @@
                 if (type != null)
                 {
                     viewComponent = type;
-                    if (viewComponent != null)
+                    viewParameters = new()
                     {
-                        parameters.Clear();
-                        parameters = new Dictionary<string, object>
-                        {
-                            { "stagingId",account.Staging_Id },
-                            { "relatedAccountId",account.AccountId }
-                        };
-                    }
+                        ["stagingId"] = account.Staging_Id,
+                        ["relatedAccountId"] = account.AccountId
+                    };
                     showModal = true;
                 }
                 StateHasChanged();

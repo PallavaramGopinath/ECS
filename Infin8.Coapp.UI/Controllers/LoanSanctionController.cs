@@ -149,17 +149,20 @@ namespace Infin8.Coapp.API.Controllers
         private DateTime BusinessDay() => UserContext().CurrentDate;
 
         /// <summary>Server-side ECS gate: resolves Gen_Bank_Name.Bank_Type the same way api/Auth/me does.</summary>
-        private async Task<bool> IsEcsAsync(string brCode)
+        private async Task<bool> IsEcsAsync(string brCode) =>
+            await GetInstitutionAsync(brCode) == InstitutionType.ECS;
+
+        private async Task<InstitutionType> GetInstitutionAsync(string brCode)
         {
-            if (string.IsNullOrEmpty(brCode)) return false;
+            if (string.IsNullOrEmpty(brCode)) return InstitutionType.Unknown;
             try
             {
                 var society = await _generalHandler.GetSocietyData(brCode);
-                return (society?.Bank_Type ?? 0).ToInstitutionType() == InstitutionType.ECS;
+                return (society?.Bank_Type ?? 0).ToInstitutionType();
             }
             catch
             {
-                return false;
+                return InstitutionType.Unknown;
             }
         }
 
@@ -402,7 +405,11 @@ namespace Infin8.Coapp.API.Controllers
         public async Task<ActionResult<EcsLoanRecoveryPreviewVM>> RecoveryLoans(decimal memId)
         {
             var ctx = UserContext();
-            if (!await IsEcsAsync(ctx.BrCode)) return NotEcs();
+            var institution = await GetInstitutionAsync(ctx.BrCode);
+            if (institution == InstitutionType.Unknown)
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, "Could not verify the branch's institution type.");
+            if (institution != InstitutionType.ECS)
+                return StatusCode(StatusCodes.Status403Forbidden, "ECS Loan Recovery is available only to ECS societies.");
             try
             {
                 return Ok(await _recoveryHandler.GetRecoveryLoansAsync(memId, ctx));
