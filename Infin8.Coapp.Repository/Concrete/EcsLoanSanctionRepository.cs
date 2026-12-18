@@ -330,27 +330,34 @@ namespace Infin8.Coapp.Repository
             DateTime asOn, string brCode)
         {
             var end = asOn.Date.AddDays(1);
-            var previous = await (from l in CSISContext.Loan_Master
-                                  where l.Mem_Id == memId && l.Scheme_Id == schemeId && l.BrCode == brCode
-                                        && l.San_Date < end && !l.Loan_Delete && l.Voc_Status == "V"
-                                  orderby l.San_Date descending, l.Loan_Id descending
-                                  select new
-                                  {
-                                      l.FirstPrl_DueDate, l.Last_DueDate, l.AccountClosedDate, l.Inst_Amt,
-                                      Collected = (from t in CSISContext.Loan_Trn
-                                                   where t.Loan_Id == l.Loan_Id && t.BrCode == brCode && t.Trn_Date < end
-                                                         && !t.TrnTr_Delete && t.Voc_Status == "V"
-                                                   select (double?)t.PrlColl_Amt).Sum() ?? 0
-                                  }).FirstOrDefaultAsync();
-            if (previous == null) return (0, 0);
+            var postedTransactions = from t in CSISContext.Loan_Trn
+                                     where t.BrCode == brCode && t.Trn_Date < end && !t.TrnTr_Delete && t.Voc_Status == "V"
+                                     select t;
+
+            var outstandingLoan = await (from l in CSISContext.Loan_Master
+                                         where l.Mem_Id == memId && l.Scheme_Id == schemeId && l.BrCode == brCode
+                                               && l.San_Date < end && !l.Loan_Delete && !l.IsAccountClosed && l.Voc_Status == "V"
+                                         let principal = (from t in postedTransactions
+                                                          where t.Loan_Id == l.Loan_Id
+                                                          select t.Disb_Amt - t.PrlColl_Amt).Sum()
+                                         // Ignore fractions below the precision of the principal balance.
+                                         where principal > 0.005
+                                         orderby l.San_Date descending, l.Loan_Id descending
+                                         select new
+                                         {
+                                             l.FirstPrl_DueDate, l.Last_DueDate, l.Inst_Amt,
+                                             Collected = (from t in postedTransactions
+                                                          where t.Loan_Id == l.Loan_Id
+                                                          select t.PrlColl_Amt).Sum()
+                                         }).FirstOrDefaultAsync();
+            if (outstandingLoan == null) return (0, 0);
 
             var through = asOn.Date;
-            if (previous.Last_DueDate < through) through = previous.Last_DueDate.Value.Date;
-            if (previous.AccountClosedDate < through) through = previous.AccountClosedDate.Value.Date;
-            int completed = previous.FirstPrl_DueDate is DateTime first && first.Date <= through
+            if (outstandingLoan.Last_DueDate is DateTime last && last.Date < through) through = last.Date;
+            int completed = outstandingLoan.FirstPrl_DueDate is DateTime first && first.Date <= through
                 ? Utilities.GetMonthsBetween(first.Date, through) + 1 : 0;
             // WinForms rounds the collected principal to the nearest instalment (Convert.ToInt16).
-            int recovered = previous.Inst_Amt > 0 ? Convert.ToInt32(previous.Collected / previous.Inst_Amt) : 0;
+            int recovered = outstandingLoan.Inst_Amt > 0 ? Convert.ToInt32(outstandingLoan.Collected / outstandingLoan.Inst_Amt) : 0;
             return (completed, recovered);
         }
 
@@ -498,6 +505,7 @@ namespace Infin8.Coapp.Repository
             string? memberNo = mode == "MEM" ? filter.MemberNo?.Trim() : null;
             DateTime? fromDate = mode == "DATE" ? filter.From?.Date : null;
             DateTime? toExcl = mode == "DATE" && filter.To.HasValue ? filter.To.Value.Date.AddDays(1) : null;
+            string[] statuses = filter.OnlyDisbursed ? ["S", "C"] : ["E"];
 
             var query = from s in CSISContext.Loan_Sanction
                         join sc in CSISContext.Loan_Schemes on s.Scheme_Id equals sc.Scheme_Id
@@ -505,7 +513,7 @@ namespace Infin8.Coapp.Repository
                         join su in CSISContext.mem_master.Where(x => x.brcode == brCode)
                             on s.SuretyMem_Id equals su.mem_id into suj
                         from su in suj.DefaultIfEmpty()
-                        where s.LoanSanction_Status == "E" && !s.LoanSanction_Delete
+                        where statuses.Contains(s.LoanSanction_Status!) && !s.LoanSanction_Delete
                               && s.BrCode == brCode && sc.BrCode == brCode && m.brcode == brCode
                               && (sanctionId == null || s.LoanSanction_Id == sanctionId)
                               && (memberNo == null || m.memberno == memberNo || m.perno == memberNo)

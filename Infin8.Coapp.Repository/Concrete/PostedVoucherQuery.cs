@@ -15,7 +15,7 @@ internal static class PostedVoucherQuery
                 where v.Voc_Id == vocId && v.BrCode == brCode && !v.Voc_Delete && v.Voc_Status == "V"
                 select new PostedVoucherPrintVM
                 {
-                    Voc_Id = v.Voc_Id, Voc_Type = v.Voc_Type, brCode = v.BrCode, Voc_Date = v.Voc_Date, Amount = v.Voc_Amt,
+                    Voc_Id = v.Voc_Id, Voc_No = v.Voc_No, Voc_Type = v.Voc_Type, brCode = v.BrCode, Voc_Date = v.Voc_Date, Amount = v.Voc_Amt,
                     Voc_Rpt_No = v.Voc_Rpt_No, Voc_Pmt_No = v.Voc_Pmt_No, Voc_Narration = v.Voc_Narration,
                     Member = member == null ? null : member.memberno + " " + member.membername,
                     Transactions = (from t in lines
@@ -34,6 +34,7 @@ internal static class PostedVoucherQuery
                                       select new PostedVoucherBankReference
                                       {
                                           LedId = b.Led_Id, BankName = b.Fvb_Bank_Name, Amount = b.Fvb_Amount,
+                                          BankMode = b.Fvb_Bank_Mode,
                                           ChequeNo = b.Fvb_Cheque_No, ChequeDate = b.Fvb_Cheque_Date,
                                           IsReceipt = v.Voc_Type != 14 && v.Voc_Type != 2 && b.Fvb_Bank_Mode == "C"
                                       }).ToList()

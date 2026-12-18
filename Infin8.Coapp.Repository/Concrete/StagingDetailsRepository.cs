@@ -266,7 +266,7 @@ namespace Infin8.Coapp.Repository
                                         on master.Member_Id equals mem.mem_id
                                     where master.Created_Date == createdDate &&
                                           master.Staging_Status == stagingStatus &&
-                                          master.BrCode == brCode &&
+                                          master.BrCode == brCode && details.BrCode == brCode && mem.brcode == brCode &&
                                           master.Member_Id == memId
                                     select new AccountTransactionVM
                                     {
@@ -283,6 +283,9 @@ namespace Infin8.Coapp.Repository
                                         PaymentAmount = details.Payment_Amount,
                                         CashAdjId = details.Cash_Or_Adjustment,
                                         AccountName = account.Acc_Name,
+                                        Narration = details.Module_Name,
+                                        IsCancellationAdjustment = details.Related_Account_Id == MemberDepositPaymentVM.AccountId
+                                            && EF.Functions.JsonContains(details.Related_Account_Data!, """{"Payment":{"Mode":"adjustment"}}"""),
                                         ChequeNo = details.Cheque_No,
                                         ChequeDate = details.Cheque_Date,
                                         IssueBankName = details.Issue_Bank_Name,
@@ -365,6 +368,9 @@ namespace Infin8.Coapp.Repository
                                         PaymentAmount = details.Payment_Amount,
                                         CashAdjId = details.Cash_Or_Adjustment,
                                         AccountName = account.Acc_Name,
+                                        Narration = details.Module_Name,
+                                        IsCancellationAdjustment = details.Related_Account_Id == MemberDepositPaymentVM.AccountId
+                                            && EF.Functions.JsonContains(details.Related_Account_Data!, """{"Payment":{"Mode":"adjustment"}}"""),
                                         ChequeNo = details.Cheque_No,
                                         ChequeDate = details.Cheque_Date,
                                         IssueBankName = details.Issue_Bank_Name,
@@ -609,32 +615,14 @@ namespace Infin8.Coapp.Repository
             return await Task.FromResult(resultCount);
         }
 
-        public async Task<bool> MakeStagingDetails(decimal stagingId)
+        public async Task<(Staging_Master? Master, List<Staging_Details> Rows)> GetDraftAsync(decimal stagingId, string branch)
         {
-            bool result = false;
-            List < Staging_Details > stagingDetails = new();
-            try
-            {
-                var  query = await CSISContext.Staging_Details
-                .Where(x => x.Staging_Id == stagingId && x.Staging_Status == "I")
+            var master = await CSISContext.Staging_Master.AsTracking().SingleOrDefaultAsync(m =>
+                m.Staging_Id == stagingId && m.BrCode == branch && m.Staging_Status == "I");
+            var rows = await CSISContext.Staging_Details.AsTracking()
+                .Where(d => d.Staging_Id == stagingId && d.BrCode == branch && d.Staging_Status == "I")
                 .ToListAsync();
-                if(query != null && query.Any())
-                {
-                    stagingDetails = query.ToList();
-                    foreach (var item in stagingDetails)
-                    {
-                        item.Staging_Status = "M";
-                        //item.Checked_Date = DateTime.Now;
-                        await CSISContext.SaveChangesAsync();
-                    }
-                    result = true;
-                }
-            }
-            catch (Exception)
-            {
-                result = false;
-            }
-            return result;
+            return (master, rows);
         }
 
         public async Task<bool> CheckerStateStaging(decimal stagingId, decimal vocId, decimal checkerBy, string stagingStatus)

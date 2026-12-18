@@ -1,4 +1,4 @@
-﻿@page "/member-transactions"
+@page "/member-transactions"
 @using System.Linq
 @inject IJSRuntime JSRuntime
 @using Infin8.Coapp.Dto
@@ -9,6 +9,7 @@
 @using System.Text.Json
 @using System.Text.Json.Serialization
 @using Infin8.Coapp.Utility
+@using Infin8.Coapp.Utility.Enums
 @using System.Reflection
 @* @rendermode @(new InteractiveServerRenderMode(prerender: true)) *@
 
@@ -123,7 +124,7 @@
                                     <InputSelect class="form-select shadow-none" @bind-Value="transaction.Account_Id"
                                                  @bind-Value:after="handlerShowAccountModal">
                                         <option value="0">--Select Account Name--</option>
-                                        @foreach (var account in accountItems)
+                                        @foreach (var account in accountItems.Where(AvailableAccount))
                                         {
                                             <option value="@account.Value">@account.Text</option>
                                         }
@@ -259,10 +260,21 @@
                                             <td>@account.ReceiptAmount</td>
                                             <td>@account.PaymentAmount</td>
                                             <td>
-                                                <button type="button" class="btn btn-sm btn-primary" @onclick="() => ViewAccount(account)">
-                                                    <i class="oi oi-eye"></i>
-                                                    View
-                                                </button>
+                                                @if (account.LedId > 0 && AdjustmentCancellation != null)
+                                                {
+                                                    <span>@account.Narration · @account.LedId</span>
+                                                    @if (account.AccountId == 11)
+                                                    {
+                                                        <div>@account.IssueBankName · @account.ChequeNo · @account.ChequeDate?.ToString("dd MMM yyyy")</div>
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => ViewAccount(account)">
+                                                        <i class="oi oi-eye"></i>
+                                                        View
+                                                    </button>
+                                                }
                                                 <button type="button" class="btn btn-sm btn-danger" @onclick="() => RemoveAccountRow(account)">
                                                     <i class="oi oi-trash"></i>
                                                     Delete
@@ -274,10 +286,18 @@
                                 <tfoot>
                                     <tr class="table-info">
                                         <th>Total</th>
-                                        <th>@transactionAccountsList.Sum(a => a.ReceiptAmount)</th>
-                                        <th>@transactionAccountsList.Sum(a => a.PaymentAmount)</th>
+                                        <th>@ReceiptTotal.ToString("N2")</th>
+                                        <th>@PaymentTotal.ToString("N2")</th>
                                         <th></th>
                                     </tr>
+                                    @if (AdjustmentCancellation != null)
+                                    {
+                                        var difference = PaymentTotal - ReceiptTotal;
+                                        <tr><td colspan="4" role="status">
+                                            @(difference == 0 ? "Receipts and payments tally."
+                                                : $"Add ₹{Math.Abs(difference):N2} in {(difference > 0 ? "receipts" : "payments")} to balance this adjustment.")
+                                        </td></tr>
+                                    }
                                 </tfoot>
                             </table>
                         </div>
@@ -290,7 +310,7 @@
         <div class="row">
             <div class="col-12 text-end">
                 <button type="button" class="btn btn-secondary me-2" disabled="@(!_isDataLoaded)" @onclick="ResetForm">Reset</button>
-                <button type="submit" class="btn btn-success">Make Transaction</button>
+                <button type="submit" class="btn btn-success" disabled="@(AdjustmentCancellation != null && ReceiptTotal != PaymentTotal)">Make Transaction</button>
                 @* @onclick="SaveTransaction" *@
             </div>
         </div>
@@ -367,6 +387,13 @@
     bool isDdlCashAdjustmentDisable = false;
 
     private List<AccountTransactionVM> transactionAccountsList = new();
+    private AccountTransactionVM? AdjustmentCancellation => transactionAccountsList.FirstOrDefault(a => a.IsCancellationAdjustment);
+    private decimal ReceiptTotal => transactionAccountsList.Sum(a => (decimal)a.ReceiptAmount);
+    private decimal PaymentTotal => transactionAccountsList.Sum(a => (decimal)a.PaymentAmount);
+
+    private bool AvailableAccount(DropdownItem account) =>
+        isEcsMemberTransactions || account.Value != MemberDepositPaymentVM.AccountId.ToString();
+
     private List<DropdownItem> accountItems = new();
     private List<DropdownItem> ledgerNameItems = new();
 
@@ -393,7 +420,6 @@
     private DtoTermDepositFixedDepositLoan FDLoan = new();
     private DtoTermDepositLoanRecovery FDLoanRecovery = new();
     private DtoLedgerBalance LedgerBalance = new();
-    private DtoDividendPayment DividendPayment = new();
     private LockerRentReceiptDto LockerRentReceipt = new();
     #endregion
 
@@ -403,6 +429,7 @@
     #endregion
 
     private bool _isDataLoaded = false;
+    private bool isEcsMemberTransactions;
     // protected override async Task OnInitializedAsync()
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -411,6 +438,7 @@
         {
             var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
             brCode = userInfoDto.BrCode!;
+            isEcsMemberTransactions = userInfoDto.SocietyType.ToInstitutionType() == InstitutionType.ECS;
             transaction.Transaction_Date = userInfoDto.CurrentDate;
             transaction.Cheque_Date = userInfoDto.CurrentDate;
             transaction.Yr_Id = userInfoDto.YrId;
@@ -610,23 +638,19 @@
     private async Task handlerSelectAccount2()
     {
         isComponentLoaded = false;
-        // StateHasChanged();
+        if (AdjustmentCancellation != null) ClearAdjustmentEntry();
+        accountItems.Clear();
         if (transaction.Cash_Adjustment == 0)
         {
             await JSRuntime.InvokeVoidAsync("alert", "Please select Cash/Adjustment first");
             transaction.Account_Id = 0;
             return;
         }
-        if (transaction.Receipt_Payment == 1)
-        {
-            var receiptAccoutNames = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Transaction/GetAccountNames/R/M");
-            if (receiptAccoutNames != null) accountItems = receiptAccoutNames;
-        }
-        if (transaction.Receipt_Payment == 2)
-        {
-            var paymentAccountNames = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Transaction/GetAccountNames/P/M");
-            if (paymentAccountNames != null) accountItems = paymentAccountNames;
-        }
+        var side = transaction.Receipt_Payment;
+        if (side is not (1 or 2)) return;
+        var code = side == 1 ? "R" : "P";
+        var accounts = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/Transaction/GetAccountNames/{code}/M");
+        if (transaction.Receipt_Payment == side) accountItems = accounts ?? [];
         StateHasChanged();
     }
 
@@ -670,6 +694,17 @@
             // StateHasChanged();
             return;
         }
+        if (AdjustmentCancellation is { } cancellation)
+        {
+            isDdlLedger = isLedgerSection = isBankAccount = false;
+            if (transaction.Account_Id == MemberDepositPaymentVM.AccountId)
+            {
+                ClearAdjustmentEntry();
+                await ViewAccount(cancellation);
+                return;
+            }
+        }
+
         /// verify if the member has already transacted but not verified or rejected
         string accountName = accountItems.FirstOrDefault(a => a.Value == transaction.Account_Id.ToString())?.Text ?? string.Empty;
         try
@@ -814,8 +849,38 @@
             return;
         }
 
+        if (isEcsMemberTransactions && transaction.Account_Id == MemberDepositPaymentVM.AccountId)
+        {
+            currentComponent = typeof(Infin8.Coapp.UI.Client.Components.Member.Member_Deposit_Payment);
+            parameters = new Dictionary<string, object>
+            {
+                { "MemberId", transaction.Member_Id },
+                { "CashOrAdjustment", transaction.Cash_Adjustment },
+                { "OnClose", EventCallback.Factory.Create(this, CloseMemberSettlement) },
+                { "OnInitiated", EventCallback.Factory.Create<(decimal, DateTime, decimal)>(this, MemberSettlementInitiated) }
+            };
+            isComponentLoaded = true;
+            isLedgerSection = false;
+            isBankAccount = false;
+            isTransactionSection = false;
+            return;
+        }
         ledgerNameItems = await GetLedgerNameList();
-        // StateHasChanged();
+        if (AdjustmentCancellation != null)
+        {
+            transaction.Ledger_Id = 0;
+            transaction.Ledger_Entry = transaction.Ledger_Balance = 0;
+            transaction.Cheque_Date = transaction.Transaction_Date;
+            if (!isComponent(transaction.Account_Id) && ledgerNameItems.Count == 0)
+            {
+                var message = transaction.Account_Id == 3
+                    ? "No member creditor ledger is mapped. To keep the balance in a sundry creditor ledger, choose Receipt and Ledger Entry."
+                    : "No ledgers are configured for this account in this branch.";
+                ClearAdjustmentEntry();
+                await JSRuntime.InvokeVoidAsync("alert", message);
+                return;
+            }
+        }
         await GetComponentName(transaction.Account_Id);
         isDdlLedger = false;
         // StateHasChanged();
@@ -1020,8 +1085,20 @@
     }
     #endregion
 
+    private void ClearAdjustmentEntry()
+    {
+        transaction.Account_Id = 0;
+        transaction.Ledger_Id = 0;
+        transaction.Ledger_Balance = transaction.Ledger_Entry = 0;
+        transaction.Cheque_No = transaction.Issue_Bank = "";
+        transaction.Cheque_Date = transaction.Transaction_Date;
+        isDdlLedger = isLedgerSection = isBankAccount = false;
+        errorMessage = "";
+    }
+
     private async Task AddAccount()
     {
+        errorMessage = "";
         if (!ValidateAddAccount()) return;
         string status = "";
         double receipt = 0, payment = 0;
@@ -1118,7 +1195,21 @@
             Transaction_Type = "Member Transaction"
 
         };
-        var response = await _httpClient.PostAsJsonAsync<DtoStaging_Details>($"api/Staging/AddStaging", stagingDetails);
+        var adjustment = AdjustmentCancellation;
+        var path = adjustment == null ? "api/Staging/AddStaging" : $"api/member-deposit-payment/adjustment/{adjustment.Staging_Id}";
+        using var response = await _httpClient.PostAsJsonAsync(path, stagingDetails);
+        if (!response.IsSuccessStatusCode)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", adjustment == null ? "Unable to add the account."
+                : await response.Content.ReadAsStringAsync());
+            return;
+        }
+        if (adjustment != null)
+        {
+            ClearAdjustmentEntry();
+            await UpdateTransactionsFromStaging("I", brCode);
+            return;
+        }
 
         transaction.Ledger_Id = 0;
         transaction.Account_Id = 0;
@@ -2114,6 +2205,13 @@
 
     private async Task GetViewComponentName(AccountTransactionVM account)
     {
+        if (account.AccountId == MemberDepositPaymentVM.AccountId)
+        {
+            viewComponent = typeof(Infin8.Coapp.UI.Client.Components.Member.Member_Deposit_Payment);
+            parameters = new Dictionary<string, object> { { "StagingId", account.Staging_Id } };
+            showModal = true;
+            return;
+        }
         string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
         try
         {
@@ -2403,8 +2501,10 @@
 
     private async Task RemoveAccountRow(AccountTransactionVM account)
     {
+        if (account.IsCancellationAdjustment && transactionAccountsList.Count > 1
+            && !await JSRuntime.InvokeAsync<bool>("confirm", "Remove this cancellation and all its adjustment entries?")) return;
         await DeleteTransactedAccount(account.Staging_Id, account.AccountId, account.LedId, brCode);
-        // transactionAccountsList.Remove(account);
+        if (AdjustmentCancellation != null) ClearAdjustmentEntry();
         await UpdateJLRecoveryTransactionFromStaging("I");
     }
 
@@ -2576,6 +2676,8 @@
         try
         {
             var response = await _httpClient.DeleteAsync($"api/Staging/DeleteStaging/{stagingId}/{relatedAccountId}/{ledgerId}/{brCode}");
+            if (!response.IsSuccessStatusCode && AdjustmentCancellation != null)
+                await JSRuntime.InvokeVoidAsync("alert", await response.Content.ReadAsStringAsync());
 
             if (response.IsSuccessStatusCode)
             {
@@ -2659,16 +2761,22 @@
             return;
         }
 
-        if (!transactionAccountsList.Any(a => a.ReceiptAmount > 0 || a.PaymentAmount > 0))
+        var settlementOnly = isEcsMemberTransactions && transactionAccountsList.Count == 1
+            && transactionAccountsList[0].AccountId == MemberDepositPaymentVM.AccountId;
+        if (!settlementOnly && !transactionAccountsList.Any(a => a.ReceiptAmount > 0 || a.PaymentAmount > 0))
         {
             await JSRuntime.InvokeVoidAsync("alert", "Please add at least one account with amount");
             return;
         }
-        if (transaction.Cash_Adjustment == 2)
+        if (AdjustmentCancellation is { } cancellation && transactionAccountsList.Any(a => a.Staging_Id != cancellation.Staging_Id))
         {
-            double receipt = transactionAccountsList.Sum(x => x.AdjustmentReceipt);
-            double payment = transactionAccountsList.Sum(x => x.AdjustmentPaymnet);
-            if (receipt != payment)
+            await JSRuntime.InvokeVoidAsync("alert", "Reload the member and resolve the other pending transaction.");
+            return;
+        }
+        // Only a direct bank payout supplies its own balancing credit at approval.
+        if (transaction.Cash_Adjustment == 2 && (!settlementOnly || AdjustmentCancellation != null))
+        {
+            if (ReceiptTotal != PaymentTotal)
             {
                 await JSRuntime.InvokeVoidAsync("alert", "Adjustment receipt amount does not tally with adjustment payment amount");
                 return;
@@ -2681,7 +2789,7 @@
             await JSRuntime.InvokeVoidAsync("alert", "The cash balance is unavailable. Reload the balance before making this payment.");
             return;
         }
-        if (cashBalanceStatus == null && transaction.Cash_Led_Balance + cashReceipt - cashPayment < 0)
+        if (AdjustmentCancellation == null && cashBalanceStatus == null && transaction.Cash_Led_Balance + cashReceipt - cashPayment < 0)
         {
             await JSRuntime.InvokeVoidAsync("alert", "Cash payment excees the cash balance");
             return;
@@ -2700,7 +2808,9 @@
             }
             else
             {
-                await JSRuntime.InvokeVoidAsync("alert", "Making of Transaction failed!");
+                var message = await response.Content.ReadAsStringAsync();
+                await JSRuntime.InvokeVoidAsync("alert", string.IsNullOrWhiteSpace(message) ? "Making of Transaction failed!" : message);
+                return;
             }
 
         }
@@ -2898,6 +3008,35 @@
         isLedgerSection = false;
         isTransactionSection = true;
         transaction.Account_Id = 0;
+    }
+
+    private void CloseMemberSettlement()
+    {
+        transaction.Account_Id = 0;
+        isComponentLoaded = false;
+        isTransactionSection = true;
+    }
+
+    private async Task MemberSettlementInitiated((decimal MemberId, DateTime Date, decimal StagingId) initiated)
+    {
+        if (transaction.Member_Id != initiated.MemberId) return;
+        transaction.Transaction_Date = initiated.Date;
+        CloseMemberSettlement();
+        await UpdateTransactionsFromStaging("I", brCode);
+        var row = transactionAccountsList.FirstOrDefault(a => a.Staging_Id == initiated.StagingId
+            && a.Member_Id == initiated.MemberId && a.AccountId == MemberDepositPaymentVM.AccountId);
+        if (row == null)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", "Cancellation was initiated. Reload the member to see the staged amounts before submitting.");
+            return;
+        }
+        transaction.Cash_Adjustment = row.CashAdjId;
+        if (row.IsCancellationAdjustment)
+        {
+            ClearAdjustmentEntry();
+            transaction.Receipt_Payment = 0;
+            accountItems.Clear();
+        }
     }
 
     private void CloseRDRefundComponent(bool closeSignalFromChild)
@@ -3883,56 +4022,26 @@
         }
     }
 
-    private void DividendPaymentInitiate(DtoDividendPayment initiate)
+    private async Task DividendPaymentInitiate(DtoDividendPayment payment)
     {
-        DividendPayment = new();
-        int payable = initiate.DivideneList!.Sum(x => x.IntCalc_Amt) - initiate.DivideneList!.Sum(x => x.IntPaid_Amt);
-        int paid = initiate.DivideneList!.Sum(x => x.Dividend_Paid);
+        if (payment.Mem_Id != transaction.Member_Id || payment.Transaction_Date != transaction.Transaction_Date)
+            return;
 
-        DividendPayment.Mem_Id = initiate.Mem_Id;
-        DividendPayment.Member_No = initiate.Member_No;
-        DividendPayment.Member_Name = initiate.Member_Name;
-        DividendPayment.Transaction_Date = initiate.Transaction_Date;
-        DividendPayment.DividendPayable = initiate.DividendPayable;
-        DividendPayment.DividendPaid = initiate.DividendPaid;
-        DividendPayment.DivideneList = new();
-        DividendPayment.DivideneList = initiate.DivideneList;
-        DividendPayment.BrCode = brCode;
-        DividendPayment.Created_By = createdBy;
-
-        UpdateDividendPaymentTransaction();
         isComponentLoaded = false;
         isLedgerSection = false;
         isTransactionSection = true;
         transaction.Account_Id = 0;
-    }
 
-    private void UpdateDividendPaymentTransaction()
-    {
-        string accountName = AllAccountTransaction.Where(x => x.Acc_Id == transaction.Account_Id).Select(x => x.Acc_Name!).First();
-        string status = AllAccountTransaction.Where(x => x.Acc_Id == transaction.Account_Id).Select(x => x.Acc_Status!).First();
-
-        AccountTransactionVM trn = new()
+        // AddStaging returns no ID. Use the persisted rows for Make Transaction.
+        transactionAccountsList.Clear();
+        await UpdateTransactionsFromStaging("I", brCode);
+        if (!transactionAccountsList.Any(row => row.AccountId == payment.AccountId
+            && row.Member_Id == payment.Mem_Id && row.Created_By == payment.Created_By && row.Staging_Id > 0)
+            || transactionAccountsList.Select(row => row.Staging_Id).Distinct().Count() != 1)
         {
-            CashAdjId = transaction.Cash_Adjustment,
-            LedId = 0,
-            AccountId = transaction.Account_Id,
-            AccountName = accountName,
-            ReceiptAmount = 0,
-            PaymentAmount = DividendPayment.DividendPaid,
-            ChequeNo = string.Empty,
-            ChequeDate = null,
-            IssueBankName = string.Empty,
-            Status = status,
-            Member_Id = transaction.Member_Id,
-            Member_No = transaction.Member_No,
-            PerNo = string.Empty,
-            Member_Name = transaction.Member_Name,
-            CashReceipt = 0,
-            CashPayment = transaction.Cash_Adjustment == 1 ? DividendPayment.DividendPaid : 0,
-        };
-        transactionAccountsList.Add(trn);
-        transaction.Account_Id = 0;
+            transactionAccountsList.Clear();
+            await JSRuntime.InvokeVoidAsync("alert", "Dividend payment was initiated. Reload the member to verify the staged amounts before submitting.");
+        }
     }
     #endregion
 

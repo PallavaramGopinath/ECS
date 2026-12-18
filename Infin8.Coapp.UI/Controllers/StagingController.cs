@@ -25,13 +25,15 @@ namespace Infin8.Coapp.UI.Controllers
         readonly IStagingMasterHandler _stagingMasterHandler;
         readonly IStagingDetailsHandler _stagingDetailsHandler;
         readonly ITransactionsHandler _transactionsHandler;
+        readonly MemberDepositPaymentHandler _memberDepositPayment;
         
         public StagingController(IStagingMasterHandler stagingMasterHandler, IStagingDetailsHandler stagingDetailsHandler,
-            ITransactionsHandler transactionsHandler)
+            ITransactionsHandler transactionsHandler, MemberDepositPaymentHandler memberDepositPayment)
         {
             //_stagingMasterHandler = stagingMasterHandler;
             _stagingDetailsHandler = stagingDetailsHandler;
             _transactionsHandler = transactionsHandler;
+            _memberDepositPayment = memberDepositPayment;
             _stagingMasterHandler = stagingMasterHandler;
         }
 
@@ -39,14 +41,21 @@ namespace Infin8.Coapp.UI.Controllers
         [Route("AddStaging")]
         public async Task<ActionResult> AddStagingDetail([FromBody] DtoStaging_Details stagingDetails)
         {
-            var result = await _stagingDetailsHandler.AddStagingDetails(stagingDetails);
-            if (result) return Ok();
-            else return BadRequest();
+            if (stagingDetails.Related_Account_Id == MemberDepositPaymentVM.AccountId)
+                return BadRequest("Initiate the cancellation from Member Deposit Payment.");
+            try
+            {
+                var result = await _stagingDetailsHandler.AddStagingDetails(stagingDetails, this.GetUserInfoDto());
+                return result ? Ok() : BadRequest();
+            }
+            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
         }
         [HttpPost]
         [Route("AddStagingForAccounting")]
         public async Task<ActionResult> AddStagingDetailForAccounting([FromBody] List<Staging_Details> stagingDetails)
         {
+            if (stagingDetails.Any(line => line.Related_Account_Id == MemberDepositPaymentVM.AccountId))
+                return BadRequest("Initiate the cancellation from Member Deposit Payment.");
             var result = await _stagingDetailsHandler.AddStagingForAccountTransaction(stagingDetails);
             if (result) return Ok();
             else return BadRequest();
@@ -152,6 +161,22 @@ namespace Infin8.Coapp.UI.Controllers
         [Route("DeleteStaging/{stagingId:decimal}/{relatedAccountId:int}/{ledgerId:decimal}/{brCode}")]
         public async Task<ActionResult<bool>> DeleteStaging(decimal stagingId, int relatedAccountId, decimal ledgerId, string brCode)
         {
+            if (relatedAccountId == MemberDepositPaymentVM.AccountId)
+                return await MoveMemberSettlement(stagingId, "I", "R", "Maker");
+            var user = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode) || user.BrCode != brCode) return Forbid();
+            if (await _memberDepositPayment.IsSettlementAsync(stagingId, brCode))
+            {
+                var admin = User.IsInRole("Admin");
+                if (!admin && !User.IsInRole("Maker")) return Forbid();
+                try
+                {
+                    await _memberDepositPayment.EditAdjustmentAsync(stagingId, brCode, user.UserId, admin,
+                        relatedAccountId, ledgerId, null);
+                    return Ok(true);
+                }
+                catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+            }
             var result = await _stagingDetailsHandler.DeleteStagingDetailsByStagingId(stagingId, relatedAccountId, ledgerId, brCode);
             return Ok(result);
         }
@@ -179,8 +204,16 @@ namespace Infin8.Coapp.UI.Controllers
         [Route("MakeStaging")]
         public async Task<ActionResult<bool>> MakeStagingDetails([FromBody] decimal stagingId)
         {
-            var result = await _stagingDetailsHandler.MakeStagingDetails(stagingId);
-            return Ok(result);
+            var branch = this.GetUserInfoDto().BrCode;
+            if (string.IsNullOrWhiteSpace(branch)) return Forbid();
+            if (await _memberDepositPayment.IsSettlementAsync(stagingId, branch))
+                return await MoveMemberSettlement(stagingId, "I", "M", "Maker");
+            try
+            {
+                return await _stagingDetailsHandler.MakeStagingDetails(stagingId, branch)
+                    ? Ok(true) : BadRequest("This transaction is no longer available for submission.");
+            }
+            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
         }
 
         [HttpPost]
@@ -189,8 +222,19 @@ namespace Infin8.Coapp.UI.Controllers
         public async Task<ActionResult<DtoVoucher>> ApproveStaging([FromBody] decimal stagingId)
         {
             var userInfoDto = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(userInfoDto.BrCode)) return Forbid();
+            if (await _memberDepositPayment.IsSettlementAsync(stagingId, userInfoDto.BrCode))
+            {
+                try
+                {
+                    return Ok(await _memberDepositPayment.ApproveAsync(stagingId, userInfoDto.BrCode,
+                        userInfoDto.UserId, User.IsInRole("Admin")));
+                }
+                catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+            }
+
             var staging = await _stagingMasterHandler.GetStagingMasterById(stagingId);
-            if (string.IsNullOrWhiteSpace(userInfoDto.BrCode) || staging.BrCode != userInfoDto.BrCode || staging.Staging_Status != "M")
+            if (staging.BrCode != userInfoDto.BrCode || staging.Staging_Status != "M")
                 return BadRequest("This transaction is no longer pending approval in your branch.");
 
             var voucher = staging.Type?.Trim() switch
@@ -226,6 +270,12 @@ namespace Infin8.Coapp.UI.Controllers
         public async Task<ActionResult<bool>> RejectStaging([FromBody] decimal stagingId)
         {
             var userInfoDto = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(userInfoDto.BrCode)) return Forbid();
+            if (await _memberDepositPayment.IsSettlementAsync(stagingId, userInfoDto.BrCode))
+                return await MoveMemberSettlement(stagingId, "M", "R", "Checker");
+            var staging = await _stagingMasterHandler.GetStagingMasterById(stagingId);
+            if (staging.BrCode != userInfoDto.BrCode) return Forbid();
+
             var checkedBy = userInfoDto.UserId;
             var yrId = userInfoDto.YrId;
             var result = await _transactionsHandler.RejectTransaction(stagingId, checkedBy);
@@ -233,6 +283,15 @@ namespace Infin8.Coapp.UI.Controllers
             else return BadRequest("Failed to reject staging");
         }
 
+
+        private async Task<ActionResult<bool>> MoveMemberSettlement(decimal stagingId, string from, string to, string role)
+        {
+            var user = this.GetUserInfoDto();
+            var admin = User.IsInRole("Admin");
+            if (string.IsNullOrWhiteSpace(user.BrCode) || (!admin && !User.IsInRole(role))) return Forbid();
+            try { return Ok(await _memberDepositPayment.MoveAsync(stagingId, user.BrCode, user.UserId, admin, from, to)); }
+            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+        }
 
         [HttpGet]
         [Route("GetStagingMasterById/{stagingId:decimal}")]

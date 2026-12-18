@@ -19,30 +19,14 @@ namespace Infin8.Coapp.Repository
 
         }
 
-        public async Task<List<DropdownItem>> GetTransactionAccounts(string accountStatus, string accountBelongTo)
-        {
-            List<DropdownItem> trnList = new List<DropdownItem>();
-            var accTypes = new List<string> { "C", accountStatus };
-            var belongsToList = new List<string> { "B", accountBelongTo };
-            try
-            {
-                trnList = await CSISContext.Account_Transactions
-                .Where(a => !a.Acc_Delete &&
-                            accTypes.Contains(a.Acc_Type) &&
-                            belongsToList.Contains(a.Acc_BelongsTo))
-                .Select(a => new DropdownItem
-                {
-                    Value = a.Acc_Id.ToString(),
-                    Text = a.Acc_Name
-                })
+        internal static IQueryable<Account_Transactions> TransactionAccounts(CSISContext db, string side, string owner) =>
+            db.Account_Transactions.Where(a => !a.Acc_Delete && (a.Acc_Type == "C" || a.Acc_Type == side)
+                && (a.Acc_BelongsTo == "B" || a.Acc_BelongsTo == owner));
+
+        public Task<List<DropdownItem>> GetTransactionAccounts(string accountStatus, string accountBelongTo) =>
+            TransactionAccounts(CSISContext, accountStatus, accountBelongTo)
+                .Select(a => new DropdownItem { Value = a.Acc_Id.ToString(), Text = a.Acc_Name })
                 .ToListAsync();
-            }
-            catch (Exception)
-            {
-                throw;
-            }
-            return trnList;
-        }
 
         public async Task<List<DtoAccount_Transactions>> GetAllAccountsTransactions()
         {
@@ -90,7 +74,7 @@ namespace Infin8.Coapp.Repository
                                     join led in CSISContext.Fin_Ledger
                                       on map.Led_Id equals led.Led_Id
                                     where map.Sus_Type == suspeneType
-                                    && map.BrCode == brCode
+                                    && map.BrCode == brCode && led.BrCode == brCode && !led.Led_Delete
                                     select new DropdownItem
                                     {
                                         Value = map.Led_Id.ToString(),
@@ -113,7 +97,7 @@ namespace Infin8.Coapp.Repository
                 var result = await (from map in CSISContext.Map_General
                                     join led in CSISContext.Fin_Ledger
                                     on map.ShareCapital_Led_Id equals led.Led_Id
-                                    where map.BrCode == brCode
+                                    where map.BrCode == brCode && led.BrCode == brCode && !led.Led_Delete
                                     select new DropdownItem
                                     {
                                         Value = map.ShareCapital_Led_Id.ToString(),
@@ -136,7 +120,7 @@ namespace Infin8.Coapp.Repository
                 var result = await (from map in CSISContext.Map_Banks
                                     join led in CSISContext.Fin_Ledger
                                     on map.Led_Id equals led.Led_Id
-                                    where map.BrCode == brCode
+                                    where map.BrCode == brCode && led.BrCode == brCode && !led.Led_Delete
                                     select new DropdownItem
                                     {
                                         Value = map.Led_Id.ToString(),
@@ -157,9 +141,9 @@ namespace Infin8.Coapp.Repository
             try
             {
                 var result = await CSISContext.Fin_Ledger
-                .Where(fl => fl.Led_Delete == false &&
-                       !CSISContext.Map_General.Select(m => m.Cash_Led_Id)
-                            .Union(CSISContext.Map_Banks.Select(m => m.Led_Id))
+                .Where(fl => fl.BrCode == brCode && !fl.Led_Delete &&
+                       !CSISContext.Map_General.Where(m => m.BrCode == brCode).Select(m => m.Cash_Led_Id)
+                            .Union(CSISContext.Map_Banks.Where(m => m.BrCode == brCode).Select(m => m.Led_Id))
                             .Contains(fl.Led_Id))
                 .Select(fl => new DropdownItem
                 {

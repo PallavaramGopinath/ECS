@@ -60,9 +60,9 @@ namespace Infin8.Coapp.BusinessLogic
             return await _unitOfWork.MemTrn.GetMemberTrnBalanceList(MemId, TrnType, brCode);
         }
 
-        public async Task<List<DividendOrIntOnTDPaymentVM>> GetDividendPayableListAsync(decimal memId, DateTime asOnDate, string brCode)
+        public async Task<List<DividendOrIntOnTDPaymentVM>> GetDividendPayableListAsync(decimal memId, DateTime asOnDate, string brCode, bool postedOnly = false)
         {
-            return await _unitOfWork.MemTrn.GetDividendPayableListAsync(memId, asOnDate, brCode);
+            return await _unitOfWork.MemTrn.GetDividendPayableListAsync(memId, asOnDate, brCode, postedOnly);
         }
 
     }

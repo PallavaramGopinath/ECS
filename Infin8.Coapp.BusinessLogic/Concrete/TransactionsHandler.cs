@@ -1,4 +1,5 @@
-﻿using Infin8.Coapp.Dto;
+﻿using Infin8.Coapp.Utility.Enums;
+using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
 using Infin8.Coapp.Utility;
@@ -83,8 +84,6 @@ namespace Infin8.Coapp.BusinessLogic
             List<DtoVoucherTrn > dtoVoucherTrns = new List<DtoVoucherTrn>();
             int cashOrAdj = 0;
             string brCode = "";
-            string Status = "";
-            string Narration = "";
             decimal vocId = 0, Transacted_Member_Id = 0;
             string Transacted_MemNo = "";
             string Transacted_MemName = "";
@@ -95,16 +94,6 @@ namespace Infin8.Coapp.BusinessLogic
             DtoTransactionRptPmtNos rptPmtNo = new();
             List<Fin_Voucher_Trn> finVoucherTrns = new();
             Fin_Voucher_Trn vocTrn = new();
-            List<Loan_Trn> loanTrnList = new();
-            List<Mem_Trn>memberTrnList = new();
-            List<Fin_Voucher_Bank> finVocBankList = new();
-            List<TermDeposit_Trn> termDepositTrnList = new();
-            int rdReceiptLines = 0;   // spec 14 §7.3: one RD Receipt line per voucher
-            int rdCreateLines = 0;    // spec 15 §8: one RD New Account line per voucher
-            int rdRefundLines = 0;    // spec 16 §8 rule 9: one RD Refund line per voucher
-            int rdLoanLines = 0;      // spec 17 §8 rule 12: one Loan on RD line per voucher
-            int rdLoanReceiptLines = 0;   // spec 18 §8 rule 6: one RD Loan Receipt line per voucher
-            HashSet<decimal> closedAllotments = new();   // specs/lockers/02 §5.1: an allotment closes once per voucher
             try
             {
                 _unitOfWork.BeginTransaction();
@@ -113,6 +102,8 @@ namespace Infin8.Coapp.BusinessLogic
                 {
                     return voucherData!;
                 }
+                if (transactions.Any(line => line.Related_Account_Id == MemberDepositPaymentVM.AccountId))
+                    throw new EcsRecoveryException("This cancellation requires the Member Deposit Payment approval workflow.");
                 voucherData.brCode = transactions!.Select(x => x.BrCode).FirstOrDefault();
                 
                 foreach(var trn in transactions )
@@ -147,6 +138,16 @@ namespace Infin8.Coapp.BusinessLogic
 
                 //Checked_By = transactions.Select(x => x.Checked_By).First();
                 Transacted_Member_Id = transactions.Select(x => x.Transacted_Member_Id).First();
+                if (type == "Member Transaction" && Transacted_Member_Id > 0)
+                {
+                    await _unitOfWork.MemberDepositPayment.LockAsync(brCode);
+                    transactions = await _unitOfWork.TransactionsRepository.GetStagingDataByStagingId(stagingId);
+                    if (transactions.Count == 0)
+                        throw new EcsRecoveryException("This transaction is no longer pending approval.");
+                    if (transactions.Any(line => line.Related_Account_Id != 29) &&
+                        await _unitOfWork.MemberDepositPayment.HasApprovedAsync(Transacted_Member_Id, brCode))
+                        throw new EcsRecoveryException("This member's settlement is complete. Use Member Dividend Payment for any later dividend.");
+                }
                 var mem = await _unitOfWork.Members.GetMemberDetailsByMemIdAsync(Transacted_Member_Id);
                 if (mem != null)
                 {
@@ -210,6 +211,69 @@ namespace Infin8.Coapp.BusinessLogic
                     vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.Cash_Led_Id, 0, cashPayment, 1, Transacted_MemNo.Trim() + Transacted_MemName.Trim(), false, Checked_By, yrId, "C", "", Transacted_Member_Id, brCode, 0, 0, 0);
                     finVoucherTrns.Add(vocTrn);
                 }
+                var entries = await BuildAccountEntriesAsync(transactions, vocId, Checked_By, yrId, mapGeneral,
+                    Transacted_MemNo, Transacted_MemName);
+                finVoucherTrns.AddRange(entries.VoucherTrns);
+                if (entries.LoanTrns.Count > 0)
+                    result = await _unitOfWork.LoanTrn.AddLoanTrnListAsync(entries.LoanTrns);
+                // The repository assigns serials from the first member, type and ledger in each batch.
+                foreach (var group in entries.MemTrns.GroupBy(t => (t.Mem_Id, t.Trn_Type, t.Led_Id)))
+                    result = await _unitOfWork.MemTrn.AddMemTrnListAsync(group.ToList());
+                if (entries.RdTrns.Count > 0)
+                    result = await _unitOfWork.TermDepositTrn.AddTermDepositTrnListAsync(entries.RdTrns);
+                result = await _unitOfWork.FinVoucherTrn.AddFinVoucherTrnList(finVoucherTrns);
+                if (entries.BankRows.Count > 0)
+                    result = await _unitOfWork.FinVoucherBank.AddFinVoucherBankListAsync(entries.BankRows);
+                /// update staging_master with checked by and checked date
+                result = await _unitOfWork.StagingMaster.CheckerStateStaging(stagingId, vocId, Checked_By, "V");
+                result = await _unitOfWork.StagingDetails.CheckerStateStaging(stagingId, vocId, Checked_By, "V");
+                result = true;
+                _unitOfWork.Complete();
+                _unitOfWork.CommitTransaction();
+                voucherData.Voc_Id = vocId;
+                voucherData.Voc_Rpt_No = voc.Voc_Rpt_No;
+                voucherData.Voc_Pmt_No = voc.Voc_Pmt_No;
+            }
+            catch (Exception ex)
+            {
+                string er = ex.Message;
+                result = false;
+                voucherData = new();
+                // Only ECS recovery messages are meant for the Checker; everything else keeps the generic text.
+                if (ex is EcsRecoveryException) voucherData.Message = ex.Message;
+                _unitOfWork.RollBack();
+            }
+            return voucherData;
+        }
+
+        // The caller owns the transaction and voucher. A cancellation can include ordinary product
+        // components, which must run the same posting rules without creating a second voucher.
+        public async Task<EcsRecoverySavePosting> BuildAccountEntriesAsync(List<DtoTransaction> transactions,
+            decimal vocId, decimal Checked_By, decimal yrId, Map_General mapGeneral,
+            string Transacted_MemNo, string Transacted_MemName)
+        {
+            var entries = new EcsRecoverySavePosting();
+            var finVoucherTrns = entries.VoucherTrns;
+            var loanTrnList = entries.LoanTrns;
+            var memberTrnList = entries.MemTrns;
+            var termDepositTrnList = entries.RdTrns;
+            var finVocBankList = entries.BankRows;
+            var first = transactions.First();
+            var stagingId = first.Staging_Id;
+            var Transacted_Member_Id = first.Transacted_Member_Id;
+            var Transacted_Date = first.Transacted_Date;
+            var brCode = first.BrCode!;
+            var cashPayment = transactions.Sum(t => t.CashPayment_Amount);
+            bool result;
+            string Status, Narration = "";
+            Fin_Voucher_Trn vocTrn;
+            int rdReceiptLines = 0;   // spec 14 §7.3: one RD Receipt line per voucher
+            int rdCreateLines = 0;    // spec 15 §8: one RD New Account line per voucher
+            int rdRefundLines = 0;    // spec 16 §8 rule 9: one RD Refund line per voucher
+            int rdLoanLines = 0;      // spec 17 §8 rule 12: one Loan on RD line per voucher
+            int rdLoanReceiptLines = 0;   // spec 18 §8 rule 6: one RD Loan Receipt line per voucher
+            HashSet<decimal> closedAllotments = new();   // specs/lockers/02 §5.1: an allotment closes once per voucher
+            {
                 DtoOtherRelatedData otherRelatedData = new();
                 // Batch-fetch all transaction statuses upfront
                 var allAccIds = transactions.Select(t => t.Related_Account_Id).Distinct().ToList();
@@ -239,8 +303,19 @@ namespace Infin8.Coapp.BusinessLogic
                             #endregion
                             break;
                         case 3: /// Member Creditor
-                            break;
                         case 4: /// Member Debtor
+                            byte suspenseType = trns.Related_Account_Id == 3 ? (byte)2 : (byte)1;
+                            var suspenseLedgers = await _unitOfWork.TransactionsRepository.GetSuspenseLedgerItems(suspenseType, brCode);
+                            if (!suspenseLedgers.Any(l => l.Value == trns.Ledger_Id.ToString()))
+                                throw new EcsRecoveryException("The member suspense ledger is no longer mapped in this branch.");
+                            memberTrnList.Add(GetModalObject.GetMemTrnObject(suspenseType, trns.Account_Holder_Member_Id,
+                                trns.Ledger_Id, Transacted_Date, trns.Receipt_Amount, trns.Payment_Amount,
+                                false, false, vocId, Checked_By, yrId, 0, 0, null, 0, trns.Payment_Amount > 0 ? "P" : "R",
+                                0, 0, 0, brCode));
+                            finVoucherTrns.Add(GetModalObject.GetFinVoucherTrObject(vocId, trns.Ledger_Id,
+                                trns.Receipt_Amount, trns.Payment_Amount, trns.Cash_Or_Adjustment,
+                                $"{Transacted_MemNo} {Transacted_MemName}".Trim(), false, Checked_By, yrId, Status,
+                                "", trns.Account_Holder_Member_Id, brCode));
                             break;
                         case 5: /// Member Share capital
                             #region Member Share capital
@@ -407,7 +482,7 @@ namespace Infin8.Coapp.BusinessLogic
                             (result, newFDIdForRenewal, newFDNoForRenewal) = await _unitOfWork.TermDepositMaster.AddTermDepositMasterAsync(newFDForRenewal);
                             if (!result)
                             {
-                                return voucherData;
+                                throw new InvalidOperationException("Unable to create the term deposit.");
                             }
                             fdRenewalTrn = Utility.GetModalObject.GetTermDepositTrn(0, fdRenewal.Transaction_Date, newFDIdForRenewal, 0,
                                 fdRenewal.FixedDepositCreate.Deposit_Amount, fdRenewal.FixedDepositCreate.Maturity_Amount, 0, null, 0, 0, 0, null, 0, 0, 0, null, null, false, false,
@@ -699,7 +774,7 @@ namespace Infin8.Coapp.BusinessLogic
                             (result, newTDId, newTDNo) = await _unitOfWork.TermDepositMaster.AddTermDepositMasterAsync(tdMasterNew);
                             if (!result)
                             {
-                                return voucherData;
+                                throw new InvalidOperationException("Unable to create the term deposit.");
                             }
                             tdTrnNew = Utility.GetModalObject.GetTermDepositTrn(0, newFD.Common.Account_Opendate, newTDId, 0,
                                 newFD.Deposit_Amount, newFD.Maturity_Amount, 0, null, 0, 0, 0, null, 0, 0, 0, null, null, false, false,
@@ -890,7 +965,20 @@ namespace Infin8.Coapp.BusinessLogic
                             decimal dividendLedId = await _unitOfWork.MapGeneral.GetDividendLedIdAsync(brCode);
                             dividendPmt = Utility.JsonbObject.ConvertFromJsonForDividendPayment(trns.Related_Account_Data!);
                             Narration = dividendPmt.Member_No + " " + dividendPmt.Member_Name;
-                            foreach (var div in dividendPmt.DivideneList!)
+                            var selectedDividends = dividendPmt.DivideneList ?? [];
+                            var dividendSociety = await _unitOfWork.General.GetSocietyData(brCode);
+                            if ((dividendSociety?.Bank_Type ?? 0).ToInstitutionType() == InstitutionType.ECS)
+                            {
+                                var currentDividends = await _unitOfWork.MemTrn.GetDividendPayableListAsync(
+                                    trns.Account_Holder_Member_Id, Transacted_Date, brCode, postedOnly: true);
+                                if (dividendPmt.Mem_Id != trns.Account_Holder_Member_Id || dividendPmt.Transaction_Date.Date != Transacted_Date.Date
+                                    || dividendPmt.DividendPaid <= 0 || dividendPmt.DividendPaid != trns.Payment_Amount
+                                    || selectedDividends.Sum(d => d.Dividend_Paid) != dividendPmt.DividendPaid
+                                    || selectedDividends.GroupBy(d => d.PbleMaster_Id).Any(g => g.Count() > 1 || g.First().Dividend_Paid < 0
+                                        || g.First().Dividend_Paid > (currentDividends.Find(d => d.PbleMaster_Id == g.Key)?.Int_Bal ?? 0)))
+                                    throw new EcsRecoveryException("The dividend payable changed. Reject this transaction and initiate it again.");
+                            }
+                            foreach (var div in selectedDividends.Where(d => d.Dividend_Paid > 0))
                             {
                                 dividend = Utility.GetModalObject.GetMemTrnObject(3, dividendPmt.Mem_Id, ledId, dividendPmt.Transaction_Date, 0, 0, false, false, vocId, Checked_By, yrId, 1, 0, null,div.Dividend_Paid, "P", div.PbleMaster_Id , 0, 0, brCode);
                                 dividendList.Add(dividend);
@@ -1372,7 +1460,7 @@ namespace Infin8.Coapp.BusinessLogic
                             (result, newTDId, newTDNo) = await _unitOfWork.TermDepositMaster.AddTermDepositMasterAsync(sdMaster);
                             if (!result)
                             {
-                                return voucherData;
+                                throw new InvalidOperationException("Unable to create the term deposit.");
                             }
                             sdTrn = Utility.GetModalObject.GetTermDepositTrn(0, trns.Transacted_Date, newTDId, 0,
                                 trns.Receipt_Amount, 0, 0, null, 0, 0, 0, null, 0, 0, 0, null, null, false, false,
@@ -1830,48 +1918,8 @@ namespace Infin8.Coapp.BusinessLogic
                             break;
                     }
                 }
-                /// Insert all the loan trn
-                if (loanTrnList != null && loanTrnList.Any())
-                {
-                    result = await _unitOfWork.LoanTrn.AddLoanTrnListAsync(loanTrnList);
-                }
-                /// Insert all the mem trn
-                if (memberTrnList != null && memberTrnList.Any())
-                {
-                    result = await _unitOfWork.MemTrn.AddMemTrnListAsync(memberTrnList);
-                }
-                /// Insert all the term deposit trn
-                if(termDepositTrnList != null && termDepositTrnList.Any())
-                {
-                    result = await _unitOfWork.TermDepositTrn.AddTermDepositTrnListAsync(termDepositTrnList);
-                }
-                /// Insert all the voucher transactions
-                result = await _unitOfWork.FinVoucherTrn.AddFinVoucherTrnList(finVoucherTrns);
-                /// Insert all bank transactions
-                if (finVocBankList != null && finVocBankList.Any())
-                {
-                    result = await _unitOfWork.FinVoucherBank.AddFinVoucherBankListAsync(finVocBankList);
-                }
-                /// update staging_master with checked by and checked date
-                result = await _unitOfWork.StagingMaster.CheckerStateStaging(stagingId, vocId, Checked_By, "V");
-                result = await _unitOfWork.StagingDetails.CheckerStateStaging(stagingId, vocId, Checked_By, "V");
-                result = true;
-                _unitOfWork.Complete();
-                _unitOfWork.CommitTransaction();
-                voucherData.Voc_Id = vocId;
-                voucherData.Voc_Rpt_No = voc.Voc_Rpt_No;
-                voucherData.Voc_Pmt_No = voc.Voc_Pmt_No;
             }
-            catch (Exception ex)
-            {
-                string er = ex.Message;
-                result = false;
-                voucherData = new();
-                // Only ECS recovery messages are meant for the Checker; everything else keeps the generic text.
-                if (ex is EcsRecoveryException) voucherData.Message = ex.Message;
-                _unitOfWork.RollBack();
-            }
-            return voucherData;
+            return entries;
         }
 
         private async Task<(bool result, List<Fin_Voucher_Trn> finVoucherTrns)> SaveJewelLoanDisbursement(DtoTransaction trns, int loanType, decimal vocId, decimal Checked_By,

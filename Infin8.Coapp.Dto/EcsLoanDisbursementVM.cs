@@ -3,14 +3,17 @@ namespace Infin8.Coapp.Dto
     /// <summary>What the ECS Loan Disbursement page posts (spec 10 §6). Context comes from claims, never the body.</summary>
     public class EcsDisbursementRequestVM
     {
+        // The shared reference is also saved in loan_disb.socdisbcheque_no.
+        public const int InstrumentNoMaxLength = 20;
         public List<decimal> SanctionIds { get; set; } = new();
         /// <summary>"C" cheque, "N" NEFT.</summary>
         public string Mode { get; set; } = "C";
         public decimal BankLedId { get; set; }
         public string InstrumentNo { get; set; } = "";
         public DateTime InstrumentDate { get; set; }
-        /// <summary>Beneficiary bank name typed for NEFT.</summary>
+        /// <summary>Remitting bank used for the NEFT statement.</summary>
         public string? BankName { get; set; }
+        public string? RemitterAccountNo { get; set; }
         public string? Narration { get; set; }
     }
 
@@ -18,6 +21,8 @@ namespace Infin8.Coapp.Dto
     {
         public decimal LedId { get; set; }
         public string? LedName { get; set; }
+        public string? NeftBankName { get; set; }
+        public string? RemitterAccountNo { get; set; }
     }
 
     /// <summary>One fin_voucher_trn line as previewed.</summary>
@@ -34,10 +39,10 @@ namespace Infin8.Coapp.Dto
         public double Credit { get; set; }
     }
 
-    /// <summary>One fin_voucher_bank row as previewed (one per sanction / member).</summary>
+    /// <summary>One fin_voucher_bank row as previewed (one per borrower).</summary>
     public class EcsBankRowVM
     {
-        public decimal SanctionId { get; set; }
+        public List<decimal> SanctionIds { get; set; } = new();
         public string? MemberNo { get; set; }
         public string? MemberName { get; set; }
         public double Amount { get; set; }
@@ -81,5 +86,21 @@ namespace Infin8.Coapp.Dto
         public decimal VocId { get; set; }
         public string? VocNo { get; set; }
         public List<EcsDisbursedLoanVM> Loans { get; set; } = new();
+    }
+
+    public sealed record EcsDisbursementHistoryItemVM(decimal VocId, string? VoucherNo, DateTime PostedDate,
+        decimal SanctionId, string? MemberNo, string? PerNo, string? MemberName, string? LoanNo, string? Scheme,
+        double LoanAmount, double RecoverableAmount, string? BankMode, string? PaymentReference)
+    {
+        public double NetPaid => Math.Round(LoanAmount - RecoverableAmount, 2);
+        public string? PaymentMode => BankMode switch { "C" => "Cheque", "O" => "NEFT", _ => null };
+    }
+
+    public sealed record EcsDisbursementVoucherSummaryVM(decimal VocId, string? VoucherNo, DateTime PostedDate,
+        List<string> Schemes, decimal LoanAmount, decimal RecoverableAmount, decimal NetPaid);
+
+    public sealed record EcsDisbursementHistoryPageVM(List<EcsDisbursementVoucherSummaryVM> Items, bool HasNext)
+    {
+        public const int PageSize = 10;
     }
 }

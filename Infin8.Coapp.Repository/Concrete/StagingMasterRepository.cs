@@ -27,16 +27,14 @@ namespace Infin8.Coapp.Repository
             decimal maxId = 0;
             try
             {
-                //maxId = await CSISContext.Staging_Master.Where(x => x.BrCode == stagingMaster.BrCode).MaxAsync(x => x.Staging_Id);
-                //maxId = await CSISContext.Staging_Master
-                //.Where(x => x.BrCode == stagingMaster.BrCode)
-                //.Select(x => x.Staging_Id)
-                //.DefaultIfEmpty(0)
-                //.MaxAsync();
                 string brCode = stagingMaster.BrCode ?? throw new InvalidOperationException("Staging BrCode is required.");
-                maxId = await CSISContext.Staging_Master
-                    .Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Staging_Id) ?? 0;
-                maxId = BranchScopedId.Next(brCode, maxId);
+                var first = BranchScopedId.Floor(brCode);
+                var last = first + BranchScopedId.MaxRunningNumber;
+                var current = CSISContext.Staging_Master.Where(s => s.Staging_Id >= first && s.Staging_Id <= last)
+                    .Select(s => s.Staging_Id);
+                var archived = CSISContext.Staging_History.Where(s => s.Staging_Id >= first && s.Staging_Id <= last)
+                    .Select(s => s.Staging_Id);
+                maxId = BranchScopedId.Next(brCode, await current.Concat(archived).MaxAsync(id => (decimal?)id));
                 stagingMaster.Staging_Id = maxId;
                 await AddAsync(stagingMaster);
             }

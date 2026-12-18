@@ -1,0 +1,141 @@
+@using Infin8.Coapp.Dto
+@using System.Globalization
+@inject HttpClient Http
+
+<form class="card border-0 shadow-sm mb-3" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+    <fieldset class="card-body" disabled="@loading">
+        <div class="row g-3 align-items-end">
+            <div class="col-lg-6">
+                <label for="disbursement-search" class="form-label">Search disbursements</label>
+                <input id="disbursement-search" class="form-control" type="search" @bind="search" @bind:event="oninput"
+                       placeholder="Member name or no., Per No, sanction, loan, voucher or reference" />
+            </div>
+            <div class="col-sm">
+                <label for="disbursement-from" class="form-label">Posted from</label>
+                <input id="disbursement-from" type="date" class="form-control" @bind="from" />
+            </div>
+            <div class="col-sm">
+                <label for="disbursement-to" class="form-label">Posted to</label>
+                <input id="disbursement-to" type="date" class="form-control" @bind="to" />
+            </div>
+            <div class="col-sm-auto">
+                <button type="submit" class="btn btn-primary"><i class="bi bi-search me-1"></i>Search</button>
+            </div>
+        </div>
+    </fieldset>
+</form>
+
+@if (loading)
+{
+    <p class="text-muted" role="status">Loading disbursements…</p>
+}
+else if (error != null)
+{
+    <p class="alert alert-warning" role="alert">@error</p>
+}
+else if (result is { } matches)
+{
+    <div class="card border-0 shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-sm table-hover align-middle small mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-3" scope="col">Posted Date</th>
+                        <th scope="col">Voucher</th>
+                        <th scope="col">Scheme(s)</th>
+                        <th scope="col" class="text-end">Loan</th>
+                        <th scope="col" class="text-end">Recoverable</th>
+                        <th scope="col" class="text-end">Net Paid</th>
+                        <th scope="col" class="pe-3">Documents</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (matches.Items.Count == 0)
+                    {
+                        <tr><td colspan="7" class="text-center text-muted py-4">No posted disbursements found.</td></tr>
+                    }
+                    @foreach (var row in matches.Items)
+                    {
+                        <tr @key="row.VocId">
+                            <td class="ps-3 text-nowrap">@row.PostedDate.ToString("dd-MM-yyyy")</td>
+                            <td class="text-nowrap">@row.VoucherNo</td>
+                            <td>@(row.Schemes.Count == 0 ? "—" : string.Join(", ", row.Schemes))</td>
+                            <td class="text-end text-nowrap">@Money(row.LoanAmount)</td>
+                            <td class="text-end text-nowrap">@Money(row.RecoverableAmount)</td>
+                            <td class="text-end text-nowrap">@Money(row.NetPaid)</td>
+                            <td class="pe-3 text-nowrap">
+                                <a class="btn btn-sm btn-outline-primary" href="@VoucherUrl(row.VocId)" target="_blank" rel="noopener">
+                                    <i class="bi bi-printer me-1"></i>View and print
+                                </a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (pageNumber > 1 || matches.HasNext)
+        {
+            <div class="card-footer d-flex align-items-center justify-content-end gap-2">
+                <span class="small text-muted me-2">Page @pageNumber</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(pageNumber <= 1)"
+                        @onclick="() => LoadAsync(pageNumber - 1)">Previous</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(!matches.HasNext)"
+                        @onclick="() => LoadAsync(pageNumber + 1)">Next</button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private string? search;
+    private DateOnly? from;
+    private DateOnly? to;
+    private string appliedFilters = "";
+    private string? error;
+    private int pageNumber = 1;
+    private bool loading;
+    private EcsDisbursementHistoryPageVM? result;
+    private static readonly CultureInfo India = CultureInfo.GetCultureInfo("en-IN");
+
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+
+    private async Task SearchAsync()
+    {
+        if (loading) return;
+        if (from > to)
+        {
+            error = "The start date must be on or before the end date.";
+            return;
+        }
+
+        appliedFilters = $"&search={Uri.EscapeDataString(search?.Trim() ?? "")}"
+            + FormattableString.Invariant($"&from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}");
+        await LoadAsync(1);
+    }
+
+    private async Task LoadAsync(int nextPage)
+    {
+        if (loading) return;
+        loading = true;
+        error = null;
+        try
+        {
+            result = await Http.GetFromJsonAsync<EcsDisbursementHistoryPageVM>(
+                $"api/loansanction/DisbursementHistory?page={nextPage}{appliedFilters}");
+            pageNumber = nextPage;
+        }
+        catch (Exception)
+        {
+            error = "Posted disbursements could not be loaded. Try searching again.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private static string VoucherUrl(decimal id) =>
+        FormattableString.Invariant($"/api/loansanction/DisbursementVoucher/{id}");
+
+    private static string Money(decimal amount) => amount.ToString("N2", India);
+}

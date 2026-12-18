@@ -179,7 +179,9 @@ namespace Infin8.Coapp.API.Controllers
         {
             try
             {
-                bool result = await _stagingDetailsHandler.MakeStagingDetails(stagingId);
+                var branch = this.GetUserInfoDto().BrCode;
+                if (string.IsNullOrWhiteSpace(branch)) return Forbid();
+                bool result = await _stagingDetailsHandler.MakeStagingDetails(stagingId, branch);
                 if (result)
                 {
                     return Ok(new { message = "Staging details made successfully." });
@@ -189,6 +191,7 @@ namespace Infin8.Coapp.API.Controllers
                     return BadRequest(new { message = "Failed to make staging details." });
                 }
             }
+            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
             catch (Exception ex)
             {
                 return StatusCode(500, $"Internal server error: {ex.Message}");

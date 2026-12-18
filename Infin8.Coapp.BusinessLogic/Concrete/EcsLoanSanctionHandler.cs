@@ -914,6 +914,7 @@ namespace Infin8.Coapp.BusinessLogic
             {
                 LoanSanction_Id = h.LoanSanction_Id,
                 SanctionDate = h.SanctionDate,
+                Status = h.LoanSanction_Status,
                 TotalReceiptAmount = h.TotalReceiptAmount,
                 SchemeName = scheme?.Scheme_Name,
                 SuretyMemberNo = suretyNo,

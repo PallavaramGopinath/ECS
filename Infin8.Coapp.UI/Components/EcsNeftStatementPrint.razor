@@ -1,0 +1,113 @@
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.UI.Reporting
+@using System.Globalization
+
+@if (Statement.Bank == EcsNeftBank.Tnsc)
+{
+    <article class="neft-sheet">
+        <header><strong>@SocietyName</strong><span>@VoucherDate.ToString("dd MMM yyyy", India)</span></header>
+        <h1>TNSC Bank NEFT covering letter</h1>
+        <p>To the Branch Manager, TNSC Bank</p>
+        <p>Please debit our account and remit the amounts in the attached NEFT schedule.</p>
+        <div>Remitter <strong>@Statement.Remitter</strong></div>
+        <div>Remitter’s account no. <strong>@Statement.AccountNo</strong></div>
+        <div>@Batch</div>
+        <div>@Instrument</div>
+        <div>@Statement.Payments.Count beneficiaries · Total <strong>₹@Money(Statement.Payments.Sum(p => p.Amount))</strong></div>
+        <footer><span>Authorised signature</span></footer>
+    </article>
+    <article class="neft-sheet tnsc-sheet">
+        <header><strong>@SocietyName</strong><span>@Batch</span></header>
+        <h1>TNSC Bank NEFT statement</h1>
+        <p>@Instrument</p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        @foreach (var column in EcsTnscNeftExport.StatementColumns)
+                        {
+                            <th scope="col">@column</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (int i = 0; i < Statement.Payments.Count; i++)
+                    {
+                        var row = Statement.Payments[i];
+                        <tr>
+                            <td class="bank-code">@Statement.AccountNo</td><td class="amount">@Money(row.Amount)</td><td class="bank-code">@row.AccountNo</td>
+                            <td>@(i + 1)</td><td>0.00</td><td class="bank-code">@row.Ifsc</td><td>@Statement.Remitter</td>
+                            <td>@row.Scheme</td><td>@row.Name</td><td>@row.Scheme</td><td>11</td><td>10</td>
+                            <td class="neft-email">@Statement.Email</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr class="total"><th scope="row">Total</th><td class="amount">@Money(Statement.Payments.Sum(p => p.Amount))</td><td colspan="11"></td></tr>
+                </tfoot>
+            </table>
+        </div>
+        <footer><span>Authorised signature</span></footer>
+    </article>
+}
+else
+{
+    var external = Statement.Payments.Where(p => !p.IsSbi).ToList();
+    var internalPayments = Statement.Payments.Where(p => p.IsSbi).ToList();
+    @if (external.Count > 0)
+    {
+        @SbiLetter("NEFT to other banks", external)
+    }
+    @if (internalPayments.Count > 0)
+    {
+        @SbiLetter("SBI accounts covering letter", internalPayments)
+        <article class="neft-sheet">
+            <header><strong>@SocietyName</strong><span>@Batch</span></header>
+            <h1>SBI account credit list</h1>
+            <p>@Instrument</p>
+            <pre>@string.Join("\n", internalPayments.Select(p => p.AccountNo + "|" + p.Amount.ToString("0.00", CultureInfo.InvariantCulture)))</pre>
+        </article>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public EcsNeftStatementVM Statement { get; set; } = default!;
+    [Parameter] public string? SocietyName { get; set; }
+    [Parameter] public string? VoucherNumber { get; set; }
+    [Parameter] public DateTime VoucherDate { get; set; }
+
+    private static readonly CultureInfo India = CultureInfo.GetCultureInfo("en-IN");
+    private string Batch => $"Voucher {VoucherNumber} · {VoucherDate:dd-MM-yyyy}";
+    private string Instrument => $"Payment reference {Statement.Reference} · Value date {Statement.ValueDate:dd-MM-yyyy}";
+    private static string Money(decimal amount) => amount.ToString("N2", India);
+
+    private RenderFragment SbiLetter(string title, List<EcsNeftPaymentVM> payments) =>
+        @<article class="neft-sheet">
+            <header><strong>@SocietyName</strong><span>@Batch</span></header>
+            <h1>State Bank of India · @title</h1>
+            <div>Remitter's name <strong>@Statement.Remitter</strong></div>
+            <div>Remitter's account no. <strong>@Statement.AccountNo</strong></div>
+            <p>@Instrument</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Bank name</th><th scope="col">IFSC</th><th scope="col" class="amount">Amount (₹)</th>
+                            <th scope="col">Account no.</th><th scope="col">Member name</th><th scope="col">Member no.</th><th scope="col">Address</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in payments)
+                        {
+                            <tr><td>@p.BankName</td><td class="bank-code">@p.Ifsc</td><td class="amount">@Money(p.Amount)</td>
+                                <td class="bank-code">@p.AccountNo</td><td>@p.Name</td><td>@p.MemberNo</td><td>@Statement.Remitter</td></tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr class="total"><th scope="row" colspan="2">Total</th><td class="amount">@Money(payments.Sum(p => p.Amount))</td><td colspan="4"></td></tr>
+                    </tfoot>
+                </table>
+            </div>
+            <footer><span>Authorised signature</span></footer>
+        </article>;
+}

@@ -4,6 +4,7 @@
 @inject HttpClient _httpClient
 @inject IJSRuntime JSRuntime
 @rendermode InteractiveWebAssembly
+@implements IAsyncDisposable
 @using Infin8.Coapp.Utility
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
@@ -452,11 +453,38 @@
             <div class="card-body">
                 <div class="row">
                     <div class="col-md-4 mb-3">
-                        <label class="form-label">Member Photo</label>
-                        <InputFile OnChange="@OnMemberPhotoSelected" class="form-control shadow-none" accept="image/*" />
+                        <label class="form-label" for="member-photo-file">Member Photo</label>
+                        <InputFile @key="photoInputVersion" id="member-photo-file" OnChange="@OnMemberPhotoSelected"
+                                   class="form-control shadow-none" accept="image/*" disabled="@(photoBusy || isSubmitting)" />
+                        <div class="d-flex flex-wrap gap-2 mt-2">
+                            @if (cameraOpen)
+                            {
+                                <button type="button" class="btn btn-outline-secondary" @onclick="StopMemberCamera">Close camera</button>
+                                <button type="button" class="btn btn-primary" disabled="@(!cameraReady || photoBusy)" @onclick="CaptureMemberPhoto">
+                                    Capture photo
+                                </button>
+                            }
+                            else
+                            {
+                                <button type="button" class="btn btn-outline-secondary" disabled="@(photoBusy || isSubmitting)" @onclick="StartMemberCamera">
+                                    <i class="bi bi-camera me-1" aria-hidden="true"></i>Start camera
+                                </button>
+                            }
+                        </div>
+                        <video id="@cameraVideoId" class="w-100 rounded mt-2" hidden="@(!cameraReady)" autoplay muted playsinline
+                               aria-label="Live camera preview"></video>
+                        @if (photoBusy || (cameraOpen && !cameraReady))
+                        {
+                            <div class="form-text" role="status">@(photoBusy ? "Preparing member photo…" : "Opening camera…")</div>
+                        }
+                        @if (photoError is not null)
+                        {
+                            <div class="text-danger small mt-2" role="alert">@photoError</div>
+                        }
                         @if (!string.IsNullOrEmpty(member.memberphoto))
                         {
-                            <img src="@member.memberphoto" class="mt-2" style="max-width: 150px;" />
+                            <img src="@member.memberphoto" class="d-block mt-2 rounded" style="max-width: 150px;"
+                                 alt="Member photo preview" />
                         }
                     </div>
                     <div class="col-md-4 mb-3">
@@ -485,10 +513,10 @@
         <div class="d-flex justify-content-between gap-2">
             <button type="button" class="btn btn-outline-secondary" disabled="@(activeTab == tabs[0].Id)" @onclick="PreviousTab">Previous</button>
             <div class="d-flex gap-2">
-            <button type="button" class="btn btn-secondary" @onclick="Reset">Reset</button>
+            <button type="button" class="btn btn-secondary" disabled="@(photoBusy || isSubmitting)" @onclick="Reset">Reset</button>
             @if (activeTab == tabs[^1].Id)
             {
-                <button type="submit" class="btn btn-primary">Submit</button>
+                <button type="submit" class="btn btn-primary" disabled="@(cameraOpen || photoBusy || isSubmitting)">Submit</button>
             }
             else
             {
@@ -519,6 +547,16 @@
         ("documents", "Bank & Documents")
     ];
     private readonly List<string> lookupWarnings = new();
+
+    private const int MaxMemberPhotoSize = 10 * 1024 * 1024;
+    private readonly string cameraVideoId = $"member-camera-{Guid.NewGuid():N}";
+    private int cameraSession;
+    private int photoInputVersion;
+    private bool cameraOpen;
+    private bool cameraReady;
+    private bool photoBusy;
+    private bool isSubmitting;
+    private string? photoError;
 
     // private string message = "";
     private bool sameAsPresent = false;
@@ -602,21 +640,28 @@
         }
     }
 
-    private void SelectTab(string tab) => activeTab = tab;
-
-    private void PreviousTab()
+    private async Task SelectTab(string tab)
     {
-        var index = Array.FindIndex(tabs, tab => tab.Id == activeTab);
-        if (index > 0) activeTab = tabs[index - 1].Id;
+        activeTab = tab;
+        if (tab != "documents")
+        {
+            await StopMemberCamera();
+        }
     }
 
-    private void NextTab()
+    private Task PreviousTab()
     {
         var index = Array.FindIndex(tabs, tab => tab.Id == activeTab);
-        if (index >= 0 && index < tabs.Length - 1) activeTab = tabs[index + 1].Id;
+        return index > 0 ? SelectTab(tabs[index - 1].Id) : Task.CompletedTask;
     }
 
-    private void HandleInvalidSubmit(EditContext context)
+    private Task NextTab()
+    {
+        var index = Array.FindIndex(tabs, tab => tab.Id == activeTab);
+        return index >= 0 && index < tabs.Length - 1 ? SelectTab(tabs[index + 1].Id) : Task.CompletedTask;
+    }
+
+    private async Task HandleInvalidSubmit(EditContext context)
     {
         var fieldsByTab = new (string Tab, string[] Fields)[]
         {
@@ -630,7 +675,7 @@
         {
             if (fields.Any(field => context.GetValidationMessages(new FieldIdentifier(member, field)).Any()))
             {
-                activeTab = tab;
+                await SelectTab(tab);
                 break;
             }
         }
@@ -726,36 +771,41 @@
 
     private async Task HandleValidSubmit()
     {
-        // var response = await _httpClient.PostAsJsonAsync("api/Member", member);
-        var response = await _httpClient.PostAsJsonAsync("api/Member/AddMember", member);
-        if (response.IsSuccessStatusCode)
+        if (cameraOpen || photoBusy || isSubmitting)
         {
-            // statusMessage = "success";
-            await JSRuntime.InvokeVoidAsync("alert", "Member registed successfully!");
-            var memId = await response.Content.ReadFromJsonAsync<decimal>();
-            if (memId > 0)
-            {
-                await Print_MemberKYC(memId, 144, member.brcode!);
-            }
-            sameAsPresent = false;
-            Reset();
-
-            StateHasChanged();
+            return;
         }
-        else
-        {
-            var errorContent = await response.Content.ReadAsStringAsync();
-            await JSRuntime.InvokeVoidAsync("alert", $"Request failed: {response.StatusCode} - {errorContent}");
-            isSucceeded = false;
 
-            //// statusMessage = $"Request failed with status code: {response.StatusCode}";
-            // await JSRuntime.InvokeVoidAsync("alert", $"Request failed with status code: {response.StatusCode}");
-            // isSucceeded = false;
+        isSubmitting = true;
+        try
+        {
+            using var response = await _httpClient.PostAsJsonAsync("api/Member/AddMember", member);
+            if (response.IsSuccessStatusCode)
+            {
+                await JSRuntime.InvokeVoidAsync("alert", "Member registed successfully!");
+                var memId = await response.Content.ReadFromJsonAsync<decimal>();
+                if (memId > 0)
+                {
+                    await Print_MemberKYC(memId, 144, member.brcode!);
+                }
+                await Reset();
+            }
+            else
+            {
+                var errorContent = await response.Content.ReadAsStringAsync();
+                await JSRuntime.InvokeVoidAsync("alert", $"Request failed: {response.StatusCode} - {errorContent}");
+                isSucceeded = false;
+            }
+        }
+        finally
+        {
+            isSubmitting = false;
         }
     }
 
-    private void Reset()
+    private async Task Reset()
     {
+        await StopMemberCamera();
         member = new()
         {
             isnewmember = true,
@@ -765,58 +815,127 @@
         };
         editContext = new EditContext(member);
         sameAsPresent = false;
+        photoError = null;
         activeTab = "basic";
+    }
+
+    private async Task StartMemberCamera()
+    {
+        if (cameraOpen || photoBusy || isSubmitting)
+        {
+            return;
+        }
+
+        photoError = null;
+        cameraOpen = true;
+        var session = ++cameraSession;
+        string? error;
+        try
+        {
+            error = await JSRuntime.InvokeAsync<string?>("memberPhotoCamera.start", cameraVideoId);
+        }
+        catch (JSException)
+        {
+            error = "The camera could not start. Try again or choose a photo file.";
+        }
+
+        if (session == cameraSession)
+        {
+            cameraReady = error is null;
+            cameraOpen = cameraReady;
+            photoError = error;
+        }
+    }
+
+    private async Task StopMemberCamera()
+    {
+        if (cameraOpen)
+        {
+            cameraOpen = false;
+            cameraReady = false;
+            cameraSession++;
+            await JSRuntime.InvokeVoidAsync("memberPhotoCamera.stop", cameraVideoId);
+        }
+    }
+
+    public async ValueTask DisposeAsync() => await StopMemberCamera();
+
+    private async Task CaptureMemberPhoto()
+    {
+        if (!cameraReady || photoBusy)
+        {
+            return;
+        }
+
+        photoBusy = true;
+        photoError = null;
+        try
+        {
+            var photo = await JSRuntime.InvokeAsync<byte[]>("memberPhotoCamera.capture", cameraVideoId);
+            await StopMemberCamera();
+            using var content = new ByteArrayContent(photo);
+            await UploadMemberPhoto(content, "member-photo.jpg", "image/jpeg");
+            photoInputVersion++;
+        }
+        catch (JSException)
+        {
+            photoError = "Could not capture a photo. Try again or choose a photo file.";
+        }
+        catch (Exception)
+        {
+            photoError = "Could not upload the captured photo. Start the camera again or choose a photo file.";
+        }
+        finally
+        {
+            photoBusy = false;
+        }
     }
 
     private async Task OnMemberPhotoSelected(InputFileChangeEventArgs e)
     {
+        if (e.FileCount == 0 || photoBusy || isSubmitting)
+        {
+            return;
+        }
+
+        photoBusy = true;
+        photoError = null;
+        var file = e.File;
         try
         {
-            var file = e.File;
-            if (file != null)
-            {
-                //     // Create directory if it doesn't exist
-                //     var uploadPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", "member-photos");
-                //     Directory.CreateDirectory(uploadPath);
-                //     // Generate unique filename
-                //     var fileName = $"{Guid.NewGuid()}{Path.GetExtension(file.Name)}";
-                //     var filePath = Path.Combine(uploadPath, fileName);
-                //     // Save the file
-                //     using var stream = file.OpenReadStream(maxAllowedSize: 10485760); // 10MB max
-                //     using var fileStream = new FileStream(filePath, FileMode.Create);
-                //     await stream.CopyToAsync(fileStream);
-                //     // Update member photo path
-                //     member.memberphoto = $"/uploads/member-photos/{fileName}";
-
-                using var content = new MultipartFormDataContent();
-                using var stream = file.OpenReadStream(maxAllowedSize: 10485760);
-                using var fileContent = new StreamContent(stream);
-
-                fileContent.Headers.ContentType = new MediaTypeHeaderValue(file.ContentType);
-                content.Add(fileContent, "file", file.Name);
-
-                // Use PostAsync, not PostAsJsonAsync
-                var response = await _httpClient.PostAsync("api/Member/Upload/MemberPhoto", content);
-
-                if (response.IsSuccessStatusCode)
-                {
-                    var uploadResult = await response.Content.ReadFromJsonAsync<UploadResult>();
-                    member.memberphoto = uploadResult?.FilePath;
-                    Console.WriteLine($"Upload successful: {member.memberphoto}");
-                }
-                else
-                {
-                    var error = await response.Content.ReadAsStringAsync();
-                    Console.WriteLine($"Upload failed: {response.StatusCode} - {error}");
-                }
-            }
-
+            await StopMemberCamera();
+            using var stream = file.OpenReadStream(MaxMemberPhotoSize);
+            using var content = new StreamContent(stream);
+            await UploadMemberPhoto(content, file.Name, file.ContentType);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Console.WriteLine($"Error uploading photo: {ex.Message}");
-            // Handle error appropriately
+            photoError = file.Size > MaxMemberPhotoSize
+                ? "Choose a photo file that is 10 MB or smaller."
+                : "Could not upload the selected photo. Please try again.";
+            photoInputVersion++;
         }
+        finally
+        {
+            photoBusy = false;
+        }
+    }
+
+    private async Task UploadMemberPhoto(HttpContent photo, string fileName, string contentType)
+    {
+        using var content = new MultipartFormDataContent();
+        photo.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        content.Add(photo, "file", fileName);
+
+        using var response = await _httpClient.PostAsync("api/Member/Upload/MemberPhoto", content);
+        response.EnsureSuccessStatusCode();
+        var upload = await response.Content.ReadFromJsonAsync<UploadResult>();
+        if (string.IsNullOrWhiteSpace(upload?.FilePath))
+        {
+            throw new InvalidOperationException("The member photo upload did not return a file path.");
+        }
+
+        member.memberphoto = upload.FilePath;
     }
 
     private async Task OnSignatureSelected(InputFileChangeEventArgs e)

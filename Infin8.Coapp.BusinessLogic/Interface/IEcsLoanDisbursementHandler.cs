@@ -7,6 +7,9 @@ namespace Infin8.Coapp.BusinessLogic
     {
         Task<List<EcsBankLedgerVM>> GetBankLedgersAsync(string brCode);
         Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode);
+        Task<EcsDisbursementHistoryPageVM> SearchPostedAsync(string brCode, string? search, DateOnly? from, DateOnly? to, int page);
+        Task<List<EcsDisbursementHistoryItemVM>> GetPostedLoansAsync(decimal vocId, string brCode);
+        Task<EcsNeftStatementVM?> GetNeftStatementAsync(decimal vocId, string brCode);
         /// <summary>Builds and validates the posting without writing anything.</summary>
         Task<EcsDisbursementPreviewVM> PreviewAsync(EcsDisbursementRequestVM request, EcsUserContextVM ctx);
         /// <summary>Re-validates inside one transaction and writes everything, or nothing.</summary>

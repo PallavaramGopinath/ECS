@@ -54,171 +54,130 @@ namespace Infin8.Coapp.Repository
             return result;
         }
 
-        public async Task<bool> Calculate_Dividend(DtoDividendCalculation dividendCalculate)
+        public async Task<MemberDividendRunVM> CalculateDividendAsync(DtoDividendCalculation calculation)
         {
-            bool result = false;
-            int slno = 1;
-            int noOfDays = 0;
-            DateTime tmpFromDate = dividendCalculate.FromDate;
-            DateTime tmpToDate = dividendCalculate.ToDate;
-            double intCalc = 0;
-            int closingBalance = 0;
-            decimal PbleMasterId = 0;
-            Mem_Payable_Master master = new();
-            List<Mem_Payable> payableList = new();
-            Mem_Payable payable = new();
-            List<Mem_Trn> memTrnList = new();
-            List<mem_master> memberList = new();
-            try
+            var branch = calculation.BrCode!;
+            var from = calculation.FromDate.Date;
+            var through = calculation.ToDate.Date;
+            var end = through.AddDays(1);
+            var periods = CSISContext.Mem_Payable_Master.Where(p => p.BrCode == branch && p.PbleType == 1 && !p.Master_Delete);
+            if (await periods.AnyAsync(p => p.FromDate < end && p.ToDate >= from))
+                return new MemberDividendRunVM(0, 0, 0);
+
+            var closedDates = await MemberDepositPaymentRepository.ApprovedCancellations(CSISContext, branch)
+                .GroupBy(s => s.MemberId).Select(g => new { MemberId = g.Key, Date = g.Max(s => s.Date) })
+                .ToDictionaryAsync(s => s.MemberId, s => s.Date);
+            var members = await CSISContext.mem_master.AsNoTracking().Where(m => m.brcode == branch && m.membertype == 1
+                && !m.memberdelete).OrderBy(m => m.mem_id).Select(m => new { m.mem_id, m.accountcloseddate }).ToListAsync();
+            var shares = await CSISContext.Mem_Trn.AsNoTracking().Where(t => t.BrCode == branch && t.Trn_Type == 3
+                && t.Led_Id == calculation.Ledger_Id && !t.MemTrn_Delete && t.Voc_Status == "V" && t.Trn_Date < end
+                && (t.Rpt_Amt != 0 || t.Pmt_Amt != 0)).OrderBy(t => t.Trn_Date).ThenBy(t => t.Trn_SlNo)
+                .Select(t => new { t.Mem_Id, t.Trn_Date, t.Rpt_Amt, t.Pmt_Amt }).ToListAsync();
+            var history = shares.ToLookup(t => t.Mem_Id);
+            var floor = BranchScopedId.Floor(branch);
+            var limit = floor + BranchScopedId.MaxRunningNumber;
+            var lastPeriod = await CSISContext.Mem_Payable_Master
+                .Where(p => p.PbleMaster_Id >= floor && p.PbleMaster_Id <= limit)
+                .MaxAsync(p => (decimal?)p.PbleMaster_Id);
+            var periodId = BranchScopedId.Next(branch, lastPeriod);
+            var lastRow = await CSISContext.Mem_Payable.Where(p => p.Pble_Id >= floor && p.Pble_Id <= limit)
+                .MaxAsync(p => (decimal?)p.Pble_Id) ?? floor;
+            var rows = new List<Mem_Payable>();
+            var memberCount = 0;
+
+            foreach (var member in members)
             {
-                /// Insert Mem Payable Master for Dividend
-                PbleMasterId = await  CSISContext.Mem_Payable_Master.MaxAsync(x => x.PbleMaster_Id);
-                PbleMasterId++;
-                master.PbleMaster_Id = PbleMasterId;
-                master.PbleType = dividendCalculate.PbleType;
-                master.Led_Id = dividendCalculate.Ledger_Id;
-                master.Calculate_Date = dividendCalculate.CalculatedDate;
-                master.Transfered_Date = dividendCalculate.TransferedDate;
-                master.FromDate = dividendCalculate.FromDate;
-                master.ToDate = dividendCalculate.ToDate;
-                master.ROI_Pble = dividendCalculate.Roi;
-                master.ROI_Trnble = 0;
-                master.Calc_YrId = dividendCalculate.YrId;
-                master.Master_Delete = false;
-                master.Master_Status = "C";
-                master.Voc_Id = 0;
-                master.Usr_Id = dividendCalculate.CreatedBy;
-                master.Yr_Id = dividendCalculate.YrId;
+                DateTime? closed = closedDates.TryGetValue(member.mem_id, out var cancellation) ? cancellation : member.accountcloseddate;
+                var cutoff = closed.HasValue && closed.Value.Date < through ? closed.Value.Date.AddDays(1) : end;
+                if (cutoff <= from) continue;
 
-                /// get members list
-                var memRresult = CSISContext.mem_master.Where(x => x.membertype == 1 && x.memberdelete == false).OrderBy(x => x.mem_id).ToList();
-                if (memRresult != null && memRresult.Any())
+                var movements = history[member.mem_id].GroupBy(t => t.Trn_Date.Date).ToList();
+                decimal balance = movements.Where(g => g.Key < from).Sum(g => g.Sum(t => (decimal)t.Rpt_Amt - (decimal)t.Pmt_Amt));
+                decimal accumulated = 0;
+                var on = from;
+                int serial = 0;
+                var details = new List<Mem_Payable>();
+                foreach (var movement in movements.Where(g => g.Key >= from && g.Key < cutoff))
                 {
-                    memberList = memRresult.ToList();
+                    var receipts = movement.Sum(t => (decimal)t.Rpt_Amt);
+                    var payments = movement.Sum(t => (decimal)t.Pmt_Amt);
+                    Add(movement.Key, receipts, payments, (movement.Key - on).Days);
+                    on = movement.Key;
                 }
-                foreach (var single in memberList)
+                Add(cutoff, 0, 0, (cutoff - on).Days);
+                if (details.Sum(p => p.Interest_Amount) <= 0) continue;
+                rows.AddRange(details);
+                memberCount++;
+
+                void Add(DateTime date, decimal receipts, decimal payments, int days)
                 {
-                    slno = 1;
-                    noOfDays = 0;
-                    tmpFromDate = dividendCalculate.FromDate;
-                    tmpToDate = dividendCalculate.ToDate;
-                    if (single.accountcloseddate != null)
+                    var roundedBefore = decimal.Round(accumulated, 0, MidpointRounding.AwayFromZero);
+                    accumulated += Math.Max(0, balance) * (decimal)calculation.Roi * days / 36500;
+                    var amount = (int)(decimal.Round(accumulated, 0, MidpointRounding.AwayFromZero) - roundedBefore);
+                    balance += receipts - payments;
+                    lastRow = BranchScopedId.Next(branch, lastRow);
+                    details.Add(new Mem_Payable
                     {
-                        if (dividendCalculate.ToDate > single.accountcloseddate)
-                            tmpToDate = (DateTime)single.accountcloseddate;
-                    }
-
-                    //closingBalance = CSISContext.Mem_Trn
-                    //    .Where(t => t.Mem_Id == single.mem_id
-                    //             && t.Led_Id == dividendCalculate.Ledger_Id
-                    //             && !t.MemTrn_Delete
-                    //             && t.Trn_Date < tmpFromDate.Date)
-                    //    .Sum(t.Rpt_Amt - t.Pmt_Amt);
-
-                    var query = CSISContext.Mem_Trn
-                    .Where(t => t.Mem_Id == single.mem_id
-                             && t.Led_Id == dividendCalculate.Ledger_Id
-                             && !t.MemTrn_Delete
-                             && t.Trn_Date < tmpFromDate.Date);
-
-                    closingBalance = (int)(query.Sum(t => t.Rpt_Amt) - query.Sum(t => t.Pmt_Amt));
-                    if (closingBalance > 0)
-                    {
-                        payable.Pble_Id = 0;
-                        payable.PbleMaster_Id = PbleMasterId;
-                        payable.Mem_Id = single.mem_id;
-                        payable.Trn_Date = dividendCalculate.FromDate;
-                        payable.Receipt_Amount = 0;
-                        payable.Payment_Amount = 0;
-                        payable.Closing_Balance = closingBalance;
-                        payable.NoOfDays = noOfDays;
-                        payable.Interest_Amount = 0;
-                        payable.Pble_SlNo = slno;
-                        payable.Pble_Status = "C";
-                        payable.Pble_Delete = false;
-                        payable.Usr_Id = dividendCalculate.CreatedBy;
-                        payable.Yr_Id = dividendCalculate.YrId;
-                        payable.St_SlNo = 0;
-                        payable.Interest_Paid = 0;
-                        payable.Acc_Id = 0;
-                        slno++;
-                        payableList.Add(payable);
-                    }
-                    memTrnList = CSISContext.Mem_Trn
-                        .Where(x => x.Mem_Id == single.mem_id
-                        && x.MemTrn_Delete == false
-                        && (x.Trn_Date >= dividendCalculate.FromDate
-                        && x.Trn_Date <= dividendCalculate.ToDate))
-                        .OrderBy(x => x.Trn_Date)
-                        .ThenBy(x => x.Trn_SlNo)
-                        .ToList();
-
-                    if (memTrnList != null && memTrnList.Any())
-                    {
-                        foreach (var trn in memTrnList)
-                        {
-                            noOfDays = Utilities.GetNoOfDays((DateTime)trn.Trn_Date, tmpFromDate);
-                            intCalc = Utilities.Calculate_Interest(closingBalance, dividendCalculate.Roi, noOfDays);
-                            closingBalance += (int)trn.Rpt_Amt - (int)trn.Pmt_Amt;
-
-                            if (closingBalance + trn.Rpt_Amt + trn.Pmt_Amt + intCalc > 0)
-                            {
-                                payable.Pble_Id = 0;
-                                payable.PbleMaster_Id = PbleMasterId;
-                                payable.Mem_Id = trn.Mem_Id;
-                                payable.Trn_Date = trn.Trn_Date;
-                                payable.Receipt_Amount = (int)trn.Rpt_Amt;
-                                payable.Payment_Amount = (int)trn.Pmt_Amt;
-                                payable.Closing_Balance = closingBalance;
-                                payable.NoOfDays = noOfDays;
-                                payable.Interest_Amount = (int)intCalc;
-                                payable.Pble_SlNo = slno;
-                                payable.Pble_Status = "C";
-                                payable.Pble_Delete = false;
-                                payable.Usr_Id = dividendCalculate.CreatedBy;
-                                payable.Yr_Id = dividendCalculate.YrId;
-                                payable.St_SlNo = 0;
-                                payable.Interest_Paid = 0;
-                                payable.Acc_Id = 0;
-                                slno++;
-                                payableList.Add(payable);
-                            }
-                            tmpFromDate = (DateTime)trn.Trn_Date;
-                        }
-                    }
-                    noOfDays = Utilities.GetNoOfDays(tmpToDate.AddDays(1), tmpFromDate);
-                    intCalc = Utilities.Calculate_Interest(closingBalance, dividendCalculate.Roi, noOfDays);
-                    if (closingBalance > 0 || intCalc > 0)
-                    {
-                        payable.Pble_Id = 0;
-                        payable.PbleMaster_Id = PbleMasterId;
-                        payable.Mem_Id = single.mem_id;
-                        payable.Trn_Date = tmpToDate;
-                        payable.Receipt_Amount = 0;
-                        payable.Payment_Amount = 0;
-                        payable.Closing_Balance = closingBalance;
-                        payable.NoOfDays = noOfDays;
-                        payable.Interest_Amount = (int)intCalc;
-                        payable.Pble_SlNo = slno;
-                        payable.Pble_Status = "C";
-                        payable.Pble_Delete = false;
-                        payable.Usr_Id = dividendCalculate.CreatedBy;
-                        payable.Yr_Id = dividendCalculate.YrId;
-                        payable.St_SlNo = 0;
-                        payable.Interest_Paid = 0;
-                        payable.Acc_Id = 0;
-                        slno++;
-                        payableList.Add(payable);
-                    }
-                    result = true;
+                        Pble_Id = lastRow, PbleMaster_Id = periodId, Mem_Id = member.mem_id,
+                        Trn_Date = date == cutoff ? date.AddDays(-1) : date, Receipt_Amount = (int)receipts,
+                        Payment_Amount = (double)payments, Closing_Balance = (double)balance,
+                        NoOfDays = days, Interest_Amount = amount, Pble_SlNo = ++serial, Pble_Status = "C",
+                        BrCode = branch, Usr_Id = calculation.CreatedBy, Yr_Id = calculation.YrId
+                    });
                 }
             }
-            catch (Exception)
-            {
+            if (rows.Count == 0) return new MemberDividendRunVM(0, 0, 0);
 
-                result = false;
-            }
-            return result;
+            CSISContext.Mem_Payable_Master.Add(new Mem_Payable_Master
+            {
+                PbleMaster_Id = periodId, PbleType = 1, Led_Id = calculation.Ledger_Id, FromDate = from, ToDate = through,
+                Calculate_Date = calculation.CalculatedDate, ROI_Pble = calculation.Roi, Master_Status = "C",
+                Calc_YrId = calculation.YrId, Yr_Id = calculation.YrId, Usr_Id = calculation.CreatedBy, BrCode = branch
+            });
+            CSISContext.Mem_Payable.AddRange(rows);
+            return new MemberDividendRunVM(periodId, memberCount, rows.Sum(row => (decimal)row.Interest_Amount));
+        }
+
+        public async Task<bool> DiscardPendingDividendAsync(decimal periodId, string branch)
+        {
+            var period = await CSISContext.Mem_Payable_Master.SingleOrDefaultAsync(p => p.BrCode == branch
+                && p.PbleMaster_Id == periodId && p.PbleType == 1 && !p.Master_Delete && p.Master_Status == "C");
+            if (period == null) return false;
+
+            var rows = await CSISContext.Mem_Payable.Where(p => p.BrCode == branch && p.PbleMaster_Id == periodId
+                && !p.Pble_Delete).ToListAsync();
+            if (rows.Any(p => p.Pble_Status != "C") || await CSISContext.Mem_Trn.AnyAsync(t => t.BrCode == branch
+                && t.PbleMaster_Id == periodId && t.Trn_Type == 3 && !t.MemTrn_Delete && t.Voc_Status == "V"))
+                return false;
+
+            foreach (var row in rows) row.Pble_Delete = true;
+            period.Master_Delete = true;
+            return true;
+        }
+
+        public async Task<MemberDividendRunVM> TransferDividendAsync(DtoDividendCalculation calculation)
+        {
+            var branch = calculation.BrCode!;
+            var period = await CSISContext.Mem_Payable_Master.SingleOrDefaultAsync(p => p.BrCode == branch
+                && p.PbleType == 1 && !p.Master_Delete && p.Master_Status == "C"
+                && p.FromDate == calculation.FromDate.Date && p.ToDate == calculation.ToDate.Date);
+            if (period == null) return new MemberDividendRunVM(0, 0, 0);
+
+            var rows = await CSISContext.Mem_Payable.Where(p => p.BrCode == branch && p.PbleMaster_Id == period.PbleMaster_Id
+                && !p.Pble_Delete && p.Pble_Status == "C").ToListAsync();
+            if (rows.Count == 0) return new MemberDividendRunVM(0, 0, 0);
+            var credits = rows.GroupBy(p => p.Mem_Id).Select(g => new Mem_Trn
+                {
+                    Mem_Id = g.Key, Trn_Type = 3, Led_Id = period.Led_Id, Trn_Date = calculation.TransferedDate,
+                    IntCalc_Amt = g.Sum(p => p.Interest_Amount), IntCalc_Date = g.Max(p => p.Trn_Date),
+                    Status = "I", PbleMaster_Id = period.PbleMaster_Id, Usr_Id = calculation.CreatedBy,
+                    Yr_Id = calculation.YrId, BrCode = branch, Voc_Status = "V"
+                }).Where(t => t.IntCalc_Amt > 0).ToList();
+            await new MemberDepositPaymentRepository(CSISContext).AddMemberRowsAsync(credits, branch);
+            foreach (var row in rows) row.Pble_Status = "T";
+            period.Master_Status = "T";
+            period.Transfered_Date = calculation.TransferedDate;
+            return new MemberDividendRunVM(period.PbleMaster_Id, credits.Count, credits.Sum(row => (decimal)row.IntCalc_Amt));
         }
     }
 }

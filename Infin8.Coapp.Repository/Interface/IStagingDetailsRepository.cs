@@ -26,7 +26,7 @@ namespace Infin8.Coapp.Repository
         Task<Staging_Details> GetStagingDetailsById(decimal stagingId, int relatedAccountId);
         Task<List<DtoAccountTransactionRelatedData>> GetStagingDetailsListById(decimal stagingId);
         Task<int> IsAlreadyTransactedButNotVerifiedOrRejected(decimal memId, string transactedDate,int relatedAccountId,decimal ledgerId);
-        Task<bool> MakeStagingDetails(decimal stagingId);
+        Task<(Staging_Master? Master, List<Staging_Details> Rows)> GetDraftAsync(decimal stagingId, string branch);
         Task<bool> CheckerStateStaging(decimal stagingId, decimal vocId, decimal checkerBy, string stagingStatus);
         Task<bool> VerifyForFixedDepositLoanRecovery(int accountId, decimal memId, DateTime createdDate);
     }

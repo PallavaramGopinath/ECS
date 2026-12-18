@@ -13,8 +13,6 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject NavigationManager Navigation
 
-@* ECS Loan Sanction list (spec 09): sanctions awaiting disbursement (status E) with View / Modify / Delete. *@
-
 <PageTitle>ECS Loan Sanctions</PageTitle>
 
 <nav aria-label="breadcrumb">
@@ -42,13 +40,19 @@ else
 {
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
         <h4 class="mb-0"><i class="bi bi-cash-coin me-2 text-primary"></i>ECS Loan Sanctions</h4>
-        <span class="text-muted small">awaiting disbursement</span>
         <button class="btn btn-primary ms-auto" @onclick="AddNew"><i class="bi bi-plus-lg me-1"></i>Add New ECS Loan Sanction</button>
     </div>
 
+    <div class="nav nav-pills gap-2 mb-3" role="group" aria-label="Loan sanction views">
+        <button class="nav-link @(!showDisbursed ? "active" : null)" type="button" disabled="@busy"
+                aria-pressed="@(!showDisbursed)" @onclick="() => ChangeViewAsync(false)">Awaiting disbursement</button>
+        <button class="nav-link @(showDisbursed ? "active" : null)" type="button" disabled="@busy"
+                aria-pressed="@showDisbursed" @onclick="() => ChangeViewAsync(true)">Disbursed sanctions</button>
+    </div>
+
     @* ---------- Filter ---------- *@
-    <div class="card border-0 shadow-sm mb-3">
-        <div class="card-body">
+    <form class="card border-0 shadow-sm mb-3" @onsubmit="SearchAsync" @onsubmit:preventDefault>
+        <fieldset class="card-body" disabled="@busy">
             <div class="row g-3 align-items-end">
                 <div class="col-auto">
                     <div class="form-check">
@@ -83,11 +87,11 @@ else
                     </div>
                 </div>
                 <div class="col-auto">
-                    <button class="btn btn-outline-primary btn-sm" @onclick="SearchAsync" disabled="@busy"><i class="bi bi-search me-1"></i>Search</button>
+                    <button type="submit" class="btn btn-outline-primary btn-sm"><i class="bi bi-search me-1"></i>Search</button>
                 </div>
             </div>
-        </div>
-    </div>
+        </fieldset>
+    </form>
 
     @if (!string.IsNullOrEmpty(alertMessage))
     {
@@ -124,14 +128,16 @@ else
                         </tr>
                     </thead>
                     <tbody>
-                        @if (sanctions.Count == 0)
+                        @if (loadingList || sanctions.Count == 0)
                         {
-                            <tr><td colspan="8" class="text-center text-muted py-4">@(busy ? "Loading…" : "No sanctions awaiting disbursement.")</td></tr>
+                            <tr><td colspan="8" class="text-center text-muted py-4" role="status">
+                                @(loadingList ? "Loading…" : showDisbursed ? "No disbursed sanctions found." : "No sanctions awaiting disbursement.")
+                            </td></tr>
                         }
                         @for (int i = 0; i < sanctions.Count; i++)
                         {
                             var s = sanctions[i];
-                            <tr>
+                            <tr @key="s.LoanSanction_Id">
                                 <td class="ps-3">@(i + 1)</td>
                                 <td>@s.LoanSanction_Id</td>
                                 <td>@s.SanctionDate?.ToString("dd-MM-yyyy")</td>
@@ -141,8 +147,12 @@ else
                                 <td class="text-end">@F(s.LoanAmount)</td>
                                 <td class="text-end pe-3 text-nowrap">
                                     <button class="btn btn-sm btn-outline-secondary" @onclick="() => ViewAsync(s.LoanSanction_Id)" disabled="@busy"><i class="bi bi-eye me-1"></i>View</button>
-                                    <button class="btn btn-sm btn-outline-primary" @onclick="() => Modify(s.LoanSanction_Id)" disabled="@busy"><i class="bi bi-pencil-square me-1"></i>Modify</button>
-                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(s)" disabled="@busy"><i class="bi bi-trash me-1"></i>Delete</button>
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => PrintOfficeNoteAsync(s.LoanSanction_Id)" disabled="@busy"><i class="bi bi-printer me-1"></i>Print Office Note</button>
+                                    @if (!showDisbursed)
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary" @onclick="() => Modify(s.LoanSanction_Id)" disabled="@busy"><i class="bi bi-pencil-square me-1"></i>Modify</button>
+                                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(s)" disabled="@busy"><i class="bi bi-trash me-1"></i>Delete</button>
+                                    }
                                 </td>
                             </tr>
                         }
@@ -169,8 +179,18 @@ else
     @* ---------- View (shared with the disbursement page) ---------- *@
     <EcsSanctionDetailModal Detail="detail" OnClose="CloseView">
         <FooterButtons>
-            <button class="btn btn-primary" @onclick="() => Modify(detail!.LoanSanction_Id)"><i class="bi bi-pencil-square me-1"></i>Modify</button>
-            <button class="btn btn-outline-secondary" @onclick="PrintOfficeNoteAsync" disabled="@busy"><i class="bi bi-printer me-1"></i>Print Office Note</button>
+            @if (detail is { } viewedSanction)
+            {
+                @if (!string.IsNullOrEmpty(alertMessage))
+                {
+                    <span class="text-danger me-auto" role="alert">@alertMessage</span>
+                }
+                @if (viewedSanction.Status == "E")
+                {
+                    <button class="btn btn-primary" @onclick="() => Modify(viewedSanction.LoanSanction_Id)" disabled="@busy"><i class="bi bi-pencil-square me-1"></i>Modify</button>
+                }
+                <button class="btn btn-outline-secondary" @onclick="() => PrintOfficeNoteAsync(viewedSanction.LoanSanction_Id)" disabled="@busy"><i class="bi bi-printer me-1"></i>Print Office Note</button>
+            }
         </FooterButtons>
     </EcsSanctionDetailModal>
 
@@ -181,6 +201,8 @@ else
     private const int ListCap = 500; // GetSanctionListAsync returns at most this many rows
 
     private bool isReady;
+    private bool showDisbursed;
+    private bool loadingList;
     private bool busy;
     private string brCode = "";
     private DateTime currentDate = DateTime.Today;
@@ -192,6 +214,7 @@ else
     private string? filterMemberNo;
     private DateTime? filterFrom;
     private DateTime? filterTo;
+    private EcsSanctionListFilterVM appliedFilter = new();
 
     private List<EcsSanctionListItemVM> sanctions = new();
     private EcsSanctionDetailVM? detail;        // View modal; null when closed
@@ -233,6 +256,7 @@ else
 
     private async Task SearchAsync()
     {
+        if (busy) return;
         alertMessage = null;
         if (mode == "ID" && filterSanctionId is not > 0) { ShowAlert(false, "Enter a Sanction Id."); return; }
         if (mode == "MEM" && string.IsNullOrWhiteSpace(filterMemberNo)) { ShowAlert(false, "Enter a Member No or Per No."); return; }
@@ -241,41 +265,51 @@ else
             ShowAlert(false, "Enter a valid date range (From on or before To).");
             return;
         }
+        appliedFilter = new EcsSanctionListFilterVM
+        {
+            Mode = mode,
+            SanctionId = filterSanctionId,
+            MemberNo = filterMemberNo?.Trim(),
+            From = filterFrom,
+            To = filterTo
+        };
+        await LoadListAsync();
+    }
+
+    private async Task ChangeViewAsync(bool disbursed)
+    {
+        if (busy || showDisbursed == disbursed) return;
+        showDisbursed = disbursed;
+        alertMessage = null;
         await LoadListAsync();
     }
 
     private async Task LoadListAsync()
     {
         busy = true;
+        loadingList = true;
+        sanctions = new();
         try
         {
-            var filter = new EcsSanctionListFilterVM
-            {
-                Mode = mode,
-                SanctionId = filterSanctionId,
-                MemberNo = filterMemberNo?.Trim(),
-                From = filterFrom,
-                To = filterTo
-            };
-            var response = await _httpClient.PostAsJsonAsync("api/loansanction/ListSanctions", filter);
+            appliedFilter.OnlyDisbursed = showDisbursed;
+            using var response = await _httpClient.PostAsJsonAsync("api/loansanction/ListSanctions", appliedFilter);
             if (response.IsSuccessStatusCode)
             {
                 sanctions = await response.Content.ReadFromJsonAsync<List<EcsSanctionListItemVM>>() ?? new();
             }
             else
             {
-                sanctions = new();
                 var result = await ReadResultAsync(response);
                 ShowAlert(false, result.Message ?? "Could not load the sanctions.");
             }
         }
         catch (Exception ex)
         {
-            sanctions = new();
             ShowAlert(false, "Could not load the sanctions: " + ex.Message);
         }
         finally
         {
+            loadingList = false;
             busy = false;
         }
     }
@@ -320,17 +354,19 @@ else
 
     private void CloseView() => detail = null;
 
-    private async Task PrintOfficeNoteAsync()
+    private async Task PrintOfficeNoteAsync(decimal id)
     {
-        if (detail == null) return;
-        var id = detail.LoanSanction_Id;
+        if (busy) return;
         busy = true;
+        alertMessage = null;
         try
         {
-            var response = await _httpClient.GetAsync($"api/loansanction/OfficeNoteData/{id}");
+            using var response = await _httpClient.GetAsync(FormattableString.Invariant($"api/loansanction/OfficeNoteData/{id}"));
             if (!response.IsSuccessStatusCode)
             {
-                ShowAlert(false, "Office Note: " + await response.Content.ReadAsStringAsync());
+                ShowAlert(false, response.StatusCode == HttpStatusCode.NotFound
+                    ? $"No saved Office Note is available for sanction {id}."
+                    : $"Could not load the Office Note for sanction {id}. Try again.");
                 return;
             }
             var note = await response.Content.ReadFromJsonAsync<OfficeNoteVM>();
@@ -343,9 +379,9 @@ else
             detail = null; // the Office Note replaces the View modal
             officeNote = note;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            ShowAlert(false, "Office Note: " + ex.Message);
+            ShowAlert(false, $"Could not load the Office Note for sanction {id}. Try again.");
         }
         finally
         {

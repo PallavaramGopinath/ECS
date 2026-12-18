@@ -98,14 +98,17 @@ public class EcsShareCapitalSetupRepository : Repository<Ecs_ShareCapital_Setup>
                 }).ToListAsync();
     }
 
-    public async Task LockLoanCalculationAsync()
+    public async Task LockLoanCalculationAsync(bool includeShareCapitalSetup = true)
     {
         // Short table locks deliberately coordinate with ALL existing posting paths,
         // including paths that do not take an advisory lock. Acquire before any reads/ids.
         // This conservative initial policy can be narrowed once all writers share account locks.
         await CSISContext.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '5s'");
+        if (includeShareCapitalSetup)
+            await CSISContext.Database.ExecuteSqlRawAsync(
+                "LOCK TABLE ecs_sharecapital_setup, ecs_sharecapital_loan_schemes IN SHARE MODE");
         await CSISContext.Database.ExecuteSqlRawAsync(
-            "LOCK TABLE ecs_sharecapital_setup, ecs_sharecapital_loan_schemes, loan_schemes, map_general, gen_bank_name, fin_ledger, business_day, mem_master IN SHARE MODE");
+            "LOCK TABLE loan_schemes, map_general, gen_bank_name, fin_ledger, business_day, mem_master IN SHARE MODE");
         await CSISContext.Database.ExecuteSqlRawAsync(
             "LOCK TABLE loan_sanction, loan_sanction_trn, loan_eligibility, loan_master, loan_trn, mem_trn, loan_disb, loan_inst, loan_roi, deposit_trn, fin_voucher, fin_voucher_trn, fin_voucher_bank IN SHARE ROW EXCLUSIVE MODE");
     }

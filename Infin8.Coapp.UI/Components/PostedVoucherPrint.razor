@@ -11,6 +11,8 @@
         body { margin: 0; padding: 1rem; color: #17212b; background: #f4f6f8; font: 1rem/1.45 system-ui, sans-serif; }
         main { max-width: 48rem; margin: auto; }
         button { padding: .6rem 1rem; font: inherit; cursor: pointer; }
+        .document-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1rem; }
+        .document-actions a { color: #174c77; text-underline-offset: .18em; }
         article { background: white; padding: clamp(1rem, 4vw, 2rem); margin: 1rem 0; border: 1px solid #b1b9c1; }
         header, footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
         h1 { font-size: 1.4rem; margin: .8rem 0 .25rem; }
@@ -21,20 +23,80 @@
         .total { font-weight: bold; }
         footer { margin-top: 3rem; }
         footer span { border-top: 1px solid; padding-top: .2rem; }
+        main.with-neft { max-width: 84rem; }
+        .with-neft > article:not(.neft-sheet) { max-width: 48rem; margin-inline: auto; }
+        .neft-sheet .table-wrap { overflow-x: auto; }
+        .neft-sheet th, .neft-sheet td { padding: .2rem .35rem; overflow-wrap: break-word; }
+        .neft-sheet th { overflow-wrap: normal; }
+        .neft-sheet .bank-code { white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .neft-sheet .neft-email { min-width: 7rem; overflow-wrap: anywhere; }
+        .tnsc-sheet { font-size: .8rem; }
+        .neft-notice { background: #fff3cd; padding: .65rem; }
         @@page { margin: 16mm; }
+        @@page neft-landscape { size: A4 landscape; margin: 10mm; }
+        @@page neft-portrait { size: A4 portrait; margin: 16mm; }
         @@media print {
             body, article { background: white; padding: 0; margin: 0; }
             main { max-width: none; }
-            button { display: none; }
+            .document-actions, .neft-notice { display: none; }
             article { border: none; }
+            .with-neft > article:not(.neft-sheet) { max-width: none; }
             article + article { break-before: page; }
             tr, footer { break-inside: avoid; }
+            .tnsc-sheet { page: neft-landscape; font-size: 8.5pt; }
+            .neft-sheet:not(.tnsc-sheet) { page: neft-portrait; }
+            .neft-sheet:not(.tnsc-sheet) table { font-size: 9pt; }
+            .neft-sheet .table-wrap { overflow: visible; }
+            .neft-sheet tfoot { display: table-row-group; }
         }
     </style>
 </head>
 <body>
-    <main>
-        <button type="button" onclick="window.print()">Print customer and audit copies</button>
+    <main class="@(NeftStatement == null ? null : "with-neft")">
+        <div class="document-actions">
+            <button type="button" onclick="window.print()">@(DisbursedLoans.Count > 0 ? "Print disbursement documents" : "Print customer and audit copies")</button>
+            @if (NeftStatement?.Bank == EcsNeftBank.Tnsc)
+            {
+                <a href="@NeftDownload("xlsx")" download>NEFT statement (Excel)</a>
+                <a href="@NeftDownload("csv")" download>NEFT statement (CSV)</a>
+                <a href="@NeftDownload("covering-letter")" download>Covering letter and attachment (Excel)</a>
+            }
+        </div>
+        @if (NeftMessage != null)
+        {
+            <p class="neft-notice" role="status">@NeftMessage</p>
+        }
+        @if (DisbursedLoans.Count > 0)
+        {
+            <article class="neft-sheet">
+                <header><strong>@SocietyName</strong><span>@Voucher.Voc_Date.ToString("dd MMM yyyy", India)</span></header>
+                <h1>Loan disbursement details</h1>
+                <div>Voucher @Voucher.Voc_No</div>
+                <p>@DisbursedLoans[0].PaymentMode @DisbursedLoans[0].PaymentReference</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Sanction ID</th><th>Member</th><th>Loan No</th><th>Scheme</th>
+                                <th class="amount">Loan amount (₹)</th><th class="amount">Recoverable (₹)</th><th class="amount">Net paid (₹)</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var loan in DisbursedLoans)
+                            {
+                                <tr><td>@loan.SanctionId</td><td>@loan.MemberNo @loan.MemberName</td><td>@loan.LoanNo</td>
+                                    <td>@loan.Scheme</td><td class="amount">@Money((decimal)loan.LoanAmount)</td>
+                                    <td class="amount">@Money((decimal)loan.RecoverableAmount)</td><td class="amount">@Money((decimal)loan.NetPaid)</td></tr>
+                            }
+                        </tbody>
+                        <tfoot>
+                            <tr class="total"><th colspan="4" scope="row">Total</th>
+                                <td class="amount">@Money(DisbursedLoans.Sum(l => (decimal)l.LoanAmount))</td>
+                                <td class="amount">@Money(DisbursedLoans.Sum(l => (decimal)l.RecoverableAmount))</td>
+                                <td class="amount">@Money(DisbursedLoans.Sum(l => (decimal)l.NetPaid))</td></tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </article>
+        }
         @foreach (var copy in new[] { "Customer copy", "Office audit copy" })
         {
             @foreach (var side in IssuedSides)
@@ -70,6 +132,13 @@
                             <tr class="total"><th scope="row">Total</th><td class="amount">@Money(Voucher.Total(receipt))</td></tr>
                         </tbody>
                     </table>
+                    @if (!receipt)
+                    {
+                        @foreach (var payment in Voucher.MemberSettlementPayments)
+                        {
+                            <p><strong>Direct payment to member</strong> · @payment.Led_Name · ₹@Money((decimal)payment.Voc_Rpt + (decimal)payment.Voc_Pmt)</p>
+                        }
+                    }
                     @if (banks.Count > 0)
                     {
                         <h2>Remittance references</h2>
@@ -82,6 +151,11 @@
                 </article>
             }
         }
+        @if (NeftStatement != null)
+        {
+            <EcsNeftStatementPrint Statement="NeftStatement" SocietyName="@SocietyName"
+                                   VoucherNumber="@Voucher.Voc_No" VoucherDate="Voucher.Voc_Date" />
+        }
     </main>
 </body>
 </html>
@@ -89,6 +163,9 @@
 @code {
     [Parameter, EditorRequired] public PostedVoucherPrintVM Voucher { get; set; } = default!;
     [Parameter] public string? SocietyName { get; set; }
+    [Parameter] public EcsNeftStatementVM? NeftStatement { get; set; }
+    [Parameter] public string? NeftMessage { get; set; }
+    [Parameter] public IReadOnlyList<EcsDisbursementHistoryItemVM> DisbursedLoans { get; set; } = [];
 
     [Parameter] public VoucherSide? Side { get; set; }
 
@@ -102,6 +179,8 @@
     }
 
     private string? Number(VoucherSide side) => side == VoucherSide.Receipt ? Voucher.Voc_Rpt_No : Voucher.Voc_Pmt_No;
+    private string NeftDownload(string format) =>
+        FormattableString.Invariant($"/api/loansanction/DisbursementNeft/{Voucher.Voc_Id}/{format}");
 
     private static readonly CultureInfo India = CultureInfo.GetCultureInfo("en-IN");
     private static string Money(decimal value) => value.ToString("N2", India);

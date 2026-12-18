@@ -8,6 +8,12 @@ namespace Infin8.Coapp.Repository
     {
         Task<List<EcsBankLedgerVM>> GetBankLedgersAsync(string brCode);
         Task<PostedVoucherPrintVM?> GetPostedVoucherAsync(decimal vocId, string brCode);
+        Task<EcsDisbursementHistoryPageVM> SearchPostedAsync(string brCode, string? search, DateOnly? from, DateOnly? to, int page);
+        Task<List<EcsDisbursementHistoryItemVM>> GetPostedLoansAsync(decimal vocId, string brCode);
+        Task<Society_NEFT?> GetNeftRemitterAsync(decimal bankLedId, string brCode);
+        Task<List<EcsNeftBeneficiaryVM>> GetNeftBeneficiariesAsync(IEnumerable<decimal> memberIds, string brCode);
+        Task<bool> HasNeftStatementStorageAsync();
+        Task<EcsNeftStatementVM?> GetNeftStatementAsync(decimal vocId, string brCode);
         Task<DateTime?> GetOpenBusinessDayAsync(string brCode);
         Task<List<Loan_Sanction>> GetSanctionsAsync(IEnumerable<decimal> sanctionIds, string brCode);
         /// <summary>Recoverable lines (receiptitem or calcamount &gt; 0, not deleted) of the given sanctions.</summary>
@@ -19,7 +25,6 @@ namespace Infin8.Coapp.Repository
         /// <summary>Principal outstanding (san_amt − Σ prlcoll_amt) per loan, before this disbursement.</summary>
         Task<Dictionary<decimal, double>> GetPrincipalOutstandingAsync(IEnumerable<decimal> loanIds, string brCode);
         Task<Dictionary<int, decimal>> GetDepositLedgersAsync(string brCode);
-        Task<decimal> GetShareCapitalLedgerAsync(string brCode);
         Task<bool> IsChequeNoUsedAsync(decimal bankLedId, string chequeNo, string brCode);
         /// <summary>Next adjustment receipt / payment serials for the year and branch.</summary>
         Task<(int rptSlNo, int pmtSlNo)> GetNextVoucherSlNosAsync(decimal yrId, string brCode);
@@ -46,6 +51,7 @@ namespace Infin8.Coapp.Repository
         public List<Deposit_Trn> DepositTrns { get; } = new();
         public List<Fin_Voucher_Trn> VoucherTrns { get; } = new();
         public List<Fin_Voucher_Bank> BankRows { get; } = new();
+        public EcsNeftStatementVM? NeftStatement { get; set; }
         /// <summary>Recovered loans now repaid in full (spec 10 D3).</summary>
         public List<decimal> LoansToClose { get; } = new();
         /// <summary>Sanction id → (new loan id, loan amount, eligibility id).</summary>

@@ -11,6 +11,7 @@
 @inject IJSRuntime JSRuntime
 
 @using Infin8.Coapp.Utility
+@using Infin8.Coapp.Utility.Enums
 @rendermode InteractiveWebAssembly
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
@@ -47,6 +48,46 @@
         </div>
         <iframe @key="voucherId" title="Printable approved vouchers" src="@url" style="width:100%; height:65vh; border:0"></iframe>
     </section>
+}
+@if (showMemberSettlementHistory)
+{
+    <details class="mb-3">
+        <summary>Approved member cancellations</summary>
+        <div class="d-flex flex-wrap align-items-end gap-2 mt-2">
+            <div>
+                <label class="form-label" for="settlement-history-date">Business date</label>
+                <input id="settlement-history-date" type="date" class="form-control" @bind="settlementHistoryDate" />
+            </div>
+            <button type="button" class="btn btn-outline-primary" disabled="@loadingSettlements" @onclick="LoadMemberSettlementHistory">
+                Find cancellations
+            </button>
+        </div>
+        @if (settlementHistoryMessage != null)
+        {
+            <p class="mt-2" role="status">@settlementHistoryMessage</p>
+        }
+        @if (settlementHistory.Count > 0)
+        {
+            <ul class="list-group mt-2">
+                @foreach (var settlement in settlementHistory)
+                {
+                    <li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <span>@settlement.Member</span>
+                        @if (settlement.VoucherId is > 0)
+                        {
+                            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => ShowVoucher(settlement.VoucherId.Value)">
+                                View / print voucher
+                            </button>
+                        }
+                        else
+                        {
+                            <span>Status-only cancellation</span>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </details>
 }
 @if (_isLoading)
 {
@@ -141,10 +182,21 @@ else
                                             <td>@account.ReceiptAmount.ToString("C2", new CultureInfo("hi-IN"))</td>
                                             <td>@account.PaymentAmount.ToString("C2", new CultureInfo("hi-IN"))</td>
                                             <td>
-                                                <button type="button" class="btn btn-sm btn-primary" @onclick="() => ViewAccount(account)">
-                                                    <i class="oi oi-eye"></i>
-                                                    View
-                                                </button>
+                                                @if (account.LedId > 0 && transactionAccountsList.Any(a => a.IsCancellationAdjustment))
+                                                {
+                                                    <span>@account.Narration · @account.LedId</span>
+                                                    @if (account.AccountId == 11)
+                                                    {
+                                                        <div>@account.IssueBankName · @account.ChequeNo · @account.ChequeDate?.ToString("dd MMM yyyy")</div>
+                                                    }
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => ViewAccount(account)">
+                                                        <i class="oi oi-eye"></i>
+                                                        View
+                                                    </button>
+                                                }
                                             </td>
                                         </tr>
                                     }
@@ -217,6 +269,11 @@ else
     private decimal? approvedVoucherId;
     private decimal? previewVoucherId;
     private bool processing;
+    private bool showMemberSettlementHistory;
+    private bool loadingSettlements;
+    private DateTime settlementHistoryDate;
+    private string? settlementHistoryMessage;
+    private List<MemberDepositPaymentHistoryItem> settlementHistory = [];
     private bool focusVoucher;
     private ElementReference voucherHeading;
     #endregion 
@@ -267,6 +324,8 @@ else
             var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
             brCode = userInfoDto.BrCode!;
             Transaction_Date = userInfoDto.CurrentDate;
+            settlementHistoryDate = Transaction_Date;
+            showMemberSettlementHistory = userInfoDto.SocietyType.ToInstitutionType() == InstitutionType.ECS;
             // model.Created_By = userInfoDto.UserId;
             // model.YrId = userInfoDto.YrId;
 
@@ -483,6 +542,25 @@ else
         return result;
     }
 
+    private async Task LoadMemberSettlementHistory()
+    {
+        loadingSettlements = true;
+        settlementHistory = [];
+        settlementHistoryMessage = null;
+        try
+        {
+            var path = FormattableString.Invariant($"api/member-deposit-payment/history?date={settlementHistoryDate:yyyy-MM-dd}");
+            settlementHistory = await _httpClient.GetFromJsonAsync<List<MemberDepositPaymentHistoryItem>>(path) ?? [];
+            if (settlementHistory.Count == 0)
+                settlementHistoryMessage = "No approved member cancellations for this business date.";
+        }
+        catch (HttpRequestException)
+        {
+            settlementHistoryMessage = "Unable to load approved member cancellations.";
+        }
+        finally { loadingSettlements = false; }
+    }
+
     private void ShowVoucher(decimal voucherId)
     {
         previewVoucherId = voucherId;
@@ -577,6 +655,13 @@ else
 
     private async Task GetViewComponentName(AccountTransactionVM account)
     {
+        if (account.AccountId == MemberDepositPaymentVM.AccountId)
+        {
+            viewComponent = typeof(Infin8.Coapp.UI.Client.Components.Member.Member_Deposit_Payment);
+            parameters = new Dictionary<string, object> { { "StagingId", account.Staging_Id } };
+            showModal = true;
+            return;
+        }
         string fullyQualifiedName = ""; /// = $"{"Infin8.Coapp.UI.Client.Components.JewelLoan"}.{componentName}";
         try
         {
