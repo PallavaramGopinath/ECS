@@ -74,7 +74,8 @@ A line cannot close when any of these holds:
 - The closure date is before the allotment date.
 - A closure of the same allotment is pending (§6).
 - Any rent receipt (acc 56) of the allotment is pending (§6).
-- The member has a `Closed` allotment of this locker already (§9.3).
+- The member has a `Closed` allotment of this locker already, but only on a database that still has the old unique
+  key (§9.3).
 
 ## 4. Staging line
 
@@ -175,14 +176,19 @@ The size join also carries the branch now.
 2. **No rent accrual exists.** `case 55` writes receivable = received, and nothing raises a later receivable
    (`next_rent_due_date` is never read). Rent due is therefore 0 unless rent rows are added by some other means.
    The closure handles it when they are.
-3. **One closure per member and locker.** `UNIQUE (customer_id, locker_id, status)`
-   (`locker_allotments_customer_id_locker_id_status_key`) allows only one `Closed` row per pair. A second closure
-   would fail at save, so the preview blocks it instead. Suggested DDL, **not applied**:
-   ```sql
-   alter table locker_allotments drop constraint locker_allotments_customer_id_locker_id_status_key;
-   create unique index locker_allotments_one_active on locker_allotments (locker_id) where status = 'Active';
-   ```
-   Once that is applied, drop `HasClosedAllotmentAsync` and its block.
+3. **One closure per member and locker: fixed by `04-locker-reclosure.sql`.** The original key
+   `UNIQUE (customer_id, locker_id, status)` (`locker_allotments_customer_id_locker_id_status_key`) allows only one
+   `Closed` row per pair, so a member who closed a locker, took it again and closes it again could not be saved. It
+   also never stopped two members holding one locker at once.
+   - **The script:** `specs/lockers/04-locker-reclosure.sql` drops that key and adds
+     `locker_allotments_one_active`, a unique index on `locker_id` where `status = 'Active'`. Closed rows are then
+     unlimited, and a locker has at most one Active allotment. It refuses, changing nothing, if a locker has two
+     Active allotments already (none did on 18 December 2026). It is idempotent and safe on PCARDB.
+   - **Code without the script:** the code works with either rule. While the old key exists
+     (`LockerClosuresRepository.OneClosedAllotmentRuleAppliesAsync` reads `pg_constraint`; once it is seen gone the
+     lookup stops), the preview still blocks a second closure with a message naming the script. Without it, the
+     block is skipped.
+   - **Applied:** `ecs_test`. Not yet: `ECS`, `ecs_test2`, `PNP_DB` and the other copies.
 4. **No open-business-day check.** Like the other non-ECS cases, approval checks only that the closure date equals
    the voucher date.
 5. **No view component.** Checkerboard shows only the line amounts for acc 57.
@@ -191,9 +197,11 @@ The size join also carries the branch now.
 7. **Rows with a null `td_id` or `voc_id`.** The preview reads them safely, but `GetAllotmentAsync` loads the entity
    tracked, and the entity's `decimal` columns cannot hold null. Approval then fails with the generic message.
    `PNP_DB` has such rows; fix the data, or make those properties nullable.
-8. **Double allotment.** `case 55` does not check at approval that the locker is still `Vacant`. Two allotments of
-   one locker staged from stale pages could both post. The available list (§7) makes this unlikely but not
-   impossible.
+8. **Double allotment.** `case 55` still does not check that the locker is `Vacant`. It now refuses an allotment
+   when the locker already has an `Active` allotment (*Locker N already has an active allotment*). After
+   `04-locker-reclosure.sql`, the `locker_allotments_one_active` index enforces the same rule in the database. Two
+   lines for one locker in the **same** voucher pass the check and are stopped only by the index, which fails with the
+   generic message.
 9. **A net of 0** (no deposit and no rent due) stages a zero line. This was not tested.
 10. `Rent_Adjusted_From_Interest` is left 0 on the recovery row, as `case 55` and `case 56` leave it. Nothing reads it.
 11. TDs made by `case 55` have an empty `TD_No` (seen in testing). This predates this change; the deposit number

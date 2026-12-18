@@ -35,6 +35,7 @@ namespace Infin8.Coapp.BusinessLogic
             var pendingRents = await PendingAllotmentIdsAsync(LockerStatuses.RentReceiptAccountId, brCode, 0,
                 json => JsonbObject.ConvertFromJsonForLockerRentReceipt(json)?.AllotmentId);
 
+            bool? oneClosedRule = null;   // read once, only when a line gets that far
             foreach (var line in lines)
             {
                 line.ClosureDate = closureDate.Date;
@@ -70,9 +71,12 @@ namespace Infin8.Coapp.BusinessLogic
                     : pendingRents.Contains(line.AllotmentId)
                         ? $"Locker {line.LockerNumber} has a rent receipt awaiting approval"
                     : null;
-                // locker_allotments has a unique key (customer_id, locker_id, status): one Closed row per member and locker.
-                if (block == null && await repo.HasClosedAllotmentAsync(memId, line.LockerId, brCode))
-                    block = $"Member has closed locker {line.LockerNumber} before, and the database keeps only one closed allotment per member and locker";
+                // Until 04-locker-reclosure.sql drops the unique key (customer_id, locker_id, status), the database keeps
+                // only one Closed row per member and locker, so a second closure would fail at save (spec 02 §9.3).
+                if (block == null && (oneClosedRule ??= await repo.OneClosedAllotmentRuleAppliesAsync())
+                    && await repo.HasClosedAllotmentAsync(memId, line.LockerId, brCode))
+                    block = $"Member has closed locker {line.LockerNumber} before, and this database keeps only one closed allotment " +
+                            "per member and locker until specs/lockers/04-locker-reclosure.sql is run";
                 line.Block = block;
             }
             return (lines, deposits);

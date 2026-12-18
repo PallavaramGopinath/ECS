@@ -460,7 +460,10 @@ refunds the deposit TD with interest, recovers rent due and frees the locker. Sp
 - **Rules** are in `Utility/LockerClosureCalculator.cs` (pure, shared): interest = refund × TD ROI × days / 36500 rounded once;
   net = refund + interest payable − rent due; on a cash voucher rent is met by adjustment from interest, then deposit.
 - **Locks:** a pending acc 57 or acc 56 line of the allotment blocks a closure; `case 56` refuses a non-`Active` allotment.
-  `UNIQUE (customer_id, locker_id, status)` allows one closed row per member and locker, so a second closure is blocked.
+  The original `UNIQUE (customer_id, locker_id, status)` allows one closed row per member and locker;
+  `specs/lockers/04-locker-reclosure.sql` replaces it with one `Active` allotment per locker (applied to `ecs_test` only).
+  The preview blocks a second closure only while the old key exists (`OneClosedAllotmentRuleAppliesAsync`), and
+  `case 55` refuses a locker that already has an `Active` allotment.
 
 **Locker scheme and ledgers.** `case 55` opens the deposit under the branch's own type `L` scheme
 (`TermDepositSchemeRepository.GetLockerDepositSchemeAsync`), else the shared 60001 that PCARDB uses for every branch.

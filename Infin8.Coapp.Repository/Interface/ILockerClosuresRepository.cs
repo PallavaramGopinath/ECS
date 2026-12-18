@@ -20,8 +20,14 @@ namespace Infin8.Coapp.Repository
         /// <summary>Pending (I/M on detail and master) lines of account <paramref name="accId"/> in the branch.</summary>
         Task<List<PendingStagingLine>> GetPendingLinesAsync(int accId, string brCode);
 
-        /// <summary>The member already has a Closed allotment of the locker (unique key customer, locker, status).</summary>
+        /// <summary>The member already has a Closed allotment of the locker.</summary>
         Task<bool> HasClosedAllotmentAsync(decimal memId, decimal lockerId, string brCode);
+
+        /// <summary>
+        /// True while <c>locker_allotments</c> still has the unique key (customer_id, locker_id, status), which allows one
+        /// Closed row per member and locker. specs/lockers/04-locker-reclosure.sql drops it.
+        /// </summary>
+        Task<bool> OneClosedAllotmentRuleAppliesAsync();
 
         /// <summary>Another Active allotment of the locker exists besides <paramref name="allotmentId"/>.</summary>
         Task<bool> OtherActiveAllotmentExistsAsync(decimal lockerId, decimal allotmentId, string brCode);

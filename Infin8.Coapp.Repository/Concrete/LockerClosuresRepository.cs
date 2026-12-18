@@ -2,6 +2,7 @@
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Utility;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Infin8.Coapp.Repository
 {
@@ -104,6 +105,33 @@ namespace Infin8.Coapp.Repository
             (from a in CSISContext.Locker_Allotments
              where a.Customer_Id == memId && a.Locker_Id == lockerId && a.BrCode == brCode && a.Status == LockerStatuses.ClosedAllotment
              select a.Id).AnyAsync();
+
+        /// <summary>The unique key that 04-locker-reclosure.sql drops.</summary>
+        const string OneClosedPerMemberKey = "locker_allotments_customer_id_locker_id_status_key";
+
+        /// <summary>Set once the key is seen gone; it is not put back, so the lookup is skipped from then on.</summary>
+        static bool _oneClosedRuleDropped;
+
+        public async Task<bool> OneClosedAllotmentRuleAppliesAsync()
+        {
+            if (_oneClosedRuleDropped) return false;
+            var database = CSISContext.Database;
+            await database.OpenConnectionAsync();
+            try
+            {
+                await using var command = database.GetDbConnection().CreateCommand();
+                command.CommandText = "select exists (select 1 from pg_constraint " +
+                                      "where conrelid = 'locker_allotments'::regclass and conname = @name)";
+                command.Parameters.Add(new NpgsqlParameter("@name", OneClosedPerMemberKey));
+                bool applies = await command.ExecuteScalarAsync() is true;
+                if (!applies) _oneClosedRuleDropped = true;
+                return applies;
+            }
+            finally
+            {
+                await database.CloseConnectionAsync();
+            }
+        }
 
         public Task<bool> OtherActiveAllotmentExistsAsync(decimal lockerId, decimal allotmentId, string brCode) =>
             (from a in CSISContext.Locker_Allotments

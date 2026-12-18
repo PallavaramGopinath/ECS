@@ -1824,6 +1824,10 @@ namespace Infin8.Coapp.BusinessLogic
                                 finVoucherTrns.Add(vocTrn);
                             }
 
+                            // One Active allotment per locker: 04-locker-reclosure.sql makes it a unique index, so say so here
+                            // rather than fail at save with the generic message.
+                            if (await _unitOfWork.LockerClosures.OtherActiveAllotmentExistsAsync(allotment.LockerId, 0, brCode))
+                                throw new EcsRecoveryException($"Locker {allotment.LockerNumber} already has an active allotment. Reject this allotment.");
                             Locker_Allotments newLocker = new()
                             {
                                 Id = 0,
