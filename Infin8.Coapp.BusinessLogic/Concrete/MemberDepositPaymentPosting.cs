@@ -1,16 +1,15 @@
-using System.Text;
 using System.Text.Json;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
 using Infin8.Coapp.Utility;
+using static Infin8.Coapp.BusinessLogic.MemberVoucherNarration;
 
 namespace Infin8.Coapp.BusinessLogic;
 
 public sealed partial class MemberDepositPaymentHandler
 {
     private const int VoucherDescriptionLength = 25;
-    private const int VoucherLineNarrationLength = 100;
     private const int VoucherNarrationLength = 255;
 
     public Task<bool> IsSettlementAsync(decimal stagingId, string branch) => Repository.IsSettlementAsync(stagingId, branch);
@@ -215,6 +214,7 @@ public sealed partial class MemberDepositPaymentHandler
             return result;
         }
 
+        var particulars = new MemberVoucherNarration(holder);
         var narration = FitVoucherText($"Member cancellation · {settlement.Member}", VoucherNarrationLength);
         var (receiptNumber, paymentNumber) = await work.EcsLoanDisbursement.GetNextVoucherSlNosAsync(year, branch);
         var allocator = await work.EcsRecovery.CreateIdAllocatorAsync(branch);
@@ -235,7 +235,14 @@ public sealed partial class MemberDepositPaymentHandler
             var adjustmentDebit = Math.Min(Money(debit), adjustmentPaymentsRemaining);
             var cashDebit = Money(debit) - adjustmentDebit;
             adjustmentPaymentsRemaining -= adjustmentDebit;
-            var lineNarration = FitVoucherText(line.Particulars, VoucherLineNarrationLength);
+            // The Day Book already groups rows by ledger. Keep account and period references.
+            var lineNarration = line.Kind switch
+            {
+                MemberSettlementKind.ShareCapital or MemberSettlementKind.Creditor or MemberSettlementKind.Debtor
+                    or MemberSettlementKind.Deposit or MemberSettlementKind.DepositInterest
+                    or MemberSettlementKind.DepositPenal or MemberSettlementKind.WelfareAllocation => particulars.Format(),
+                _ => particulars.Format(line.Particulars)
+            };
             var description = line.Kind == MemberSettlementKind.Dividend
                 ? "Approved dividend"
                 : FitVoucherText(line.Particulars, VoucherDescriptionLength);
@@ -317,7 +324,7 @@ public sealed partial class MemberDepositPaymentHandler
         {
             var account = await ValidateAdjustmentAsync(row, settlement, branch);
             if (row.Ledger_Id > 0)
-                PostLedgerAdjustment(row, account, settlement, branch, user, voucherId, posting, allocator);
+                PostLedgerAdjustment(row, account, settlement, branch, user, voucherId, posting, allocator, particulars);
             else
                 await PostProductAdjustmentAsync(row, settlement, holder, map, user, voucherId, posting, allocator);
         }
@@ -330,7 +337,7 @@ public sealed partial class MemberDepositPaymentHandler
             var net = (double)settlement.Net;
             // Cash control rows store the physical movement. A bank payout uses the ledger credit column.
             voucherLines.Add(GetModalObject.GetFinVoucherTrObject(voucherId, ledger, bank == null ? 0 : net, bank == null ? net : 0, mode,
-                FitVoucherText("Direct payment to " + settlement.Member, VoucherLineNarrationLength), false, user, year,
+                particulars.Format(payment.Reference), false, user, year,
                 MemberDepositPaymentVM.SettlementLedgerStatus,
                 FitVoucherText(payment.Reference ?? "", VoucherDescriptionLength), member, branch, 0, 0, 0));
             if (bank != null)
@@ -360,17 +367,5 @@ public sealed partial class MemberDepositPaymentHandler
         result.Voc_Rpt_No = header.Voc_Rpt_No;
         result.Voc_Pmt_No = header.Voc_Pmt_No;
         return result;
-    }
-
-    private static string FitVoucherText(string text, int maxCharacters)
-    {
-        // PostgreSQL counts Unicode characters while .NET indexes UTF-16 code units.
-        var length = 0;
-        foreach (var character in text.EnumerateRunes())
-        {
-            if (maxCharacters-- == 0) return text[..length];
-            length += character.Utf16SequenceLength;
-        }
-        return text;
     }
 }

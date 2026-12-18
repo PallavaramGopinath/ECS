@@ -2,6 +2,7 @@ using System.Text.Json;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
+using static Infin8.Coapp.BusinessLogic.MemberVoucherNarration;
 
 namespace Infin8.Coapp.BusinessLogic;
 
@@ -126,7 +127,7 @@ public sealed partial class MemberDepositPaymentHandler
             Payment_Amount = row.Payment_Amount, AdjustmentPayment_Amount = row.Payment_Amount
         };
         var entries = await transactions.BuildAccountEntriesAsync([transaction], voucherId, user, settlement.YearId,
-            map, holder.memberno ?? "", holder.membername ?? "");
+            map, new MemberVoucherNarration(holder));
         var ledgers = entries.VoucherTrns.Select(t => t.Led_Id).Distinct().ToArray();
         if (entries.VoucherTrns.Count == 0 || entries.BankRows.Count != 0
             || entries.VoucherTrns.Any(t => t.Voc_Trn_Type != 2 || t.Voc_Id != voucherId || t.BrCode != holder.brcode
@@ -169,10 +170,11 @@ public sealed partial class MemberDepositPaymentHandler
     }
 
     private static void PostLedgerAdjustment(Staging_Details row, AdjustmentAccount account, MemberDepositPaymentVM settlement, string branch,
-        decimal user, decimal voucherId, EcsRecoverySavePosting posting, EcsRecoveryIdAllocator allocator)
+        decimal user, decimal voucherId, EcsRecoverySavePosting posting, EcsRecoveryIdAllocator allocator,
+        MemberVoucherNarration particulars)
     {
         posting.VoucherTrns.Add(Utility.GetModalObject.GetFinVoucherTrObject(voucherId, row.Ledger_Id,
-            row.Receipt_Amount, row.Payment_Amount, 2, FitVoucherText(settlement.Member, VoucherLineNarrationLength),
+            row.Receipt_Amount, row.Payment_Amount, 2, particulars.Format(row.Cheque_No),
             false, user, settlement.YearId, account.Status, FitVoucherText(row.Module_Name ?? "", VoucherDescriptionLength),
             settlement.MemberId, branch, 0, 0, 0));
         if (account.MemberTransactionType > 0)

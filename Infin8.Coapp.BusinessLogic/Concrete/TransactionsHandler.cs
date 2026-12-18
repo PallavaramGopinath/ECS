@@ -85,8 +85,6 @@ namespace Infin8.Coapp.BusinessLogic
             int cashOrAdj = 0;
             string brCode = "";
             decimal vocId = 0, Transacted_Member_Id = 0;
-            string Transacted_MemNo = "";
-            string Transacted_MemName = "";
             DateTime Transacted_Date;
             bool IsChequeOnly = false;
             double vocAmt = 0, receiptAmount = 0, paymentAmount = 0, cashReceipt = 0, cashPayment = 0, adjReceipt = 0, adjPayment = 0;
@@ -121,7 +119,7 @@ namespace Infin8.Coapp.BusinessLogic
                 voucherData.Transactions = dtoVoucherTrns;
                 cashOrAdj = transactions.Select(x => x.Cash_Or_Adjustment).First();
                 brCode = transactions.Select(x => x.BrCode!).First();
-                string type = transactions.Select(x => x.Type!).First();
+                string type = transactions.First().Type!.Trim();
                 int vocType = 0;
                 switch (type)
                 {
@@ -148,11 +146,18 @@ namespace Infin8.Coapp.BusinessLogic
                         await _unitOfWork.MemberDepositPayment.HasApprovedAsync(Transacted_Member_Id, brCode))
                         throw new EcsRecoveryException("This member's settlement is complete. Use Member Dividend Payment for any later dividend.");
                 }
-                var mem = await _unitOfWork.Members.GetMemberDetailsByMemIdAsync(Transacted_Member_Id);
-                if (mem != null)
+                MemberVoucherNarration member;
+                string cashNarration;
+                if (type == "Member Transaction")
                 {
-                    Transacted_MemNo = mem.MemberNo!;
-                    Transacted_MemName = mem.MemberName!;
+                    member = await GetMemberNarrationAsync(Transacted_Member_Id, brCode);
+                    cashNarration = member.Format();
+                }
+                else
+                {
+                    var staff = await _unitOfWork.Members.GetMemberDetailsByMemIdAsync(Transacted_Member_Id);
+                    member = new(staff.MemberNo, staff.PerNo, staff.MemberName);
+                    cashNarration = staff.MemberNo?.Trim() + staff.MemberName?.Trim();
                 }
 
 
@@ -202,17 +207,16 @@ namespace Infin8.Coapp.BusinessLogic
                 if (cashReceipt > 0)
                 {
                     vocTrn = new();
-                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.Cash_Led_Id, cashReceipt, 0, 1, Transacted_MemNo.Trim() + Transacted_MemName.Trim(), false, Checked_By, yrId, "C", "", Transacted_Member_Id, brCode, 0, 0, 0);
+                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.Cash_Led_Id, cashReceipt, 0, 1, cashNarration, false, Checked_By, yrId, "C", "", Transacted_Member_Id, brCode, 0, 0, 0);
                     finVoucherTrns.Add(vocTrn);
                 }
                 if (cashPayment > 0)
                 {
                     vocTrn = new();
-                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.Cash_Led_Id, 0, cashPayment, 1, Transacted_MemNo.Trim() + Transacted_MemName.Trim(), false, Checked_By, yrId, "C", "", Transacted_Member_Id, brCode, 0, 0, 0);
+                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.Cash_Led_Id, 0, cashPayment, 1, cashNarration, false, Checked_By, yrId, "C", "", Transacted_Member_Id, brCode, 0, 0, 0);
                     finVoucherTrns.Add(vocTrn);
                 }
-                var entries = await BuildAccountEntriesAsync(transactions, vocId, Checked_By, yrId, mapGeneral,
-                    Transacted_MemNo, Transacted_MemName);
+                var entries = await BuildAccountEntriesAsync(transactions, vocId, Checked_By, yrId, mapGeneral, member);
                 finVoucherTrns.AddRange(entries.VoucherTrns);
                 if (entries.LoanTrns.Count > 0)
                     result = await _unitOfWork.LoanTrn.AddLoanTrnListAsync(entries.LoanTrns);
@@ -246,12 +250,20 @@ namespace Infin8.Coapp.BusinessLogic
             return voucherData;
         }
 
+        private async Task<MemberVoucherNarration> GetMemberNarrationAsync(decimal memberId, string branch)
+        {
+            var member = await _unitOfWork.MemberDepositPayment.GetMemberAsync(memberId, branch)
+                ?? throw new EcsRecoveryException("The voucher member was not found in this branch.");
+            return new MemberVoucherNarration(member);
+        }
+
         // The caller owns the transaction and voucher. A cancellation can include ordinary product
         // components, which must run the same posting rules without creating a second voucher.
         public async Task<EcsRecoverySavePosting> BuildAccountEntriesAsync(List<DtoTransaction> transactions,
-            decimal vocId, decimal Checked_By, decimal yrId, Map_General mapGeneral,
-            string Transacted_MemNo, string Transacted_MemName)
+            decimal vocId, decimal Checked_By, decimal yrId, Map_General mapGeneral, MemberVoucherNarration member)
         {
+            var Transacted_MemNo = member.MemberNo ?? "";
+            var Transacted_MemName = member.Name ?? "";
             var entries = new EcsRecoverySavePosting();
             var finVoucherTrns = entries.VoucherTrns;
             var loanTrnList = entries.LoanTrns;
@@ -261,6 +273,7 @@ namespace Infin8.Coapp.BusinessLogic
             var first = transactions.First();
             var stagingId = first.Staging_Id;
             var Transacted_Member_Id = first.Transacted_Member_Id;
+            var members = new Dictionary<decimal, MemberVoucherNarration> { [Transacted_Member_Id] = member };
             var Transacted_Date = first.Transacted_Date;
             var brCode = first.BrCode!;
             var cashPayment = transactions.Sum(t => t.CashPayment_Amount);
@@ -281,6 +294,8 @@ namespace Infin8.Coapp.BusinessLogic
 
                 foreach (var trns in transactions)
                 {
+                    var firstLine = finVoucherTrns.Count;
+                    string? chequeReference = null;
                     trns.Checked_By = Checked_By;
                     Status = statusLookup.TryGetValue(trns.Related_Account_Id, out var s) ? s : "";
                     switch (trns.Related_Account_Id)
@@ -642,6 +657,8 @@ namespace Infin8.Coapp.BusinessLogic
                             Fin_Voucher_Bank finVocBank = new();
                             DtoOtherRelatedData chequeData = new();
                             chequeData = Utility.JsonbObject.ConvertFromJsonForOtherRelatedData(trns.Related_Account_Data!);
+                            if (!string.IsNullOrWhiteSpace(chequeData.Cheque_No))
+                                chequeReference = "Cheque No " + chequeData.Cheque_No.Trim();
                             Narration = chequeData.Member_No!.Trim() + " " + chequeData.Member_Name!.Trim() + " Cheque No " + chequeData.Cheque_No;
                             finVocBank = Utility.GetModalObject.GetFinVocBankObject(trns.Transacted_Date, chequeData.Member_Id, trns.Receipt_Amount > 0 ? "C" : "O", chequeData.Issue_Bank_Name!, vocId, trns.Ledger_Id, trns.Receipt_Amount > 0 ? trns.Receipt_Amount : trns.Payment_Amount, chequeData.Cheque_No!, chequeData.Cheque_Date!, null, 0, false, null, "", null, 0, Checked_By, yrId, false, brCode);
                             vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, trns.Ledger_Id, trns.Receipt_Amount, trns.Payment_Amount, trns.Cash_Or_Adjustment, Narration, false, Checked_By, yrId, Status, "", trns.Transacted_Member_Id, brCode, 0, 0, 0);
@@ -1926,6 +1943,19 @@ namespace Infin8.Coapp.BusinessLogic
                             vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, trns.Ledger_Id, trns.Receipt_Amount, trns.Payment_Amount, trns.Cash_Or_Adjustment, Transacted_MemNo.Trim() + Transacted_MemName.Trim(), false, Checked_By, yrId, "G", "", trns.Account_Holder_Member_Id, brCode, 0, 0, 0);
                             finVoucherTrns.Add(vocTrn);
                             break;
+                    }
+                    // Rebuild from the branch member and structured references, since product
+                    // narrations may already contain a name supplied at staging.
+                    if (first.Type?.Trim() == "Member Transaction")
+                    {
+                        for (var i = firstLine; i < finVoucherTrns.Count; i++)
+                        {
+                            var line = finVoucherTrns[i];
+                            var holderId = line.Mem_Id > 0 ? line.Mem_Id : Transacted_Member_Id;
+                            if (!members.TryGetValue(holderId, out var holder))
+                                members[holderId] = holder = await GetMemberNarrationAsync(holderId, brCode);
+                            line.Voc_Narr = holder.Format(chequeReference ?? line.Description);
+                        }
                     }
                 }
             }

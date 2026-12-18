@@ -31,7 +31,9 @@ public static class DayBookExport
                 new("Cash"), new("Adjustment"), new("Total")], Header: true)
         ];
         sheet.AddRange(rows.Select(r => new SheetRow(r.Cells.ToList(), Emphasis: r.Kind != Kind.Detail)));
-        return ReportWorkbook.Write(headings, Widths.Select(w => w / 72d).ToArray(), sheet, landscape: true);
+        var widths = Widths.Select(w => w / 72d).ToArray();
+        widths[2] = 4.5; // Excel does not wrap the member particulars like the PDF does.
+        return ReportWorkbook.Write(headings, widths, sheet, landscape: true);
     }
 
     private static List<Row> BuildRows(IEnumerable<rptDayBook2> postings)
