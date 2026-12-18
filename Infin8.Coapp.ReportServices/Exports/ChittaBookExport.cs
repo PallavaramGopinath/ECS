@@ -16,19 +16,29 @@ public static class ChittaBookExport
         using var boldFace = SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold);
         using var regular = new SKFont(face, 10);
         using var bold = new SKFont(boldFace, 10);
+        var pdf = format == "pdf";
         List<List<Row>> pages = [];
         float y = Top;
+        float detailTop = Top;
         void Add(Row row) { pages[^1].Add(row); y += row.Height; }
         void Start(DateTime? date)
         {
             pages.Add([]);
             y = Top;
             if (pages.Count == 1)
-                Add(new(Math.Max(28, 12 * ReportFiles.Wrap(society, Widths.Sum() - 4, bold).Count + 8),
+                Add(new(Math.Max(pdf ? 20 : 28, 12 * ReportFiles.Wrap(society, Widths.Sum() - 4, bold).Count + 8),
                     new Cell(society, Style.Title, 4)));
+            if (pdf)
+            {
+                object heading = date.HasValue || from.Date == to.Date
+                    ? date ?? from.Date
+                    : $"CHITTA BOOK {from:dd-MM-yyyy} to {to:dd-MM-yyyy}";
+                Add(new(24, new Cell(heading, Style.Title, 4)));
+            }
             Add(new(18, new("Trn No", Style.Heading), new("Particulars", Style.Heading),
                 new("Receipts", Style.RightHeading), new("Payments", Style.RightHeading)));
-            if (date.HasValue) Add(new(18, new Cell(date.Value, Style.Date, 4)));
+            if (!pdf && date.HasValue) Add(new(18, new Cell(date.Value, Style.Date, 4)));
+            detailTop = y;
         }
 
         foreach (var day in postings.GroupBy(p => p.Voc_Date.Date).OrderBy(g => g.Key))
@@ -40,7 +50,7 @@ public static class ChittaBookExport
                 var numbers = ReportFiles.Wrap(number ?? "", Widths[0] - 4, regular);
                 var narration = ReportFiles.Wrap(posting.voc_narr ?? "", Widths[1] - 4, regular);
                 var lineCount = Math.Max(numbers.Count, narration.Count);
-                if (y + 6 + 12 * lineCount > Bottom && pages[^1].Last().Cells[0].Style != Style.Date)
+                if (y + 6 + 12 * lineCount > Bottom && y > detailTop)
                     Start(day.Key);
                 for (var offset = 0; offset < lineCount;)
                 {
@@ -81,7 +91,9 @@ public static class ChittaBookExport
         if (pages.Count == 0)
         {
             Start(null);
-            Add(new(18, new Cell($"No posted cash transactions from {from:dd-MM-yyyy} to {to:dd-MM-yyyy}.", Style.Text, 4)));
+            var message = pdf ? "No posted cash transactions."
+                : $"No posted cash transactions from {from:dd-MM-yyyy} to {to:dd-MM-yyyy}.";
+            Add(new(18, new Cell(message, Style.Text, 4)));
         }
         return new RegisterLayout("Chitta Book", Left, Top, Widths).Write(format, pages, regular, bold);
     }
