@@ -1734,8 +1734,8 @@ namespace Infin8.Coapp.BusinessLogic
                             TermDeposit_Trn lockerTrn = new();
                             TermDeposit_Members lockermem = new();
                             mem_master memMaster = new();
-                            TermDeposit_Schemes tdLocker = new();
-                            tdLocker = await  _unitOfWork.TermDepositScheme.GetTermDepositSchemeByIdAsync(60001);
+                            // The branch's own locker deposit scheme, else the shared 60001 (specs/lockers/03-ecs-locker-setup.md).
+                            TermDeposit_Schemes? tdLocker = await _unitOfWork.TermDepositScheme.GetLockerDepositSchemeAsync(brCode);
                             LockerAllotmentVM allotment = new();
                             allotment = Utility.JsonbObject.ConvertFromJsonForLockerAllotment(trns.Related_Account_Data!);
                             Locker_Settings settings = new();
@@ -1781,6 +1781,8 @@ namespace Infin8.Coapp.BusinessLogic
                             //result = await _unitOfWork.LockerRentAdjustments.AddLockerRentAdjustment(rentAdj);
                             if (allotment.DepositAmount > 0)
                             {
+                                if (tdLocker == null)
+                                    throw new EcsRecoveryException($"Locker {allotment.LockerNumber}: this branch has no locker deposit scheme, so the deposit cannot be opened. Set one up, then approve again.");
                                 lockerMaster = Utility.GetModalObject.GetTermDepositMaster(0, "", tdLocker.TDScheme_Id, allotment.CustomerId, allotment.CustomerName , allotment.Age, 1,
                                     trns.Transacted_Date, trns.Transacted_Date, allotment.DepositAmount, 0, 0, allotment.InterestRate ,
                                     trns.Transacted_Date, 0, true, 1, 0, false, false,
@@ -1815,6 +1817,8 @@ namespace Infin8.Coapp.BusinessLogic
                             }
                             if (allotment.RentAmount > 0)
                             {
+                                if (settings.Rent_Ledger_Id == 0)
+                                    throw new EcsRecoveryException($"Locker {allotment.LockerNumber}: this branch has no locker rent ledger in its locker settings. Set one up, then approve again.");
                                 vocTrn = new();
                                 vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, settings.Rent_Ledger_Id, allotment.RentAmount ,0, trns.Cash_Or_Adjustment, "Interest on " + Narration, false, Checked_By, allotment.YrId, Status, "Locker " + allotment.LockerNumber, allotment.CustomerId , trns.BrCode!, 0, 0, 0);
                                 finVoucherTrns.Add(vocTrn);
@@ -1869,6 +1873,8 @@ namespace Infin8.Coapp.BusinessLogic
                                 throw new EcsRecoveryException($"Locker {rentReceipt.LockerNumber}: the allotment is not active, so it takes no rent. Reject the rent receipt.");
                             if(rentReceipt.RentReceived >0)
                             {
+                                if (settingRentReceipt.Rent_Ledger_Id == 0)
+                                    throw new EcsRecoveryException($"Locker {rentReceipt.LockerNumber}: this branch has no locker rent ledger in its locker settings. Set one up, then approve again.");
                                 vocTrn = new();
                                 vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, settingRentReceipt.Rent_Ledger_Id, rentReceipt.RentReceived, 0, trns.Cash_Or_Adjustment, "Locker Rent on " + Narration, false, Checked_By, rentReceipt.YrId, Status, "Locker " + rentReceipt.LockerNumber, rentReceipt.CustomerId, trns.BrCode!, 0, 0, 0);
                                 finVoucherTrns.Add(vocTrn);

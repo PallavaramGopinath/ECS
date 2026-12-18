@@ -113,5 +113,17 @@ namespace Infin8.Coapp.Repository
         {
             return await CSISContext.TermDeposit_Schemes.Where(x => x.TDScheme_Id == schemeId).FirstAsync();
         }
+
+        public async Task<TermDeposit_Schemes?> GetLockerDepositSchemeAsync(string brCode)
+        {
+            var own = await (from s in CSISContext.TermDeposit_Schemes
+                             where s.BrCode == brCode && s.TDSchemeType == LockerStatuses.DepositSchemeType && !s.TDScheme_Delete
+                             orderby s.TDScheme_Id
+                             select s).AsNoTracking().FirstOrDefaultAsync();
+            if (own != null) return own;
+            return await (from s in CSISContext.TermDeposit_Schemes
+                          where s.TDScheme_Id == LockerStatuses.SharedDepositSchemeId
+                          select s).AsNoTracking().FirstOrDefaultAsync();
+        }
     }
 }

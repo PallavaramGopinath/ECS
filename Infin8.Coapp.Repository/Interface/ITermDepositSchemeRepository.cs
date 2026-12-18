@@ -14,6 +14,11 @@ namespace Infin8.Coapp.Repository
         Task<List<TermDeposit_Schemes>> EditTermDepositSchemeAsync(TermDeposit_Schemes termDepositScheme);
         Task<List<DropdownItem>> GetTermDepositSchemeTypesAsync();
         Task<TermDeposit_Schemes> GetTermDepositSchemeByIdAsync(long schemeId);
+        /// <summary>
+        /// The branch's own locker deposit scheme (type L, not deleted), or else the shared scheme 60001; null if
+        /// neither exists. Allotment (acc 55) opens the locker deposit under it.
+        /// </summary>
+        Task<TermDeposit_Schemes?> GetLockerDepositSchemeAsync(string brCode);
         Task<List<TermDeposit_Schemes>> GetTermDepositSchemeListAsync(string brCode);
         Task<List<DropdownItem>> GetTermDepositSchemeListBySchemeTypeArrayAsync(string[] schemeTypes,string brCode);
 

@@ -37,7 +37,8 @@ namespace Infin8.Coapp.Repository
 
         /// <summary>
         /// Deposit and interest ledgers of the TD's own scheme; null when the scheme is missing. Not filtered by branch:
-        /// <c>tdscheme_id</c> is the table's key, and allotment (acc 55) uses scheme 60001 for every branch.
+        /// <c>tdscheme_id</c> is the table's key, and allotment (acc 55) may use the shared scheme 60001 for a branch
+        /// without a locker scheme of its own (specs/lockers/03-ecs-locker-setup.md).
         /// </summary>
         Task<(decimal LedId, decimal IntLedId)?> GetSchemeLedgersAsync(long schemeId);
 

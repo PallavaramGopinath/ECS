@@ -24,4 +24,13 @@ public static class LockerStatuses
 
     /// <summary><c>account_transactions.acc_id</c> of a locker closure staging line.</summary>
     public const int ClosureAccountId = 57;
+
+    /// <summary><c>termdeposit_schemes.tdschemetype</c> of a branch's locker deposit scheme.</summary>
+    public const string DepositSchemeType = "L";
+
+    /// <summary>
+    /// The locker deposit scheme used when a branch has none of its own type <see cref="DepositSchemeType"/>:
+    /// PCARDB databases hold one scheme 60001 for every branch (specs/lockers/03-ecs-locker-setup.md).
+    /// </summary>
+    public const long SharedDepositSchemeId = 60001;
 }
