@@ -17,11 +17,23 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork = unitOfWork;
         }
 
+        private async Task ValidateAsync(TermDeposit_Schemes scheme)
+        {
+            if (scheme.BrCode is string branch && scheme.TDSchemeType is "F" or "C" or "R" &&
+                (await _unitOfWork.General.GetSocietyData(branch))?.Bank_Type == 3)
+            {
+                var ledgers = await _unitOfWork.DepositInterest.LedgersAsync(branch);
+                if (!ledgers.Contains(scheme.Led_Id) || !ledgers.Contains(scheme.IntLed_Id))
+                    throw new InvalidOperationException("Choose active principal and interest ledgers in this branch.");
+            }
+        }
+
         public async Task<List<TermDeposit_Schemes>> AddTermDepositSchemeAsync(TermDeposit_Schemes termDepositScheme)
         {
             List<TermDeposit_Schemes> schemes = new();
             try
             {
+                await ValidateAsync(termDepositScheme);
                 var result = await _unitOfWork.TermDepositScheme.AddTermDepositSchemeAsync(termDepositScheme);
                 await _unitOfWork.CompleteAsync();
                 if (result != null && result.Count > 0) schemes = result.ToList();
@@ -39,6 +51,7 @@ namespace Infin8.Coapp.BusinessLogic
             List<TermDeposit_Schemes> schemes = new();
             try
             {
+                await ValidateAsync(termDepositScheme);
                 var result = await _unitOfWork.TermDepositScheme.EditTermDepositSchemeAsync(termDepositScheme);
                 await _unitOfWork.CompleteAsync();
                 if (result != null && result.Count > 0) schemes = result.ToList();

@@ -71,6 +71,7 @@ namespace Infin8.Coapp.Repository
         private EcsRdLoanRepository? _ecsRdLoanRepository;
         private EcsRdLoanReceiptRepository? _ecsRdLoanReceiptRepository;
         private SocietyDashboardRepository? _societyDashboardRepository;
+        public EcsDepositInterestRepository DepositInterest { get; } = new(context);
         private EcsDemandRepository? _ecsDemandRepository;
         private EcsRecoveryRepository? _ecsRecoveryRepository;
         private OnboardingRepository? _onboardingRepository;

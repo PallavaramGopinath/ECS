@@ -37,6 +37,8 @@ namespace Infin8.Coapp.Dto
 
         // Ledger sums over valid termdeposit_trn rows (§4.1)
         public double Received { get; set; }               // Σ DepositReceiptAmount
+        public double PriorCalculated { get; set; }
+        public double PriorPaid { get; set; }
         public double PenalCalculated { get; set; }
         public double PenalReceived { get; set; }
         public DateTime? LastPenalAppliedDate { get; set; }

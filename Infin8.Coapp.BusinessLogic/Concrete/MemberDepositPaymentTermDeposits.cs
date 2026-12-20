@@ -12,6 +12,7 @@ public sealed partial class MemberDepositPaymentHandler
         var data = await Repository.GetTermDepositsAsync(result.MemberId, branch, result.Date);
         if (data.Accounts.Count == 0) return;
         var ids = data.Accounts.Select(td => td.Account.TD_Id);
+        var book = await work.DepositInterest.ReadAsync(branch, result.Date, ids.ToArray());
         var pledged = await work.EcsRdRefund.GetLienedTdIdsAsync(ids, branch);
         pledged.UnionWith(data.LienIds);
         var rds = data.Schemes.Any(s => s.TDSchemeType == "R")
@@ -56,7 +57,7 @@ public sealed partial class MemberDepositPaymentHandler
                         result.Blockers.Add(rd?.Block ?? $"{name}: use the existing recurring deposit closure first.");
                         continue;
                     }
-                    earned = Money(rd.Interest);
+                    earned = Money(rd.Interest + rd.PriorPaid);
                     through = rd.InterestAppliedDate.Date;
                     penalBooked = Money(rd.PenalArrear);
                     penalFresh = Money(rd.PenalCurrent);
@@ -64,7 +65,13 @@ public sealed partial class MemberDepositPaymentHandler
                 case "F":
                 case "C":
                     through = td.MaturityDate.Date < result.Date ? td.MaturityDate.Date : result.Date;
-                    earned = FixedDepositInterest(td, data, through);
+                    var rule = book.Rules.GetValueOrDefault(td.TD_Id)?.Method;
+                    if (rule == "review" || (td.CompoundFrequency == 1 && rule == null))
+                    {
+                        result.Blockers.Add($"{name}: reconcile the deposit contract first.");
+                        continue;
+                    }
+                    earned = FixedDepositInterest(td, data, through, out _, rule);
                     break;
                 case "S":
                     var rate = data.Rates.LastOrDefault(r => r.TDScheme_Id == td.TDScheme_Id);
@@ -108,8 +115,9 @@ public sealed partial class MemberDepositPaymentHandler
         }
     }
 
-    private static decimal? FixedDepositInterest(TermDeposit_Master td, MemberSettlementTermData data, DateTime through)
+    internal static decimal? FixedDepositInterest(TermDeposit_Master td, MemberSettlementTermData data, DateTime through, out double appliedRate, string? rule = null)
     {
+        appliedRate = td.RateOfInterest;
         if (through >= td.MaturityDate.Date)
             return Money(td.MaturityAmount - td.DepositAmount);
         if (through == td.ValueDate.Date) return 0;
@@ -124,7 +132,10 @@ public sealed partial class MemberDepositPaymentHandler
         var deduction = data.Foreclosure.LastOrDefault();
         if (rate == null || deduction == null || rate.Roi < 0 || deduction.TDfc_Roi < 0) return null;
 
-        double appliedRate = Math.Max(0, rate.Roi - deduction.TDfc_Roi);
+        appliedRate = Math.Max(0, rate.Roi - deduction.TDfc_Roi);
+        if (td.PeriodInMonths > 0 && td.InterestPayableFrequency is 0 or 13)
+            return EcsDepositInterestCalculator.Cumulative((decimal)td.DepositAmount, (decimal)appliedRate,
+                td.ValueDate, through, td.CompoundFrequency, rule == "legacy");
         if (periodType == "D")
             return Money(calculator.GetFDMaturityAmount(td.DepositAmount, td.ValueDate.Date, through, 0, days, appliedRate,
                 td.InterestPayableFrequency, td.IsDiscountRate, 0));

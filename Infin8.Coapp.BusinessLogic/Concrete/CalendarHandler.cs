@@ -22,12 +22,14 @@ namespace Infin8.Coapp.BusinessLogic
         readonly IStagingHistoryHandler _stagingHistoryHandler;
         readonly IStagingBalanceHandler _stagingBalanceHandler;
         readonly IEcsDemandHandler _ecsDemandHandler;
-        public CalendarHandler(IUnitOfWork unitOfWork, IUtilityHandler utilityHandler, ITermDepositTrnHandler termDepositTrnHandler
+        readonly EcsDepositInterestHandler _interest;
+        public CalendarHandler(EcsDepositInterestHandler interest, IUnitOfWork unitOfWork, IUtilityHandler utilityHandler, ITermDepositTrnHandler termDepositTrnHandler
             , IStagingMasterHandler stagingMasterHandler, IStagingDetailsHandler stagingDetailsHandler, 
             IStagingHistoryHandler stagingHistoryHandler, IStagingBalanceHandler stagingBalanceHandler,
             IEcsDemandHandler ecsDemandHandler)
         {
             _ecsDemandHandler = ecsDemandHandler;
+            _interest = interest;
             _unitOfWork = unitOfWork;
             _UtilityHandler = utilityHandler;
             _TermDepositTrnHandler = termDepositTrnHandler;
@@ -133,24 +135,39 @@ namespace Infin8.Coapp.BusinessLogic
                 }
 
                 #region Step 5:  Calculate interest on fixed deposits
-                fdIdList = await _TermDepositTrnHandler.GetFDIdListForDayEndCalculation(dayProcess.ProcessDate.Day, dayProcess.BrCode!);
-                if(fdIdList != null && fdIdList.Any())
+                if (await _interest.IsEcs(dayProcess.BrCode!))
                 {
-                    fdList = await _TermDepositTrnHandler.GetFDPayableByTDIdsAsync(fdIdList.ToArray(), dayProcess.ProcessDate, 7, dayProcess.BrCode!);
-                    foreach (var fd in fdList)
+                    try
                     {
-                        TermDeposit_Trn tdTrn = new();
-                        tdTrn = Utility.GetModalObject.GetTermDepositTrn(0, dayProcess.ProcessDate, fd.FDId, 0, 0, 0, fd.FDIntCalculatedNow, fd.FDIntCalculatedDateNow, 0, 0, 0, null, 0, 0, 0, null, null, false, false, 0, dayProcess.Created_By, dayProcess.YrId, 0, 0, dayProcess.BrCode!);
-                        fdInterestCalculatedList.Add(tdTrn);
+                        await _interest.CloseAsync(dayProcess);
                     }
-                    result = await _unitOfWork.TermDepositTrn.AddTermDepositTrnListAsync(fdInterestCalculatedList);
-                    if (result == false)
+                    catch (Exception ex)
                     {
-                        dayProcess.Message = "Calculation if interest payable for fixed deposit(s) failed";
+                        dayProcess.Message = "Deposit interest: " + ex.GetBaseException().Message;
                         goto ErrorDayEndProcess;
                     }
                 }
+                else
+                {
+                    fdIdList = await _TermDepositTrnHandler.GetFDIdListForDayEndCalculation(dayProcess.ProcessDate.Day, dayProcess.BrCode!);
+                    if(fdIdList != null && fdIdList.Any())
+                    {
+                        fdList = await _TermDepositTrnHandler.GetFDPayableByTDIdsAsync(fdIdList.ToArray(), dayProcess.ProcessDate, 7, dayProcess.BrCode!);
+                        foreach (var fd in fdList)
+                        {
+                            TermDeposit_Trn tdTrn = new();
+                            tdTrn = Utility.GetModalObject.GetTermDepositTrn(0, dayProcess.ProcessDate, fd.FDId, 0, 0, 0, fd.FDIntCalculatedNow, fd.FDIntCalculatedDateNow, 0, 0, 0, null, 0, 0, 0, null, null, false, false, 0, dayProcess.Created_By, dayProcess.YrId, 0, 0, dayProcess.BrCode!);
+                            fdInterestCalculatedList.Add(tdTrn);
+                        }
+                        result = await _unitOfWork.TermDepositTrn.AddTermDepositTrnListAsync(fdInterestCalculatedList);
+                        if (result == false)
+                        {
+                            dayProcess.Message = "Calculation if interest payable for fixed deposit(s) failed";
+                            goto ErrorDayEndProcess;
+                        }
+                    }
 
+                }
                 #endregion
 
                 #region Step 6:  Calculate payable on Recurring Deposit

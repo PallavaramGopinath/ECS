@@ -1,0 +1,139 @@
+@page "/ecs-deposit-interest"
+@rendermode InteractiveWebAssembly
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.Utility
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Roles="Admin,Checker,Maker")]
+@inject HttpClient Http
+<PageTitle>Deposit Interest Calculation</PageTitle>
+<section class="container-fluid py-3">
+    <h3>Deposit Interest Calculation</h3>
+    <div class="d-flex gap-2 flex-wrap align-items-end mb-3">
+        <label>Business date<input type="date" class="form-control" @bind="date" /></label>
+        <button class="btn btn-primary" disabled="@loading" @onclick="() => Load(date)">View</button>
+        @foreach (var saved in history)
+        {
+            <button class="btn btn-outline-secondary" disabled="@loading" @onclick="() => Load(saved)">Year ending 31 Mar @saved.Year</button>
+        }
+    </div>
+    @if (loading) { <p role="status">Loading deposit interest…</p> }
+    @if (error != null) { <div class="alert alert-danger">@error</div> }
+    @if (view is { Schedule: var s } data)
+    {
+        <div class="d-flex flex-wrap gap-3 align-items-center mb-3">
+            <strong>@(s.Saved ? "Saved annual schedule" : "Read-only preview")</strong>
+            <span>Business date @s.BusinessDate.ToString("dd-MM-yyyy")</span>
+            <span>Interest through @s.Through.ToString("dd-MM-yyyy")</span>
+            @if (data.Full)
+            {
+                <a class="btn btn-outline-primary" href="@Url(s.BusinessDate)&export=pdf" download>PDF / Print</a>
+                <a class="btn btn-outline-primary" href="@Url(s.BusinessDate)&export=xlsx" download>Excel</a>
+            }
+        </div>
+        <p>Earned and unpaid includes recorded dues. Only approved settlements post to the books.</p>
+        @foreach (var kind in s.Lines.GroupBy(x => x.Type))
+        {
+            <h5>@(kind.Key switch { "R"=>"Recurring deposits", "C"=>"Cash certificates", _=>"Fixed deposits" }) · ₹@kind.Sum(x=>x.Unpaid).ToString("N2") earned and unpaid</h5>
+            <div class="table-responsive">
+            <table class="table table-sm table-hover text-end align-middle">
+                <thead><tr><th class="text-start">Deposit / member</th><th>Term / rate</th><th>Applied</th><th>Calculated</th>
+                    <th>Paid</th><th>Recorded unpaid</th><th>Earned</th><th>Earned and unpaid</th><th>Unrecorded accrual</th></tr></thead>
+                @foreach (var group in kind.GroupBy(x => x.Scheme))
+                {
+                    <tbody>
+                    @foreach (var x in group)
+                    {
+                        <tr><td class="text-start"><strong>@x.Number</strong> @x.Holder
+                            <details><summary>@x.Scheme</summary>Member @x.Member · Principal GL @x.PrincipalLedger · Interest GL @x.InterestLedger · @x.Rule</details>
+                            <span class="text-danger">@x.Warning</span></td>
+                            <td>@x.ValueDate.ToString("dd-MM-yyyy") – @x.Maturity.ToString("dd-MM-yyyy")<br />@x.Rate%</td>
+                            <td>@x.Applied?.ToString("dd-MM-yyyy")</td><td>@x.Calculated</td><td>@x.Paid</td><td>@x.Recorded</td>
+                            <td>@x.Earned</td><td>@x.Unpaid</td><td>@x.Accrued</td></tr>
+                    }
+                    <tr class="table-light fw-semibold"><td colspan="3">@group.Key total</td><td>@group.Sum(x=>x.Calculated)</td>
+                    <td>@group.Sum(x=>x.Paid)</td><td>@group.Sum(x=>x.Recorded)</td><td>@group.Sum(x=>x.Earned)</td>
+                    <td>@group.Sum(x=>x.Unpaid)</td><td>@group.Sum(x=>x.Accrued)</td></tr>
+                    </tbody>
+                }
+            </table></div>
+        }
+        <p class="fw-bold">Recorded unpaid ₹@s.Lines.Sum(x=>x.Recorded) · Earned and unpaid ₹@s.Lines.Sum(x=>x.Unpaid)</p>
+        @if (data.Full && s.Saved)
+        {
+            var payments = data.Later.ToLookup(p => p.Deposit);
+            <details class="mb-3">
+                <summary>Compare closing balances with subsequent payments</summary>
+                <p>Later settlements can include interest earned after March. Open a payment date to check the ledger splits.</p>
+                @foreach (var line in s.Lines.Where(x => x.Unpaid > 0 || x.Recorded > 0))
+                {
+                    <div class="border-bottom py-2">
+                        @line.Number · Recorded unpaid ₹@line.Recorded · Earned and unpaid ₹@line.Unpaid · Later payments ₹@payments[line.Id].Sum(p => p.Paid)
+                        @foreach (var payment in payments[line.Id])
+                        {
+                            <button class="btn btn-link" disabled="@loading" @onclick="() => Load(payment.Date)">
+                                @payment.Date.ToString("dd-MM-yyyy") ₹@payment.Paid
+                            </button>
+                        }
+                    </div>
+                }
+            </details>
+        }
+        <h5>Calculations and settlements on @s.BusinessDate.ToString("dd-MM-yyyy")</h5>
+        @if (data.Movements.Count == 0) { <p>No deposit interest movements.</p> }
+        @foreach (var row in data.Movements)
+        {
+            <div class="border-bottom py-2">
+                @row.Number · Applied @row.Applied?.ToString("dd-MM-yyyy") · Calculated ₹@row.Calculated · Paid ₹@row.Paid
+                @if (row.Run > 0) { <span> · Run @row.Run</span> }
+                @if (data.Full && row.Voucher > 0 && row.Voucher != BranchScopedId.Floor(branch))
+                {
+                    <span>@row.Reconciliation</span>
+                    <a target="_blank" href="api/Staging/Voucher/@row.Voucher">View / print voucher @row.Voucher</a>
+                }
+            </div>
+        }
+    }
+</section>
+
+@code {
+    [Inject] private Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Auth {get;set;} = default!;
+    private sealed record Result(DepositSchedule Schedule,bool Full,List<DateTime> History,List<DepositMovement> Movements,List<LaterDepositPayment> Later);
+    private Result? view;
+    private List<DateTime> history = [];
+    private string branch = "";
+    private string? error;
+    private bool loading;
+    private DateTime date;
+    private static string Url(DateTime day) => $"api/ecs-deposit-interest?date={day:yyyy-MM-dd}";
+
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first) return;
+        var user = await Utilities.GetUserInfoDtoFromASP(Auth);
+        branch = user.BrCode ?? "";
+        await Load(user.CurrentDate);
+        StateHasChanged();
+    }
+
+    private async Task Load(DateTime day)
+    {
+        loading = true;
+        view = null;
+        error = null;
+        date = day;
+        try
+        {
+            using var response = await Http.GetAsync(Url(day));
+            if (!response.IsSuccessStatusCode)
+            {
+                error = (int)response.StatusCode == 400 ? await response.Content.ReadAsStringAsync() :
+                    "Deposit interest is unavailable. Check your ECS access and branch setup.";
+                return;
+            }
+            view = await response.Content.ReadFromJsonAsync<Result>();
+            history = view!.History;
+        }
+        catch (Exception) { error = "Could not load the schedule. Check the connection and try again."; }
+        finally { loading = false; }
+    }
+}

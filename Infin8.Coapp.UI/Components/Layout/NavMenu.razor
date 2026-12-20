@@ -5,6 +5,7 @@
 @implements IDisposable
 @inject IServiceScopeFactory ScopeFactory
 @inject NavigationManager Nav
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider MenuAuth
 @rendermode InteractiveServer
 
 @*
@@ -162,7 +163,29 @@
             await using var scope = ScopeFactory.CreateAsyncScope();
             var menuMainHandler = scope.ServiceProvider.GetRequiredService<IMenuMainHandler>();
             var query = await menuMainHandler.GetMenuStructureAsync(BrCode ?? string.Empty, Role ?? string.Empty);
-            _menuStructure = query?.ToList();
+            // Use the same normalised route as the rendered link (fixed-width DB values may be padded).
+            static bool InterestLink(MenuSub item) => ToUrl(item.FormName) == "ecs-deposit-interest";
+            var menus = query?.ToList() ?? [];
+            if (menus.Any(m => m.SubMenus.Any(InterestLink)))
+            {
+                bool allowed = false;
+                try
+                {
+                    var principal = (await MenuAuth.GetAuthenticationStateAsync()).User;
+                    if (decimal.TryParse(principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var userId))
+                    {
+                        var service = scope.ServiceProvider.GetRequiredService<EcsDepositInterestHandler>();
+                        allowed = await service.CanView(BrCode ?? "", userId, (Role ?? "").Split(',', StringSplitOptions.TrimEntries));
+                    }
+                }
+                finally
+                {
+                    if (!allowed)
+                        menus.RemoveAll(m => m.SubMenus.RemoveAll(InterestLink) > 0 && m.SubMenus.Count == 0);
+                    _menuStructure = menus;
+                }
+            }
+            else _menuStructure = menus;
         }
         catch (Exception ex)
         {

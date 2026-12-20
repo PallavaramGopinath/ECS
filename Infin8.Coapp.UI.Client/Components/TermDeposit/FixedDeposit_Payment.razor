@@ -541,6 +541,7 @@
         {
             var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
             brCode = userInfoDto.BrCode!;
+            ecs = userInfoDto.SocietyType == 3;
             createdBy = userInfoDto.UserId;
 
             isRenewal = false;
@@ -639,7 +640,7 @@
             else
             {
                 string formatedDate = TransactionDate.ToString("yyyy-MM-dd");
-                var fdNosTmp = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/TermDeposit/GetFDNosForRenewal/{paymentModel.Mem_Id}/F/{formatedDate}/{brCode}");
+                var fdNosTmp = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/TermDeposit/GetFDNosForRenewal?memId={paymentModel.Mem_Id}&tdSchemeType=F&trnDate={formatedDate}&brCode={brCode}");
                 if (fdNosTmp != null) fdNos = fdNosTmp.ToList();
             }
             if (fdNos != null && fdNos.Count > 0)
@@ -744,7 +745,16 @@
                 queryString.Append(accId);
                 queryString.Append($"&brCode={brCode}");
 
-                var fdDataTmp = await _httpClient.GetFromJsonAsync<List<FDDetailsVM>>($"api/TermDeposit/GetFDPayable?{queryString}");
+                using var quote = await _httpClient.GetAsync($"api/TermDeposit/GetFDPayable?{queryString}");
+                if (!quote.IsSuccessStatusCode)
+                {
+                    processingMessage = await quote.Content.ReadAsStringAsync();
+                    isError = true;
+                    paymentModel.Fixed_Deposit_Datas = [];
+                    return;
+                }
+                processingMessage = null;
+                var fdDataTmp = await quote.Content.ReadFromJsonAsync<List<FDDetailsVM>>();
                 if (fdDataTmp != null && fdDataTmp.Count > 0)
                 {
                     List<DtoTermDepositFixedDepositPayable> dataList = new List<DtoTermDepositFixedDepositPayable>();
@@ -898,6 +908,7 @@
             await OnFDRefundComponentClose.InvokeAsync(true);
     }
 
+    private bool ecs;
     protected async Task FDPaymentInitiate()
     {
         string accountName = "";
@@ -948,6 +959,15 @@
             adjReceipt += paymentModel.Total_Loan_Interest_Receipt + paymentModel.Total_Loan_Principal_Receipt;
             adjPayment = paymentModel.Total_Deposit_Payable + paymentModel.Total_Interest_Payable;
         }
+        double gross = paymentModel.Total_Deposit_Payable + paymentModel.Total_Interest_Payable;
+        if (ecs)
+        {
+            double recovered = paymentModel.Fixed_Deposit_Datas!.Sum(f => Math.Max(0,-f.Total_Interest_Payable));
+            gross += recovered;
+            receiptAmount = adjReceipt = recovered + paymentModel.Total_Loan_Interest_Receipt + paymentModel.Total_Loan_Principal_Receipt;
+            cashPayment = CashOrAdjustment == 1 ? gross - adjReceipt : 0;
+            adjPayment = gross - cashPayment;
+        }
         stagingDetails = new()
         {
             Id = 0,
@@ -956,7 +976,7 @@
             Ledger_Id = 0,
             Related_Account_Id = AccountId,
             Receipt_Amount = receiptAmount,
-            Payment_Amount = paymentModel.Total_Deposit_Payable + paymentModel.Total_Interest_Payable, /// paymentModel.Net_Payable,
+            Payment_Amount = gross,
             Module_Name = accountName,
             Cash_Or_Adjustment = CashOrAdjustment,
             Related_Account_Data = fdPaymentJsonData,
@@ -973,6 +993,12 @@
             Transaction_Type = "Member Transaction"
         };
         var response = await _httpClient.PostAsJsonAsync<DtoStaging_Details>($"api/Staging/AddStaging", stagingDetails);
+        if (!response.IsSuccessStatusCode)
+        {
+            isError = true;
+            processingMessage = await response.Content.ReadAsStringAsync();
+            return;
+        }
         await TransactionState.NotifyIntiate(true);
         // if (RequestType == "I")
         // {

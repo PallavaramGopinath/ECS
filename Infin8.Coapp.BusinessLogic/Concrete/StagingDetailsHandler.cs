@@ -15,13 +15,46 @@ namespace Infin8.Coapp.BusinessLogic
     {
         readonly IUnitOfWork _unitOfWork;
         readonly MemberDepositPaymentHandler _settlements;
-        public StagingDetailsHandler(IUnitOfWork unitOfWork, MemberDepositPaymentHandler settlements)
+        readonly EcsDepositInterestHandler _interest;
+        public StagingDetailsHandler(EcsDepositInterestHandler interest, IUnitOfWork unitOfWork, MemberDepositPaymentHandler settlements)
         {
+            _interest = interest;
             _unitOfWork = unitOfWork;
             _settlements = settlements;
         }
 
         public async Task<bool> AddStagingDetails(DtoStaging_Details dtostagingDetails, UserInfoDto user)
+        {
+            if (dtostagingDetails.Related_Account_Id is 7 or 8 or 9)
+            {
+                if (string.IsNullOrWhiteSpace(user.BrCode) || user.BrCode != dtostagingDetails.BrCode)
+                    throw new EcsRecoveryException("Invalid branch.");
+                if (await _interest.IsEcs(user.BrCode))
+                {
+                    _unitOfWork.BeginTransaction();
+                    try
+                    {
+                        await _unitOfWork.MemberDepositPayment.LockAsync(user.BrCode);
+                        if (await _unitOfWork.MemberDepositPayment.HasPendingCancellationAsync(dtostagingDetails.Member_Id, user.BrCode))
+                            throw new EcsRecoveryException(EcsLoanRecoveryHandler.PendingCancellation);
+                        await _interest.CheckAsync(dtostagingDetails.Related_Account_Id, dtostagingDetails.Related_Account_Data!,
+                            dtostagingDetails.Member_Id, dtostagingDetails.Created_Date, user.BrCode, 0, dtostagingDetails.CashPayment_Amount);
+                        var added = await SaveDetailsAsync(dtostagingDetails, user);
+                        if (added) _unitOfWork.CommitTransaction();
+                        else _unitOfWork.RollBack();
+                        return added;
+                    }
+                    catch
+                    {
+                        _unitOfWork.RollBack();
+                        throw;
+                    }
+                }
+            }
+            return await SaveDetailsAsync(dtostagingDetails, user);
+        }
+
+        private async Task<bool> SaveDetailsAsync(DtoStaging_Details dtostagingDetails, UserInfoDto user)
         {
             if (dtostagingDetails.Related_Account_Id == EcsLoanRecoveryRepository.RecoveryAccountId)
             {

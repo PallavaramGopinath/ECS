@@ -58,10 +58,18 @@ namespace Infin8.Coapp.API.Controllers
         }
 
         [HttpPost]
+        [Authorize(Roles = "Admin")]
         [Route("day-end")]
         public async Task<ActionResult<bool>> DayEndProcess([FromBody] DtoDayProcess dayProcess)
         {
+            var user = this.GetUserInfoDto();
+            if (user.BrCode != dayProcess.BrCode || user.YrId != dayProcess.YrId ||
+                user.CurrentDate.Date != dayProcess.ProcessDate || string.IsNullOrEmpty(user.BrCode)) return Forbid();
+            dayProcess.Created_By = user.UserId;
+            dayProcess.Message = null;
             var result = await _calendarHandler.DayEndProcess(dayProcess);
+            if (result && !string.IsNullOrEmpty(dayProcess.Message))
+                Response.Headers["X-Deposit-Warning"] = Uri.EscapeDataString(dayProcess.Message[..Math.Min(500, dayProcess.Message.Length)]);
             if(result )
                 return Ok(result);
             // The handler records why it stopped on dayProcess.Message; show that rather than a generic error.
