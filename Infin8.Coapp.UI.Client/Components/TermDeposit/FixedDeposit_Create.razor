@@ -446,6 +446,7 @@
     string brCode = "";
     decimal createdBy = 0;
     bool isDiscountRate = false;
+    bool isEcs;
     bool isCompound = false;
     bool isddlPeriodDisabled = false;
     private DtoTermDepositFixedDepositCreation _fixedDepositModel = new DtoTermDepositFixedDepositCreation();
@@ -478,6 +479,7 @@
             var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
 
             brCode = userInfoDto.BrCode!;
+            isEcs = userInfoDto.SocietyType == 3;
             createdBy = userInfoDto.UserId;
 
             _fixedDepositRenewal.Transaction_Date = TransactionDate;
@@ -683,7 +685,12 @@
         _fixedDepositModel.Maturity_Date = Utilities.GetTDMaturityDate(_fixedDepositModel.Common.Value_Date, _fixedDepositModel.Period_In_Months,
                 _fixedDepositModel.Period_In_Days);
 
-        _fixedDepositModel.Maturity_Amount = Utilities.GetFDMaturityAmount(_fixedDepositModel.Deposit_Amount,
+        _fixedDepositModel.Maturity_Amount = isEcs && (_fixedDepositModel.compoundfrequency == 1 || _fixedDepositModel.Interest_Payable_Frequency == 13)
+            ? _fixedDepositModel.Deposit_Amount + (double)EcsDepositInterestCalculator.Cumulative(
+                (decimal)_fixedDepositModel.Deposit_Amount, (decimal)_fixedDepositModel.Rate_Of_Interest,
+                _fixedDepositModel.Common.Value_Date, _fixedDepositModel.Maturity_Date,
+                _fixedDepositModel.Period_In_Months > 0 ? _fixedDepositModel.compoundfrequency : 0, false)
+            : Utilities.GetFDMaturityAmount(_fixedDepositModel.Deposit_Amount,
                 _fixedDepositModel.Common.Value_Date, _fixedDepositModel.Maturity_Date, _fixedDepositModel.Period_In_Months,
                 _fixedDepositModel.Period_In_Days, _fixedDepositModel.Rate_Of_Interest, _fixedDepositModel.Interest_Payable_Frequency,
                 _fixedDepositModel.Is_DiscountRate, _fixedDepositModel.compoundfrequency);
@@ -734,7 +741,12 @@
         // _fixedDepositModel.Maturity_Date = Utilities.GetTDMaturityDate(_fixedDepositModel.Common.Value_Date, _fixedDepositModel.Period_In_Months,
         //         _fixedDepositModel.Period_In_Days);
 
-        _fixedDepositModel.Maturity_Amount = Utilities.GetFDMaturityAmount(_fixedDepositModel.Deposit_Amount,
+        _fixedDepositModel.Maturity_Amount = isEcs && (_fixedDepositModel.compoundfrequency == 1 || _fixedDepositModel.Interest_Payable_Frequency == 13)
+            ? _fixedDepositModel.Deposit_Amount + (double)EcsDepositInterestCalculator.Cumulative(
+                (decimal)_fixedDepositModel.Deposit_Amount, (decimal)_fixedDepositModel.Rate_Of_Interest,
+                _fixedDepositModel.Common.Value_Date, _fixedDepositModel.Maturity_Date,
+                _fixedDepositModel.Period_In_Months > 0 ? _fixedDepositModel.compoundfrequency : 0, false)
+            : Utilities.GetFDMaturityAmount(_fixedDepositModel.Deposit_Amount,
                 _fixedDepositModel.Common.Value_Date, _fixedDepositModel.Maturity_Date, _fixedDepositModel.Period_In_Months,
                 _fixedDepositModel.Period_In_Days, _fixedDepositModel.Rate_Of_Interest, _fixedDepositModel.Interest_Payable_Frequency,
                 _fixedDepositModel.Is_DiscountRate, _fixedDepositModel.compoundfrequency);
@@ -855,11 +867,10 @@
 
         _fixedDepositModel.Common = new DtoTermDepositCommon();
 
-        _fixedDepositModel.Common.Account_Opendate = DateTime.Today;
-
-        _fixedDepositModel.Common.Value_Date = DateTime.Today;
-
-        _fixedDepositModel.Maturity_Date = DateTime.Today.AddMonths(12);
+        var opening = isEcs ? TransactionDate : DateTime.Today;
+        _fixedDepositModel.Common.Account_Opendate = opening;
+        _fixedDepositModel.Common.Value_Date = opening;
+        _fixedDepositModel.Maturity_Date = opening.AddMonths(12);
     }
 
     private async Task ClosePage()

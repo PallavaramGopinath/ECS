@@ -21,6 +21,22 @@ public sealed class TermDepositStatement(string format, string society, string? 
         return StatementTableExport.Write(format, heading, table, "Term deposits", sectionHeaders: breaks != null);
     }
 
+    public byte[] Interest(DepositSchedule schedule)
+    {
+        List<SheetRow> rows = [Columns("Deposit", "Holder", "Scheme", "Rate %", "Applied", "Calculated", "Paid", "Recorded OS", "Earned", "Earned OS", "Accrued")];
+        foreach (var group in schedule.Lines.GroupBy(x => (x.Type,x.Scheme)))
+        {
+            foreach (var x in group)
+                rows.Add(Detail(x.Number,x.Holder,x.Scheme,x.Rate,x.Applied?.ToString("dd-MM-yyyy"),x.Calculated,x.Paid,x.Recorded,x.Earned,x.Unpaid,x.Accrued));
+            rows.Add(Total(group.Key.Type,"Subtotal",group.Key.Scheme,null,null,group.Sum(x=>x.Calculated),group.Sum(x=>x.Paid),
+                group.Sum(x=>x.Recorded),group.Sum(x=>x.Earned),group.Sum(x=>x.Unpaid),group.Sum(x=>x.Accrued)));
+        }
+        var all = schedule.Lines;
+        rows.Add(Total("Total",null,null,null,null,all.Sum(x=>x.Calculated),all.Sum(x=>x.Paid),all.Sum(x=>x.Recorded),
+            all.Sum(x=>x.Earned),all.Sum(x=>x.Unpaid),all.Sum(x=>x.Accrued)));
+        return Write([12,18,16,7,12,12,10,12,12,12,12], rows);
+    }
+
     public byte[] Outstanding(List<rptFDOutstanding> data, bool byMember)
     {
         List<SheetRow> rows = [Columns("Sl No", "Member No", "Depositor", "Deposit No", "Value date", "Principal OS",

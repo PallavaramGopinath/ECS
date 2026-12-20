@@ -1,4 +1,5 @@
 ﻿using Infin8.Coapp.Dto;
+using Infin8.Coapp.Utility;
 using Infin8.Coapp.Models;
 using Microsoft.EntityFrameworkCore;
 using System;
@@ -47,19 +48,27 @@ namespace Infin8.Coapp.Repository
             bool result = false;
             try
             {
-                decimal maxId = await CSISContext.TermDeposit_Trn.MaxAsync(x => x.TDTrn_Id);
+                if (termDepositTrnList.Count == 0) return true;
+                var branch = termDepositTrnList[0].BrCode!;
+                bool ecs = await CSISContext.Gen_Bank_Name.AnyAsync(x => x.BrCode == branch && x.Bank_Type == 3);
+                if (ecs && termDepositTrnList.Any(t => t.BrCode != branch))
+                    throw new InvalidOperationException("Deposit transactions must belong to one branch.");
+                var floor = ecs ? BranchScopedId.Floor(branch) : 0;
+                decimal maxId = await CSISContext.TermDeposit_Trn
+                    .Where(t => !ecs || (t.TDTrn_Id >= floor && t.TDTrn_Id <= floor + BranchScopedId.MaxRunningNumber))
+                    .MaxAsync(t => (decimal?)t.TDTrn_Id) ?? floor;
 
                 // Batch-fetch max SlNo per TD_Id in a single query
                 var distinctTdIds = termDepositTrnList.Select(x => x.TD_Id).Distinct().ToList();
                 var maxSlNos = await CSISContext.TermDeposit_Trn
-                    .Where(x => distinctTdIds.Contains(x.TD_Id))
+                    .Where(x => (!ecs || x.BrCode == branch) && distinctTdIds.Contains(x.TD_Id))
                     .GroupBy(x => x.TD_Id)
                     .Select(g => new { TD_Id = g.Key, MaxSlNo = g.Max(x => x.Trn_SlNo) })
                     .ToDictionaryAsync(x => x.TD_Id, x => x.MaxSlNo);
 
                 foreach (var td in termDepositTrnList)
                 {
-                    maxId++;
+                    maxId = ecs ? BranchScopedId.Next(branch, maxId) : maxId + 1;
                     td.TDTrn_Id = maxId;
 
                     // Get and increment SlNo from in-memory dictionary

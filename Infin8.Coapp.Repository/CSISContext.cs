@@ -17,6 +17,9 @@ namespace Infin8.Coapp.Repository
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            builder.Entity<AnnualDepositSchedule>().HasKey(x => new { x.BrCode, x.Yr_Id });
+            builder.Entity<DepositContractRule>().HasKey(x => new { x.BrCode, x.TD_Id });
+            builder.Entity<TermDeposit_IntCalc_Calendar>().ToTable("termdeposit_intcalc_calendar");
 
             builder.Entity<Support_Ticket>().Property(x => x.Id).HasDefaultValueSql("nextval('support_ticket_id_seq')").ValueGeneratedOnAdd();
             builder.Entity<Support_Ticket>().Property(x => x.Version).IsConcurrencyToken();

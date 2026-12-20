@@ -73,21 +73,27 @@ namespace Infin8.Coapp.API.Controllers
         }
 
         [HttpGet]
+        [Authorize]
         [Route("GetFDNosByMemId/{memId:decimal}/{tdSchemeType}/{brCode}")]
         public async Task<ActionResult<List<DropdownItem>>> GetFDNosByMemId(decimal memId, string tdSchemeType, string brCode)
         {
             List<DropdownItem> fdNosList = new List<DropdownItem>();
+            if (brCode != this.GetUserInfoDto().BrCode) return Forbid();
             var fdNos = await _termDepositTrnHandler.GetTDNosByMemIdAsync(memId, tdSchemeType, brCode);
             if (fdNos != null) fdNosList = fdNos.ToList();
             return Ok(fdNosList);
         }
 
         [HttpGet]
+        [Authorize]
         [Route("GetFDPayable")]
         public async Task<ActionResult<List<FDDetailsVM>>> GetFDPayable([FromQuery] decimal[] fdNos, [FromQuery] DateTime toDate, [FromQuery] int accountId, [FromQuery] string brCode)
         {
             List<FDDetailsVM> fdDetails = new List<FDDetailsVM>();
-            var details = await _termDepositTrnHandler.GetFDPayableByTDIdsAsync(fdNos, toDate, accountId, brCode);
+            if (brCode != this.GetUserInfoDto().BrCode) return Forbid();
+            List<FDDetailsVM> details;
+            try { details = await _termDepositTrnHandler.GetFDPayableByTDIdsAsync(fdNos, toDate, accountId, brCode); }
+            catch (EcsRecoveryException ex) { return BadRequest(ex.Message); }
             if (details != null) fdDetails = details.ToList();
             return Ok(fdDetails);
         }
@@ -111,10 +117,12 @@ namespace Infin8.Coapp.API.Controllers
             return Ok(percentage);
         }
         [HttpGet]
+        [Authorize]
         [Route("GetFDNosForRenewal")]
         public async Task<ActionResult<DropdownItem>> GetFDNosForRenewal(decimal memId, string tdSchemeType, DateTime trnDate, string brCode)
         {
             List<DropdownItem> fdNos = new List<DropdownItem>();
+            if (brCode != this.GetUserInfoDto().BrCode) return Forbid();
             fdNos = await _termDepositTrnHandler.GetTDNosByMemIdForRenewal(memId, tdSchemeType, trnDate, brCode);
             if (fdNos != null) return Ok(fdNos);
             else return NotFound();

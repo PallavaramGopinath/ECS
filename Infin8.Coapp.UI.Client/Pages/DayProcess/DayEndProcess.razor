@@ -270,6 +270,8 @@
             statusMessage = "success";
             _isProcessing = false;
             StateHasChanged();
+            if (response.Headers.TryGetValues("X-Deposit-Warning", out var warnings))
+                await JSRuntime.InvokeVoidAsync("alert", Uri.UnescapeDataString(warnings.First()));
             // redirect to login page
             Navigation.NavigateTo("/login", true);
         }

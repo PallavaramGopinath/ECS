@@ -13,8 +13,10 @@ namespace Infin8.Coapp.BusinessLogic
     public class TermDepositTrnHandler : ITermDepositTrnHandler
     {
         readonly IUnitOfWork _unitOfWork;
-        public TermDepositTrnHandler(IUnitOfWork unitOfWork)
+        readonly EcsDepositInterestHandler _interest;
+        public TermDepositTrnHandler(EcsDepositInterestHandler interest, IUnitOfWork unitOfWork)
         {
+            _interest = interest;
             _unitOfWork = unitOfWork;
         }
         public async Task<bool> AddTermDepositTrnAsync(TermDeposit_Trn termDepositTrn)
@@ -67,6 +69,8 @@ namespace Infin8.Coapp.BusinessLogic
         }
         public async Task<List<FDDetailsVM>> GetFDPayableByTDIdsAsync(decimal[] fdNos, DateTime toDate, int accountId, string brCode)
         {
+            if (await _interest.IsEcs(brCode))
+                return await _interest.PreviewAsync(fdNos, toDate, accountId, brCode);
             bool isMonthEndCalc = false;
             double IntCalc = 0;
             double TotalIntCalc = 0;
@@ -296,6 +300,8 @@ namespace Infin8.Coapp.BusinessLogic
         }
         public async Task<List<DropdownItem>> GetTDNosByMemIdAsync(decimal memId, string tdSchemeType, string brCode)
         {
+            if (tdSchemeType == "F" && await _interest.IsEcs(brCode))
+                return await _interest.AvailableAsync(memId, brCode, null);
             return await _unitOfWork.TermDepositTrn.GetTDNosByMemIdAsync(memId, tdSchemeType, brCode);
         }
 
@@ -305,6 +311,8 @@ namespace Infin8.Coapp.BusinessLogic
         }
         public async Task<List<DropdownItem>> GetTDNosByMemIdForRenewal(decimal memId, string tdSchemeType, DateTime trnDate, string brCode)
         {
+            if (tdSchemeType == "F" && await _interest.IsEcs(brCode))
+                return await _interest.AvailableAsync(memId, brCode, trnDate);
             return await _unitOfWork.TermDepositTrn.GetTDNosByMemIdForRenewal(memId, tdSchemeType, trnDate, brCode);
         }
         public async Task<DtoNominee> GetNomineeForTermDeposit(decimal memId, string tdSchemeType, string brCode)

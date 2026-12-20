@@ -27,7 +27,8 @@ namespace Infin8.Coapp.BusinessLogic
         readonly IEcsRdLoanHandler _ecsRdLoanHandler;
         readonly IEcsRdLoanReceiptHandler _ecsRdLoanReceiptHandler;
         readonly ILockerClosuresHandler _lockerClosuresHandler;
-        public TransactionsHandler(IUnitOfWork unitOfWork, IEcsLoanRecoveryHandler ecsLoanRecoveryHandler,
+        readonly EcsDepositInterestHandler _interest;
+        public TransactionsHandler(EcsDepositInterestHandler interest, IUnitOfWork unitOfWork, IEcsLoanRecoveryHandler ecsLoanRecoveryHandler,
             IEcsRdReceiptHandler ecsRdReceiptHandler, IEcsRdCreateHandler ecsRdCreateHandler, IEcsRdRefundHandler ecsRdRefundHandler,
             IEcsRdLoanHandler ecsRdLoanHandler, IEcsRdLoanReceiptHandler ecsRdLoanReceiptHandler,
             ILockerClosuresHandler lockerClosuresHandler)
@@ -36,6 +37,7 @@ namespace Infin8.Coapp.BusinessLogic
             _ecsRdRefundHandler = ecsRdRefundHandler;
             _ecsRdLoanHandler = ecsRdLoanHandler;
             _ecsRdLoanReceiptHandler = ecsRdLoanReceiptHandler;
+            _interest = interest;
             _unitOfWork = unitOfWork;
             _ecsLoanRecoveryHandler = ecsLoanRecoveryHandler;
             _ecsRdReceiptHandler = ecsRdReceiptHandler;
@@ -285,6 +287,7 @@ namespace Infin8.Coapp.BusinessLogic
             int rdRefundLines = 0;    // spec 16 §8 rule 9: one RD Refund line per voucher
             int rdLoanLines = 0;      // spec 17 §8 rule 12: one Loan on RD line per voucher
             int rdLoanReceiptLines = 0;   // spec 18 §8 rule 6: one RD Loan Receipt line per voucher
+            HashSet<decimal> settledDeposits = new();
             HashSet<decimal> closedAllotments = new();   // specs/lockers/02 §5.1: an allotment closes once per voucher
             {
                 DtoOtherRelatedData otherRelatedData = new();
@@ -295,6 +298,12 @@ namespace Infin8.Coapp.BusinessLogic
                 foreach (var trns in transactions)
                 {
                     var firstLine = finVoucherTrns.Count;
+                    bool ecsFd = trns.Related_Account_Id is 7 or 8 or 9 or 16 && await _interest.IsEcs(brCode);
+                    if (ecsFd && trns.Related_Account_Id != 16)
+                        await _interest.CheckAsync(trns.Related_Account_Id, trns.Related_Account_Data!,
+                            trns.Account_Holder_Member_Id, Transacted_Date, brCode, stagingId, trns.CashPayment_Amount,
+                            finVoucherTrns, vocId, Checked_By, yrId,
+                            statusLookup.GetValueOrDefault(trns.Related_Account_Id) ?? "", settledDeposits);
                     string? chequeReference = null;
                     trns.Checked_By = Checked_By;
                     Status = statusLookup.TryGetValue(trns.Related_Account_Id, out var s) ? s : "";
@@ -359,10 +368,12 @@ namespace Infin8.Coapp.BusinessLogic
                                 tdTrn = Utility.GetModalObject.GetTermDepositTrn(0, fdIntPayment.Transaction_Date, fd.FD_Id, 0, 0, 0, fd.Current_Interest_Calculated, fd.Current_Interest_Applied_Date, fd.Total_Interest_Payable, fd.Deposit_Refund, 0, null, 0, 0, 0, null, null, false, false, vocId, Checked_By, yrId, 0, 0, brCode);
                                 fdIntPaymentList.Add(tdTrn);
                             }
-                            vocTrn = new();
-                            vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Int_Led_Id, 0, fdIntPayment.Total_Interest_Payable, fdIntPayment.CashOrAdjustment, Narration + " FD No :" + fdIntPayment.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, "TD No : " + fdIntPayment.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdIntPayment.Mem_Id, brCode, 0, 0, 0);
-                            finVoucherTrns.Add(vocTrn);
-                            /// Save Fixed Depoist interst payment
+                            if (!ecsFd)
+                            {
+                                vocTrn = new();
+                                vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Int_Led_Id, 0, fdIntPayment.Total_Interest_Payable, fdIntPayment.CashOrAdjustment, Narration + " FD No :" + fdIntPayment.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, "TD No : " + fdIntPayment.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdIntPayment.Mem_Id, brCode, 0, 0, 0);
+                                finVoucherTrns.Add(vocTrn);
+                            }
                             termDepositTrnList.AddRange (fdIntPaymentList);
                             //result = await _unitOfWork.TermDepositTrn.AddTermDepositTrnListAsync(fdIntPaymentList);
                             #endregion
@@ -386,38 +397,41 @@ namespace Infin8.Coapp.BusinessLogic
                             totalIntPayment = fdRefund.Total_Interest_Payable;
 
                             #region FD Payment
-                            if (trns.Cash_Or_Adjustment == 1 && totalIntPayment < 0)
+                            if (!ecsFd)
                             {
-                                //if (totalIntPayment < 0)
-                                //{
-                                vocTrn = new();
-                                vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Led_Id, 0, fdRefund.Net_Payable, 1, Narration + " FD No : " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, "TD No: " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdRefund.Mem_Id, brCode, 0, 0, 0);
-                                finVoucherTrns.Add(vocTrn);
-                                vocTrn = new();
-                                vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Led_Id, 0, fdRefund.Total_Deposit_Payable - fdRefund.Net_Payable, 2, Narration + " FD No : " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, "FD No :" + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdRefund.Mem_Id, brCode, 0, 0, 0);
-                                finVoucherTrns.Add(vocTrn);
-                                vocTrn = new();
-                                vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Excess_IntPaid_Id, Math.Abs(totalIntPayment), 0, 2, Narration + " FD No : " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdRefund.Mem_Id, brCode, 0, 0, 0);
-                                finVoucherTrns.Add(vocTrn);
-                                //}
+                                if (trns.Cash_Or_Adjustment == 1 && totalIntPayment < 0)
+                                {
+                                    //if (totalIntPayment < 0)
+                                    //{
+                                    vocTrn = new();
+                                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Led_Id, 0, fdRefund.Net_Payable, 1, Narration + " FD No : " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, "TD No: " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdRefund.Mem_Id, brCode, 0, 0, 0);
+                                    finVoucherTrns.Add(vocTrn);
+                                    vocTrn = new();
+                                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Led_Id, 0, fdRefund.Total_Deposit_Payable - fdRefund.Net_Payable, 2, Narration + " FD No : " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, "FD No :" + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdRefund.Mem_Id, brCode, 0, 0, 0);
+                                    finVoucherTrns.Add(vocTrn);
+                                    vocTrn = new();
+                                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Excess_IntPaid_Id, Math.Abs(totalIntPayment), 0, 2, Narration + " FD No : " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdRefund.Mem_Id, brCode, 0, 0, 0);
+                                    finVoucherTrns.Add(vocTrn);
+                                    //}
+
+                                }
+                                else
+                                {
+                                    if (fdRefund.Total_Deposit_Payable > 0)
+                                    {
+                                        vocTrn = new();
+                                        vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Led_Id, 0, fdRefund.Total_Deposit_Payable, fdRefund.CashOrAdjustment, Narration + " FD No :" + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, "TD No: " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdRefund.Mem_Id, brCode, 0, 0, 0);
+                                        finVoucherTrns.Add(vocTrn);
+                                    }
+                                    if (fdRefund.Total_Interest_Payable > 0)
+                                    {
+                                        vocTrn = new();
+                                        vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Int_Led_Id, 0, fdRefund.Total_Interest_Payable, fdRefund.CashOrAdjustment, Narration + " FD No :" + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, "TD No: " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdRefund.Mem_Id, brCode, 0, 0, 0);
+                                        finVoucherTrns.Add(vocTrn);
+                                    }
+                                }
 
                             }
-                            else
-                            {
-                                if (fdRefund.Total_Deposit_Payable > 0)
-                                {
-                                    vocTrn = new();
-                                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Led_Id, 0, fdRefund.Total_Deposit_Payable, fdRefund.CashOrAdjustment, Narration + " FD No :" + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, "TD No: " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdRefund.Mem_Id, brCode, 0, 0, 0);
-                                    finVoucherTrns.Add(vocTrn);
-                                }
-                                if (fdRefund.Total_Interest_Payable > 0)
-                                {
-                                    vocTrn = new();
-                                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Int_Led_Id, 0, fdRefund.Total_Interest_Payable, fdRefund.CashOrAdjustment, Narration + " FD No :" + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), false, Checked_By, yrId, Status, "TD No: " + fdRefund.Fixed_Deposit_Datas.Select(x => x.FD_No).First(), fdRefund.Mem_Id, brCode, 0, 0, 0);
-                                    finVoucherTrns.Add(vocTrn);
-                                }
-                            }
-
                             #endregion
 
                             #region Loan on FD Receipt
@@ -494,7 +508,9 @@ namespace Infin8.Coapp.BusinessLogic
                                 fdRenewal.FixedDepositCreate.Common.Nominee1Relationship!, fdRenewal.FixedDepositCreate.Common.Nominee2Name!, fdRenewal.FixedDepositCreate.Common.Nominee2Age,
                                 fdRenewal.FixedDepositCreate.Common.Nominee2Relationship!, false, false, false, vocId, Checked_By, yrId, "N", renewalTDId, renewalTDNo!, brCode);
 
+                            if (ecsFd) await _interest.ValidateOpeningAsync(newFDForRenewal);
                             (result, newFDIdForRenewal, newFDNoForRenewal) = await _unitOfWork.TermDepositMaster.AddTermDepositMasterAsync(newFDForRenewal);
+                            if (ecsFd && result) _unitOfWork.DepositInterest.MarkNew(brCode, newFDIdForRenewal, newFDForRenewal.CompoundFrequency);
                             if (!result)
                             {
                                 throw new InvalidOperationException("Unable to create the term deposit.");
@@ -537,65 +553,68 @@ namespace Infin8.Coapp.BusinessLogic
                             #endregion
 
                             #region fd renewal fin_voucher_trn
-                            double existingFDAmt = fdRenewal.FixedDepositPayment.Total_Deposit_Payable;
-                            double intPayable = fdRenewal.FixedDepositPayment.Total_Interest_Payable;
-                            if (fdRenewal.CashOrAdjustment == 1) /// cash transactions
+                            if (!ecsFd)
                             {
-                                if (cashPayment > 0)
+                                double existingFDAmt = fdRenewal.FixedDepositPayment.Total_Deposit_Payable;
+                                double intPayable = fdRenewal.FixedDepositPayment.Total_Interest_Payable;
+                                if (fdRenewal.CashOrAdjustment == 1) /// cash transactions
                                 {
-                                    if (existingFDAmt > cashPayment)
+                                    if (cashPayment > 0)
+                                    {
+                                        if (existingFDAmt > cashPayment)
+                                        {
+                                            vocTrn = new();
+                                            vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.Led_Id, 0, cashPayment, 1,
+                                            Narration + " FD No " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
+                                            finVoucherTrns.Add(vocTrn);
+                                            vocTrn = new();
+                                            vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.Led_Id, 0, existingFDAmt - cashPayment, 2,
+                                            Narration + " FD No " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
+                                            finVoucherTrns.Add(vocTrn);
+                                        }
+                                    }
+                                    else
                                     {
                                         vocTrn = new();
-                                        vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.Led_Id, 0, cashPayment, 1,
-                                        Narration + " FD No " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
-                                        finVoucherTrns.Add(vocTrn);
-                                        vocTrn = new();
-                                        vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.Led_Id, 0, existingFDAmt - cashPayment, 2,
+                                        vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.Led_Id, 0, existingFDAmt, 2,
                                         Narration + " FD No " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
                                         finVoucherTrns.Add(vocTrn);
                                     }
+                                    if (intPayable > 0)
+                                    {
+                                        vocTrn = new();
+                                        vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.IntLed_Id, 0, intPayable, 2,
+                                        Narration + " " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
+                                        finVoucherTrns.Add(vocTrn);
+                                    }
+                                    if (intPayable < 0)
+                                    {
+                                        vocTrn = new();
+                                        vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Excess_IntPaid_Id, Math.Abs(intPayable), 0, 2,
+                                        Narration + " " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
+                                        finVoucherTrns.Add(vocTrn);
+                                    }
                                 }
-                                else
+                                if (fdRenewal.CashOrAdjustment != 1) /// adjustment transactions
                                 {
                                     vocTrn = new();
-                                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.Led_Id, 0, existingFDAmt, 2,
-                                    Narration + " FD No " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
+                                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.Led_Id, 0, fdRenewal.FixedDepositPayment.Total_Deposit_Payable, 2,
+                                        Narration + " " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
                                     finVoucherTrns.Add(vocTrn);
-                                }
-                                if (intPayable > 0)
-                                {
-                                    vocTrn = new();
-                                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.IntLed_Id, 0, intPayable, 2,
-                                    Narration + " " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
-                                    finVoucherTrns.Add(vocTrn);
-                                }
-                                if (intPayable < 0)
-                                {
-                                    vocTrn = new();
-                                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Excess_IntPaid_Id, Math.Abs(intPayable), 0, 2,
-                                    Narration + " " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
-                                    finVoucherTrns.Add(vocTrn);
-                                }
-                            }
-                            if (fdRenewal.CashOrAdjustment != 1) /// adjustment transactions
-                            {
-                                vocTrn = new();
-                                vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.Led_Id, 0, fdRenewal.FixedDepositPayment.Total_Deposit_Payable, 2,
-                                    Narration + " " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
-                                finVoucherTrns.Add(vocTrn);
-                                if (intPayable > 0)
-                                {
-                                    vocTrn = new();
-                                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.IntLed_Id, 0, intPayable, 2,
-                                    Narration + " " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
-                                    finVoucherTrns.Add(vocTrn);
-                                }
-                                if (intPayable < 0)
-                                {
-                                    vocTrn = new();
-                                    vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Excess_IntPaid_Id, Math.Abs(intPayable), 0, 2,
-                                    Narration + " " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
-                                    finVoucherTrns.Add(vocTrn);
+                                    if (intPayable > 0)
+                                    {
+                                        vocTrn = new();
+                                        vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, tdScheme.IntLed_Id, 0, intPayable, 2,
+                                        Narration + " " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
+                                        finVoucherTrns.Add(vocTrn);
+                                    }
+                                    if (intPayable < 0)
+                                    {
+                                        vocTrn = new();
+                                        vocTrn = Utility.GetModalObject.GetFinVoucherTrObject(vocId, mapGeneral.FD_Excess_IntPaid_Id, Math.Abs(intPayable), 0, 2,
+                                        Narration + " " + existFirstFDNoForRenewal, false, Checked_By, yrId, Status, "FD No: " + existFirstFDNoForRenewal, 0, brCode, 0, 0, 0);
+                                        finVoucherTrns.Add(vocTrn);
+                                    }
                                 }
                             }
                             vocTrn = new();
@@ -630,7 +649,12 @@ namespace Infin8.Coapp.BusinessLogic
                             
                             loanTrnList.AddRange(fdRenewalLoanTrnList);
                             
-                            result = await _unitOfWork.TermDepositMaster.UpdateTermDepositMasterAsClosed(renewalTDId);
+                            if (ecsFd)
+                            {
+                                foreach (var old in fdRenewal.FixedDepositPayment.Fixed_Deposit_Datas!)
+                                    await _unitOfWork.TermDepositMaster.UpdateTermDepositMasterAsClosed(old.FD_Id);
+                            }
+                            else result = await _unitOfWork.TermDepositMaster.UpdateTermDepositMasterAsClosed(renewalTDId);
 
                             #endregion 
 
@@ -788,7 +812,9 @@ namespace Infin8.Coapp.BusinessLogic
                                 newFD.compoundfrequency, newFD.Common.Nominee1Name!, newFD.Common.Nominee1Age, newFD.Common.Nominee1Relationship!,
                                 newFD.Common.Nominee2Name!, newFD.Common.Nominee2Age, newFD.Common.Nominee2Relationship!, false, false, false, vocId, Checked_By,
                                 yrId, "N", 0, "", brCode);
+                            if (ecsFd) await _interest.ValidateOpeningAsync(tdMasterNew);
                             (result, newTDId, newTDNo) = await _unitOfWork.TermDepositMaster.AddTermDepositMasterAsync(tdMasterNew);
+                            if (ecsFd && result) _unitOfWork.DepositInterest.MarkNew(brCode, newTDId, tdMasterNew.CompoundFrequency);
                             if (!result)
                             {
                                 throw new InvalidOperationException("Unable to create the term deposit.");

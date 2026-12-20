@@ -29,7 +29,7 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<EcsRdRefundLoadVM> GetRdsAsync(decimal memId, string brCode, DateTime currentDate)
         {
-            var openDay = await _unitOfWork.EcsLoanDisbursement.GetOpenBusinessDayAsync(brCode);
+            var openDay = (await _unitOfWork.MemberDepositPayment.GetBusinessDayAsync(brCode))?.Calendar_Date;
             if (openDay?.Date != currentDate.Date)
             {
                 return new EcsRdRefundLoadVM
@@ -57,6 +57,7 @@ namespace Infin8.Coapp.BusinessLogic
             }
 
             var tdIds = rds.Select(r => r.TD_Id).ToList();
+            var book = await _unitOfWork.DepositInterest.ReadAsync(brCode, day, tdIds.ToArray());
             var roiRows = await _unitOfWork.EcsRdReceipt.GetPenalTemplatesAsync(rds.Select(r => r.TDScheme_Id), brCode);
             var fcRows = await _unitOfWork.EcsRdRefund.GetRdForeclosureTemplatesAsync(brCode);
             var liened = await _unitOfWork.EcsRdRefund.GetLienedTdIdsAsync(tdIds, brCode);
@@ -93,6 +94,15 @@ namespace Infin8.Coapp.BusinessLogic
                     line.Block = $"RD No {line.TD_No} is in the demand of {(due.HasValue ? due.Value.ToString("dd-MM-yyyy") : "an earlier date")}, not yet recovered";
 
                 EcsRdRefundCalculator.Compute(line, day, roiRows, fcRows);
+                var rows = book.Rows[rd.TD_Id];
+                line.PriorCalculated = R2(rows.Sum(t => t.InterestCalculatedAmount));
+                line.PriorPaid = R2(rows.Sum(t => t.InterestPaidAmount));
+                if (line.PriorPaid < 0 || line.PriorPaid > line.Interest || line.PriorCalculated < line.PriorPaid ||
+                    line.PriorCalculated > line.Interest || rows.Any(t => t.InterestCalculatedAmount != 0 &&
+                        (!t.InterestAppliedDate.HasValue || t.InterestAppliedDate > day)))
+                    line.Block = $"RD No {line.TD_No}: reconcile prior interest before refund.";
+                line.Interest = R2(line.Interest - line.PriorPaid);
+                line.TotalPayable = R2(line.TotalPayable - line.PriorPaid);
                 result.Lines.Add(line);
             }
             return result;
@@ -175,7 +185,7 @@ namespace Infin8.Coapp.BusinessLogic
             if ((society?.Bank_Type ?? 0).ToInstitutionType() != InstitutionType.ECS)
                 throw new EcsRecoveryException("RD Refund can be approved only in an ECS society.");
 
-            var openDay = await _unitOfWork.EcsLoanDisbursement.GetOpenBusinessDayAsync(brCode);
+            var openDay = (await _unitOfWork.MemberDepositPayment.GetBusinessDayAsync(brCode))?.Calendar_Date;
             if (appDate != stagingDate.Date || openDay?.Date != appDate)
                 throw new EcsRecoveryException(
                     $"RD refund staged on {appDate:dd-MM-yyyy} must be approved on the same business day " +
@@ -208,6 +218,8 @@ namespace Infin8.Coapp.BusinessLogic
                     !EcsRdRefundCalculator.Near(s.Received, f.Received) ? "the deposit received" :
                     s.MonthsRun != f.MonthsRun ? "the months run" :
                     !EcsRdRefundCalculator.Near(s.AppliedRoi, f.AppliedRoi) ? "the applied rate of interest" :
+                    !EcsRdRefundCalculator.Near(s.PriorCalculated, f.PriorCalculated) ||
+                    !EcsRdRefundCalculator.Near(s.PriorPaid, f.PriorPaid) ? "prior interest" :
                     !EcsRdRefundCalculator.Near(s.Interest, f.Interest) ? "the interest payable" :
                     !EcsRdRefundCalculator.Near(s.PenalPending, f.PenalPending) ? "the penal pending" :
                     !EcsRdRefundCalculator.Near(s.TotalPayable, f.TotalPayable) ? "the total payable" : null;
@@ -224,6 +236,7 @@ namespace Infin8.Coapp.BusinessLogic
 
             // --- build rows (§11) ---
             var ledgers = await _unitOfWork.EcsRdRefund.GetRdLedgersAsync(fresh.Lines.Select(l => l.TD_Id), brCode);
+            var active = await _unitOfWork.DepositInterest.LedgersAsync(brCode);
             var posting = new EcsRdRefundPosting();
             bool cash = trnType == 1;
             const int Adjustment = 2;
@@ -232,11 +245,11 @@ namespace Infin8.Coapp.BusinessLogic
             foreach (var rd in fresh.Lines)
             {
                 ledgers.TryGetValue(rd.TD_Id, out var led);
-                if (rd.Received > 0 && led.LedId == 0)
+                if (rd.Received > 0 && !active.Contains(led.LedId))
                     throw new EcsRecoveryException($"RD No {rd.TD_No}: the scheme has no RD ledger. Set it on the scheme first.");
-                if (rd.Interest > 0 && led.IntLedId == 0)
+                if (rd.Interest > 0 && !active.Contains(led.IntLedId))
                     throw new EcsRecoveryException($"RD No {rd.TD_No}: the scheme has no RD interest ledger. Set it on the scheme first.");
-                if (rd.PenalPending > 0 && led.PiLedId == 0)
+                if (rd.PenalPending > 0 && !active.Contains(led.PiLedId))
                     throw new EcsRecoveryException($"RD No {rd.TD_No}: the scheme has no penal interest ledger. Set it on the scheme first.");
 
                 posting.TermDepositTrns.Add(new TermDeposit_Trn
@@ -247,7 +260,7 @@ namespace Infin8.Coapp.BusinessLogic
                     DepositDemandAmount = 0,
                     DepositReceiptAmount = 0,
                     MaturityAmount = 0,
-                    InterestCalculatedAmount = rd.Interest,
+                    InterestCalculatedAmount = R2(rd.Interest + rd.PriorPaid - rd.PriorCalculated),
                     InterestAppliedDate = rd.InterestAppliedDate,
                     InterestPaidAmount = rd.Interest,
                     DepositPaidAmount = rd.Received,

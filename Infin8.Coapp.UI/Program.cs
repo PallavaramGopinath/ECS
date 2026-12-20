@@ -183,6 +183,7 @@ builder.Services.AddScoped<IEcsRdCreateHandler, EcsRdCreateHandler>();
 builder.Services.AddScoped<IEcsRdLoanHandler, EcsRdLoanHandler>();
 builder.Services.AddScoped<ISocietyDashboardHandler, SocietyDashboardHandler>();
 builder.Services.AddScoped<IEcsRdLoanReceiptHandler, EcsRdLoanReceiptHandler>();
+builder.Services.AddScoped<EcsDepositInterestHandler>();
 builder.Services.AddScoped<IEcsDemandHandler, EcsDemandHandler>();
 builder.Services.AddScoped<IEcsRecoveryHandler, EcsRecoveryHandler>();
 builder.Services.AddScoped<IOnboardingHandler, OnboardingHandler>();
