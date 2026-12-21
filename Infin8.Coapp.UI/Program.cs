@@ -347,6 +347,23 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+// A Blazor framework file requested while a build is rewriting bin/ comes back 404. Browsers may keep that
+// 404 and replay it on later loads, so WebAssembly never starts until the user clears the cache. Mark every
+// failed /_framework or /_content response no-store so the next load always asks the server again.
+app.Use(async (http, next) =>
+{
+    if (http.Request.Path.StartsWithSegments("/_framework") || http.Request.Path.StartsWithSegments("/_content"))
+    {
+        http.Response.OnStarting(() =>
+        {
+            if (http.Response.StatusCode >= 400)
+                http.Response.Headers.CacheControl = "no-store";
+            return Task.CompletedTask;
+        });
+    }
+    await next();
+});
+
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
