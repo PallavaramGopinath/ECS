@@ -79,7 +79,7 @@ namespace Infin8.Coapp.BusinessLogic
         {
             return await _unitOfWork.TransactionsRepository.GetViewComponentName(accountId);
         }
-        public async Task<DtoVoucher> SaveTransaction(decimal stagingId, string vocMode, decimal Checked_By, decimal yrId)
+        public async Task<DtoVoucher> SaveTransaction(decimal stagingId, string vocMode, decimal Checked_By, decimal yrId, string? approvalBranch=null)
         {
             bool result = false;
             DtoVoucher? voucherData = new();
@@ -97,9 +97,11 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 _unitOfWork.BeginTransaction();
+                await _unitOfWork.FinalDemand.LockStagingAsync(stagingId,"M",approvalBranch,yrId);
                 transactions = await _unitOfWork.TransactionsRepository.GetStagingDataByStagingId(stagingId);
                 if (transactions == null || transactions.Count == 0)
                 {
+                    _unitOfWork.RollBack();
                     return voucherData!;
                 }
                 if (transactions.Any(line => line.Related_Account_Id == MemberDepositPaymentVM.AccountId))
@@ -226,7 +228,13 @@ namespace Infin8.Coapp.BusinessLogic
                 foreach (var group in entries.MemTrns.GroupBy(t => (t.Mem_Id, t.Trn_Type, t.Led_Id)))
                     result = await _unitOfWork.MemTrn.AddMemTrnListAsync(group.ToList());
                 if (entries.RdTrns.Count > 0)
+                {
+                    var links = new EcsDepositSettlementEvents(_unitOfWork);
+                    if (transactions.Any(t => t.Related_Account_Id is 7 or 8 or 9 or 10) && await _interest.IsEcs(brCode))
+                        await links.PrepareAsync(brCode,stagingId,entries.RdTrns);
                     result = await _unitOfWork.TermDepositTrn.AddTermDepositTrnListAsync(entries.RdTrns);
+                    await links.SaveAsync();
+                }
                 result = await _unitOfWork.FinVoucherTrn.AddFinVoucherTrnList(finVoucherTrns);
                 if (entries.BankRows.Count > 0)
                     result = await _unitOfWork.FinVoucherBank.AddFinVoucherBankListAsync(entries.BankRows);
@@ -2200,7 +2208,7 @@ namespace Infin8.Coapp.BusinessLogic
             return (result, finVoucherTrns);
         }
 
-        public async Task<DtoVoucher> SaveAccountTransaction(decimal stagingId, string vocMode, decimal Checked_By, decimal yrId)
+        public async Task<DtoVoucher> SaveAccountTransaction(decimal stagingId, string vocMode, decimal Checked_By, decimal yrId, string? approvalBranch=null)
         {
             bool result = false;
             int cashOrAdj = 0;
@@ -2220,9 +2228,11 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 _unitOfWork.BeginTransaction();
+                await _unitOfWork.FinalDemand.LockStagingAsync(stagingId,"M",approvalBranch,yrId);
                 transactions = await _unitOfWork.TransactionsRepository.GetStagingDataByStagingId(stagingId);
                 if (transactions == null || transactions.Count == 0)
                 {
+                    _unitOfWork.RollBack();
                     return voucherData;
                 }
                 cashOrAdj = transactions.Select(x => x.Cash_Or_Adjustment).First();
@@ -2323,6 +2333,7 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 _unitOfWork.BeginTransaction();
+                await _unitOfWork.FinalDemand.LockStagingAsync(stagingId,"M");
                 /// update staging_master with checked by and checked date
                 result = await _unitOfWork.StagingMaster.CheckerStateStaging(stagingId, 0, Checked_By, "R");
                 result = await _unitOfWork.StagingDetails.CheckerStateStaging(stagingId, 0, Checked_By, "R");

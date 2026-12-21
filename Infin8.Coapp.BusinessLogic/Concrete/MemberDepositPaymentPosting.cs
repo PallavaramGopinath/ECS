@@ -133,7 +133,7 @@ public sealed partial class MemberDepositPaymentHandler
                 throw new EcsRecoveryException("The business day has changed. Reject the cancellation and initiate it again.");
             var payment = Validate(settlement, staged.Payment);
             CheckTotals(detail, adjustments, settlement, payment.Mode);
-            var result = await PostAsync(settlement, payment, branch, checker, map, member, adjustments);
+            var result = await PostAsync(settlement, payment, branch, checker, map, member, adjustments, stagingId);
             member.memberstatus = 2;
             master.Staging_Status = detail.Staging_Status = "V";
             master.Checked_By = detail.Checked_By = checker;
@@ -191,7 +191,7 @@ public sealed partial class MemberDepositPaymentHandler
     }
 
     private async Task<DtoVoucher> PostAsync(MemberDepositPaymentVM settlement, MemberDepositPaymentRequest payment,
-        string branch, decimal user, Map_General map, mem_master holder, List<Staging_Details> adjustments)
+        string branch, decimal user, Map_General map, mem_master holder, List<Staging_Details> adjustments, decimal stagingId)
     {
         var date = settlement.Date;
         var year = settlement.YearId;
@@ -355,7 +355,11 @@ public sealed partial class MemberDepositPaymentHandler
             voucherLines.Sum(l => Money(l.Voc_Pmt)) - cashPayment != totalPayment)
             throw new InvalidOperationException("The member cancellation voucher is out of balance.");
 
-        foreach (var row in BuildTermDepositRows(settlement, voucherId, user, branch))
+        var terms = BuildTermDepositRows(settlement, voucherId, user, branch);
+        var links = new EcsDepositSettlementEvents(work);
+        await links.PrepareAsync(branch,stagingId,terms);
+        await links.PrepareMemberAsync(branch,member,date,posting.DepositTrns,allocator);
+        foreach (var row in terms)
         {
             row.TDTrn_Id = allocator.NextRdTrnId();
             row.Trn_SlNo = allocator.NextRdTrnSlNo(row.TD_Id);
@@ -363,6 +367,7 @@ public sealed partial class MemberDepositPaymentHandler
         }
         foreach (var line in voucherLines) line.Voc_Trn_Id = allocator.NextVocTrnId();
         await work.EcsRecovery.AddSaveAsync(posting);
+        await links.SaveAsync();
         result.Voc_Id = voucherId;
         result.Voc_Rpt_No = header.Voc_Rpt_No;
         result.Voc_Pmt_No = header.Voc_Pmt_No;

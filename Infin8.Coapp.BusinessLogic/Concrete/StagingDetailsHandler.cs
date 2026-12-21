@@ -34,7 +34,7 @@ namespace Infin8.Coapp.BusinessLogic
                     _unitOfWork.BeginTransaction();
                     try
                     {
-                        await _unitOfWork.MemberDepositPayment.LockAsync(user.BrCode);
+                        await _unitOfWork.FinalDemand.LockWriterAsync(user.BrCode,dtostagingDetails.Created_Date,user.YrId);
                         if (await _unitOfWork.MemberDepositPayment.HasPendingCancellationAsync(dtostagingDetails.Member_Id, user.BrCode))
                             throw new EcsRecoveryException(EcsLoanRecoveryHandler.PendingCancellation);
                         await _interest.CheckAsync(dtostagingDetails.Related_Account_Id, dtostagingDetails.Related_Account_Data!,
@@ -100,30 +100,9 @@ namespace Infin8.Coapp.BusinessLogic
                     Security_Type = dtostagingDetails.Security_Type,
                 };
 
-            //bool isStagingCreated =  _unitOfWork.StagingMaster.IsStagingMasterCreated(dtostagingDetails.Created_By, dtostagingDetails.Member_Id, "I", dtostagingDetails.Created_Date);
-            bool isStagingCreated = _unitOfWork.StagingMaster.IsStagingMasterCreated(dtostagingDetails.Created_By, dtostagingDetails.Member_Id, stagingStatus , dtostagingDetails.Created_Date);
-            if (isStagingCreated)
-            {
-                stagingId = await _unitOfWork.StagingMaster.GetStagingMasterId (dtostagingDetails.Created_By,dtostagingDetails.Member_Id,stagingStatus ,dtostagingDetails.Created_Date);
-            }
-            else
-            {
-                //accountType = await _unitOfWork.StagingDetails.GetAccountType(stagingDetails.Related_Account_Id); /// stagingDetails.Created_By, stagingDetails.Member_Id, "I", stagingDetails.Created_Date, stagingDetails.BrCode!);
-                Staging_Master master = new()
-                {
-                    Staging_Id = 0,
-                    Session_Id = "",
-                    Member_Id = dtostagingDetails.Member_Id,
-                    Created_By = dtostagingDetails.Created_By,
-                    Created_Date = dtostagingDetails.Created_Date,
-                    Checked_By = 0,
-                    Checked_Date = null,
-                    Staging_Status = stagingStatus ,
-                    BrCode = dtostagingDetails.BrCode,
-                    Type = dtostagingDetails.Transaction_Type 
-                };
-                stagingId = await _unitOfWork.StagingMaster.AddStagingMaster(master);
-            }
+            stagingId=await _unitOfWork.FinalDemand.DraftAsync(dtostagingDetails.BrCode!,dtostagingDetails.Created_By,
+                dtostagingDetails.Member_Id,stagingStatus,dtostagingDetails.Created_Date);
+            bool isStagingCreated=stagingId!=0;
             if (isStagingCreated && !string.IsNullOrWhiteSpace(stagingDetails.BrCode) &&
                 await _unitOfWork.MemberDepositPayment.IsSettlementAsync(stagingId, stagingDetails.BrCode))
             {
@@ -136,7 +115,22 @@ namespace Infin8.Coapp.BusinessLogic
                 return true;
             }
 
-            return await _unitOfWork.StagingDetails.AddStagingDetails(stagingDetails, stagingId);   
+            if (string.IsNullOrEmpty(user.BrCode) || user.BrCode!=stagingDetails.BrCode)
+                throw new EcsRecoveryException("Check the staging branch.");
+            return await _unitOfWork.FinalDemand.StageWriteAsync(user.BrCode,stagingDetails.Created_Date,async () =>
+            {
+                var current=await _unitOfWork.FinalDemand.DraftAsync(user.BrCode,stagingDetails.Created_By,
+                    stagingDetails.Member_Id,stagingStatus,stagingDetails.Created_Date);
+                if (current!=stagingId) throw new EcsRecoveryException("The draft changed. Reload before editing.");
+                if (current==0)
+                    current=await _unitOfWork.StagingMaster.AddStagingMaster(new Staging_Master
+                    {
+                        Session_Id="", Member_Id=stagingDetails.Member_Id, Created_By=stagingDetails.Created_By,
+                        Created_Date=stagingDetails.Created_Date, Staging_Status=stagingStatus,
+                        BrCode=user.BrCode, Type=dtostagingDetails.Transaction_Type
+                    });
+                return await _unitOfWork.StagingDetails.AddStagingDetails(stagingDetails,current);
+            });
         }
 
         public async Task<bool> AddStagingForAccountTransaction(List<Staging_Details> stagingDetails)
@@ -160,9 +154,13 @@ namespace Infin8.Coapp.BusinessLogic
                     Type = stagingDetails[0].Module_Name,
                     Voc_Id = 0
                 };
-            stagingId = await _unitOfWork.StagingMaster.AddStagingMaster(master);
-            
-            return await _unitOfWork.StagingDetails.AddStagingDetailsForAccountTransaciton(stagingDetails, stagingId);
+            if (stagingDetails.Any(d=>d.BrCode!=master.BrCode || d.Created_Date.Date!=master.Created_Date.Date))
+                throw new EcsRecoveryException("Inconsistent branch or date.");
+            return await _unitOfWork.FinalDemand.StageWriteAsync(master.BrCode!,master.Created_Date,async () =>
+            {
+                stagingId=await _unitOfWork.StagingMaster.AddStagingMaster(master);
+                return await _unitOfWork.StagingDetails.AddStagingDetailsForAccountTransaciton(stagingDetails,stagingId);
+            });
         }
         
         public async Task<bool> DeleteStagingDetailsByStagingId(decimal stagingId, int relateAccountId, decimal ledgerId, string brCode)
@@ -171,7 +169,8 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 _unitOfWork.BeginTransaction();
-                 result = await _unitOfWork.StagingDetails.DeleteStagingDetailsByStagingId(stagingId, relateAccountId,ledgerId, brCode );
+                await _unitOfWork.FinalDemand.LockStagingAsync(stagingId,"I",brCode);
+                result = await _unitOfWork.StagingDetails.DeleteStagingDetailsByStagingId(stagingId, relateAccountId,ledgerId, brCode );
                 int count = await VerifyStagingIdExistinsInStagingDetails(stagingId);
                 if (count == 0) 
                 { 
@@ -247,6 +246,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
+                await _unitOfWork.FinalDemand.LockStagingAsync(stagingId,"I",branch);
                 var (master, rows) = await _unitOfWork.StagingDetails.GetDraftAsync(stagingId, branch);
                 if (master == null || rows.Count == 0
                     || rows.Any(r => r.Related_Account_Id == MemberDepositPaymentVM.AccountId))
@@ -277,6 +277,7 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 _unitOfWork.BeginTransaction();
+                await _unitOfWork.FinalDemand.LockStagingAsync(stagingId,"M");
                 var resultDetails = await _unitOfWork.StagingMaster.CheckerStateStaging(stagingId, vocId,checkerBy,stagingStatus );
                 var resultMaster = await _unitOfWork.StagingDetails.CheckerStateStaging(stagingId,vocId, checkerBy,stagingStatus );
 

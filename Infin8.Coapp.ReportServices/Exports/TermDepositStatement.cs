@@ -21,8 +21,36 @@ public sealed class TermDepositStatement(string format, string society, string? 
         return StatementTableExport.Write(format, heading, table, "Term deposits", sectionHeaders: breaks != null);
     }
 
-    public byte[] Interest(DepositSchedule schedule)
+    private byte[] Reconciliation(DepositSchedule schedule,InterestReview? review)
     {
+        List<SheetRow> rows=[Columns("Product / ID","Member","Head","Opening","Earned","Adjusted","Settled",
+            "Closing","Unreleased","Due","Overdue","Projected","Ledger","Difference")];
+        if(review?.Day is { } day)
+            rows.Add(Band($"Day End payable {day.Payable:N2} · receivable {day.Receivable:N2} · overdue included in due · projections excluded",14));
+        if(review?.Annual is { } annual)
+        {
+            rows.Add(Band($"Saved closing unpaid {annual.ClosingUnpaid:N2} · terms {annual.Terms} · member deposits {annual.Members}",14));
+            foreach(var x in annual.Loans)
+                rows.Add(Total("March loans",null,x.Head,x.Opening,x.Earned,x.Adjusted,x.Paid,x.Closing,null,null,null,null,null,null));
+        }
+        foreach(var g in schedule.Balances().Concat(schedule.Penalties ?? []).Concat(review?.Loans ?? []).GroupBy(x=>(x.Product,x.Head)))
+        {
+            foreach(var x in g)
+            {
+                rows.Add(Detail($"{x.Product} {x.Account}",x.Member.ToString(),x.Head,x.Opening,x.Earned,x.Adjusted,x.Settled,
+                    x.Closing,x.Unreleased,x.Due,x.Overdue,x.Projected,x.Ledger,x.Difference));
+                if(!x.Balanced) rows.Add(Band($"Review {x.Product} {x.Account} · {x.Warning} · credit {x.Credit:N2}",14));
+            }
+            rows.Add(Total(g.Key.Product,"Total",g.Key.Head,g.Sum(x=>x.Opening),g.Sum(x=>x.Earned),g.Sum(x=>x.Adjusted),
+                g.Sum(x=>x.Settled),g.Sum(x=>x.Closing),g.Sum(x=>x.Unreleased),g.Sum(x=>x.Due),g.Sum(x=>x.Overdue),
+                g.Sum(x=>x.Projected),g.Sum(x=>x.Ledger),g.Sum(x=>x.Difference)));
+        }
+        return Write([17,14,10,11,11,11,11,11,11,11,11,11,11,11],rows);
+    }
+
+    public byte[] Interest(DepositSchedule schedule, InterestReview? review=null)
+    {
+        if(schedule.MemberDeposits!=null) return Reconciliation(schedule,review);
         List<SheetRow> rows = [Columns("Deposit", "Holder", "Scheme", "Rate %", "Applied", "Calculated", "Paid", "Recorded OS", "Earned", "Earned OS", "Accrued")];
         foreach (var group in schedule.Lines.GroupBy(x => (x.Type,x.Scheme)))
         {

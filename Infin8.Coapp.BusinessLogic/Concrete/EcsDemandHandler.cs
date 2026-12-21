@@ -10,7 +10,7 @@ namespace Infin8.Coapp.BusinessLogic
     /// ECS Demand Calculation (spec 12). The rules live in the pure <see cref="EcsDemandCalculator"/>; this class
     /// loads the inputs, applies the guards (§7) and writes mem_demand_* (calculate) or the ledgers (post).
     /// </summary>
-    public class EcsDemandHandler : IEcsDemandHandler
+    public partial class EcsDemandHandler : IEcsDemandHandler
     {
         private const double Tolerance = 0.005;
         private static readonly DateTime NoDate = new(1900, 1, 1);
@@ -28,8 +28,13 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<List<EcsDemandMasterVM>> GetReportHistoryAsync(EcsUserContextVM ctx)
         {
-            var masters = (await _unitOfWork.EcsDemand.GetLiveMastersAsync(ctx.BrCode, 1000))
-                .Where(m => m.Yr_Id == ctx.YrId).ToList();
+            var masters = await _unitOfWork.EcsDemand.GetLiveMastersAsync(ctx.BrCode,1000);
+            if (await AutomaticAsync(ctx.BrCode,ctx.CurrentDate))
+            {
+                var ids=await _unitOfWork.FinalDemand.ScheduledAsync(ctx.BrCode,ctx.YrId);
+                masters=masters.Where(m=>m.Yr_Id==ctx.YrId || ids.Contains(m.Demand_Id)).ToList();
+            }
+            else masters=masters.Where(m=>m.Yr_Id==ctx.YrId).ToList();
             var totals = await _unitOfWork.EcsDemand.GetTotalsAsync(masters.Select(m => m.Demand_Id), ctx.BrCode);
             return masters.Select(m => ToMasterVM(m, totals)).ToList();
         }
@@ -46,15 +51,15 @@ namespace Infin8.Coapp.BusinessLogic
             state.History = masters.Select(m => ToMasterVM(m, totals)).ToList();
 
             var latest = masters.FirstOrDefault();
-            state.NextDueDate = NextDueDate(latest, ctx.CurrentDate);
+            state.AutomaticPosting = true;
+            state.NextDueDate = await AutomaticAsync(ctx.BrCode,ctx.CurrentDate)
+                ? (await _unitOfWork.FinalDemand.PeriodAsync(ctx.BrCode,ctx.CurrentDate,false)).Due
+                : NextDueDate(latest,ctx.CurrentDate);
 
             if (latest != null)
             {
                 state.Current = state.History[0];
                 state.CurrentSummary = await GetSavedSummaryAsync(latest.Demand_Id, ctx.BrCode, withMembers: false);
-                if (latest.IsDemandUpdated)
-                    state.DeletePostedBlockedReasons = await DeletePostedBlockersAsync(latest, ctx.BrCode);
-                state.CanDeletePosted = latest.IsDemandUpdated && state.DeletePostedBlockedReasons.Count == 0;
             }
 
             var blockers = await CalculateBlockersAsync(state.NextDueDate, ctx.BrCode, masters);
@@ -66,6 +71,9 @@ namespace Infin8.Coapp.BusinessLogic
         public async Task<EcsDemandSummaryVM> PreviewAsync(DateTime dueDate, EcsUserContextVM ctx)
         {
             var due = dueDate.Date;
+            if (await AutomaticAsync(ctx.BrCode,ctx.CurrentDate) &&
+                (await _unitOfWork.FinalDemand.PeriodAsync(ctx.BrCode,ctx.CurrentDate,false)).Due != due)
+                throw new InvalidOperationException("Use the next scheduled period for the preliminary calculation.");
             var build = await CalculateAsync(due, ctx.CurrentDate, ctx.UsrId, ctx.YrId, ctx.BrCode);
             var officeNames = await _unitOfWork.EcsRecovery.GetOfficeNamesAsync(ctx.BrCode);
             var summary = Summarise(build.Lines, build.Members, build.Labels, officeNames, withMembers: true);
@@ -76,6 +84,7 @@ namespace Infin8.Coapp.BusinessLogic
             if (dayError != null) summary.Messages.Add(dayError);
             var masters = await _unitOfWork.EcsDemand.GetLiveMastersAsync(ctx.BrCode, 1000);
             summary.Messages.AddRange(await CalculateBlockersAsync(due, ctx.BrCode, masters));
+            if (!NextMonth(due, ctx.CurrentDate)) summary.Messages.Add("Select a due date in the next month.");
             if (build.Lines.Count == 0) summary.Messages.Add("Nothing to demand for this due date.");
             summary.Warnings.AddRange(build.Warnings);
             if (due <= ctx.CurrentDate.Date)
@@ -127,12 +136,16 @@ namespace Infin8.Coapp.BusinessLogic
         public async Task<EcsDemandResultVM> SaveCalculationAsync(DateTime dueDate, EcsUserContextVM ctx)
         {
             var due = dueDate.Date;
+            if (!NextMonth(due, ctx.CurrentDate)) return Fail("Select a due date in the next month.");
             var guard = await CommonGuardsAsync(ctx);
             if (guard != null) return Fail(guard);
 
             _unitOfWork.BeginTransaction();
             try
             {
+                await _unitOfWork.MemberDepositPayment.LockAsync(ctx.BrCode);
+                if (await CheckBusinessDayAsync(ctx) is string changed) throw new InvalidOperationException(changed);
+
                 var masters = await _unitOfWork.EcsDemand.GetLiveMastersAsync(ctx.BrCode, 1000);
                 var blockers = await CalculateBlockersAsync(due, ctx.BrCode, masters);
                 if (blockers.Count > 0)
@@ -167,9 +180,18 @@ namespace Infin8.Coapp.BusinessLogic
         /// <summary>Calculates and adds master, lines and status rows to the change tracker. Null when no line.</summary>
         private async Task<decimal?> AddCalculationAsync(DateTime due, DateTime calcDate, decimal usrId, decimal yrId, string brCode)
         {
-            var build = await CalculateAsync(due, calcDate, usrId, yrId, brCode);
+            bool automatic = await AutomaticAsync(brCode,calcDate);
+            if (automatic && (await _unitOfWork.FinalDemand.PeriodAsync(brCode,calcDate,false)).Due != due)
+                throw new InvalidOperationException("The scheduled demand date changed.");
+            var build = await CalculateAsync(due,calcDate,usrId,yrId,brCode);
             if (build.Lines.Count == 0) return null;
+            var master = await PersistAsync(build,due,calcDate,usrId,yrId,brCode,automatic ? "preliminary" : null,null);
+            return master.Demand_Id;
+        }
 
+        private async Task<Mem_Demand_Master> PersistAsync(Build build,DateTime due,DateTime calcDate,
+            decimal usrId,decimal yrId,string brCode,string? origin,decimal? replaces)
+        {
             var alloc = await _unitOfWork.EcsDemand.CreateIdAllocatorAsync(brCode);
             var zero = alloc.ZeroId;
             var master = new Mem_Demand_Master
@@ -189,17 +211,36 @@ namespace Infin8.Coapp.BusinessLogic
                 Voc_Status = "V"
             };
 
+            if (origin != null)
+            {
+                master.Ecs41_Origin=origin;
+                master.Ecs41_Version=await _unitOfWork.FinalDemand.VersionAsync(brCode,due);
+                master.Ecs41_Changed_By=usrId;
+                master.Ecs41_Changed_At=DateTime.SpecifyKind(DateTime.UtcNow,DateTimeKind.Unspecified);
+                master.Ecs41_Replaces=replaces;
+                master.Ecs41_Reason=origin=="final" ? "Month-end close" : "Preliminary calculation";
+            }
             foreach (var line in build.Lines)
             {
+                line.Ecs41_Version=master.Ecs41_Version;
+                if (origin!=null && line.Demand_Type=="S") line.Ecs41_Debtor_Total=Money(line.Debtor_Total);
                 line.Id = alloc.NextLineId();
                 line.Demand_Id = master.Demand_Id;
             }
 
             var offices = build.Lines.Select(l => build.Members.TryGetValue(l.Mem_Id, out var m) ? m.OfficeId : zero)
                                      .Distinct().OrderBy(o => o).ToList();
+            Dictionary<decimal,string> names=[];
+            if (origin!=null)
+            {
+                names=await _unitOfWork.EcsRecovery.GetOfficeNamesAsync(brCode);
+                foreach(var office in offices)
+                    if (!names.ContainsKey(office)) throw new InvalidOperationException($"Missing or ambiguous pay office {office}.");
+            }
             var statuses = offices.Select(o => new Mem_Demand_Status
             {
                 Id = alloc.NextStatusId(),
+                Ecs41_Version=master.Ecs41_Version,
                 Demand_Id = master.Demand_Id,
                 Office_Id = o,
                 Is_Appropriated = false,
@@ -211,149 +252,39 @@ namespace Infin8.Coapp.BusinessLogic
                 BrCode = brCode
             }).ToList();
 
-            await _unitOfWork.EcsDemand.AddCalculationAsync(master, build.Lines, statuses);
-            return master.Demand_Id;
+            if (origin == null) await _unitOfWork.EcsDemand.AddCalculationAsync(master,build.Lines,statuses);
+            else
+            {
+                // The 41a detail trigger reads the parent version immediately.
+                _unitOfWork.FinalDemand.Stage(new[] { master });
+                await _unitOfWork.CompleteAsync();
+                _unitOfWork.FinalDemand.Stage(build.Lines);
+                _unitOfWork.FinalDemand.Stage(statuses);
+                await _unitOfWork.CompleteAsync();
+                if (origin=="preliminary")
+                {
+                    // The snapshot FK guard needs the versioned office first. SaveCalculation owns the commit.
+                    var society=await _unitOfWork.General.GetSocietyData(brCode);
+                    var generated=DateTime.SpecifyKind(DateTime.UtcNow,DateTimeKind.Unspecified);
+                    var copies=build.Lines.GroupBy(l=>build.Members[l.Mem_Id].OfficeId)
+                        .Select(g=>EcsSalaryList.Create(master,g.Key,names[g.Key],society.Bank_Name??brCode,
+                            generated,g.ToList(),build.Members,build.SalaryEstimates)).ToList();
+                    if (copies.Count!=statuses.Count || copies.Sum(c=>c.Total+c.Excluded)!=Totals(build.Lines).Gross)
+                        throw new InvalidOperationException("The salary lists do not reconcile to the saved calculation.");
+                    _unitOfWork.FinalDemand.Stage(copies);
+                }
+            }
+            return master;
         }
 
         // =====================================================================
         // Post
         // =====================================================================
 
-        public async Task<EcsDemandResultVM> PostAsync(decimal demandId, EcsUserContextVM ctx)
-        {
-            var guard = await CommonGuardsAsync(ctx);
-            if (guard != null) return Fail(guard);
+        private const string PostingRule = "Month-end Day End posts demand. Manual posting and reversals are disabled.";
 
-            _unitOfWork.BeginTransaction();
-            try
-            {
-                var master = await _unitOfWork.EcsDemand.GetMasterForUpdateAsync(demandId, ctx.BrCode);
-                if (master == null || master.DemandDate == null)
-                {
-                    _unitOfWork.RollBack();
-                    return Fail("The demand no longer exists.");
-                }
-                if (master.IsDemandUpdated)
-                {
-                    _unitOfWork.RollBack();
-                    return Fail("The demand is already posted.");
-                }
-
-                var due = master.DemandDate.Value.Date;
-                var saved = await _unitOfWork.EcsDemand.GetLinesAsync(demandId, ctx.BrCode, forUpdate: false);
-
-                // Recalculate and compare the current figures: a transaction posted after the calculation (e.g. a
-                // recovery that moved IntCalc_Date) would otherwise be demanded twice.
-                var fresh = await CalculateAsync(due, ctx.CurrentDate, ctx.UsrId, ctx.YrId, ctx.BrCode);
-                var changes = CompareCurrent(saved, fresh.Lines, fresh.Labels, fresh.Members);
-                if (changes.Count > 0)
-                {
-                    _unitOfWork.RollBack();
-                    return Fail("The ledgers have changed since this demand was calculated. Delete the calculation and calculate it again.",
-                        changes.Take(20).Concat(changes.Count > 20 ? new[] { $"…and {changes.Count - 20} more." } : Array.Empty<string>()).ToList());
-                }
-
-                var alloc = await _unitOfWork.EcsDemand.CreateIdAllocatorAsync(ctx.BrCode);
-                var zero = alloc.ZeroId;
-                await alloc.PrimeSerialsAsync(
-                    saved.Where(l => l.Demand_Type == "L").Select(l => l.Loan_Id),
-                    saved.Where(l => l.Demand_Type == "D").Select(l => l.Mem_Id),
-                    saved.Where(l => l.Demand_Type == "R").Select(l => l.TD_Id));
-
-                var loanTrns = new List<Loan_Trn>();
-                foreach (var l in saved.Where(l => l.Demand_Type == "L"
-                             && l.Loan_Prl_Current + l.Loan_Int_Current + l.Loan_PI_Current > 0))
-                {
-                    bool penalApplies = fresh.Loans.TryGetValue(l.Loan_Id, out var loan)
-                                        && EcsInterestCalculator.PenalApplies(loan.PIApplication);
-                    loanTrns.Add(new Loan_Trn
-                    {
-                        Trn_Id = alloc.NextLoanTrnId(),
-                        Loan_Id = l.Loan_Id,
-                        Demand_Id = demandId,
-                        Trn_Status = "D",
-                        Trn_Date = due,
-                        Due_Date = due,
-                        Prl_Sched = l.Loan_Prl_Current,
-                        Prl_Dem = l.Loan_Prl_Current,
-                        IntCalc_Amt = l.Loan_Int_Current,
-                        IntCalc_Date = due,                       // always, even when 0 (spec 12 §5)
-                        PICalc_Amt = penalApplies ? l.Loan_PI_Current : 0,
-                        PICalc_Date = penalApplies ? due : null,
-                        Trn_SlNo = alloc.NextLoanTrnSlNo(l.Loan_Id),
-                        TrnTr_Oe = false,
-                        TrnTr_Delete = false,
-                        Voc_Id = zero,
-                        Usr_Id = ctx.UsrId,
-                        Yr_Id = ctx.YrId,
-                        BrCode = ctx.BrCode,
-                        Voc_Status = "V"
-                    });
-                }
-
-                var depositTrns = saved.Where(l => l.Demand_Type == "D" && l.Deposit_Current + l.Deposit_PI_Current > 0)
-                    .Select(l => new Deposit_Trn
-                    {
-                        Trn_Id = alloc.NextDepositTrnId(),
-                        Deposit_Id = l.Deposit_Id,
-                        Mem_Id = l.Mem_Id,
-                        Demand_Id = demandId,
-                        Status = "D",
-                        Trn_Date = due,
-                        Due_Date = due,
-                        Demand_Amount = l.Deposit_Current,
-                        Penal_Interest_Calculated_Amount = l.Deposit_PI_Current,
-                        Penal_Interest_Calculated_Date = l.Deposit_PI_Current > 0 ? due : null,
-                        Is_Opening_Entry = false,
-                        Is_Active = true,
-                        Trn_SlNo = alloc.NextDepositTrnSlNo(l.Mem_Id, l.Deposit_Id),
-                        Voc_Id = zero,
-                        Usr_Id = ctx.UsrId,
-                        Yr_Id = ctx.YrId,
-                        BrCode = ctx.BrCode
-                    }).ToList();
-
-                var rdTrns = saved.Where(l => l.Demand_Type == "R" && l.RD_Demand + l.RD_PI_Calc > 0)
-                    .Select(l => new TermDeposit_Trn
-                    {
-                        TDTrn_Id = alloc.NextRdTrnId(),
-                        Trn_Date = due,
-                        TD_Id = l.TD_Id,
-                        DepositDemandAmount = l.RD_Demand,
-                        PenalCalculatedAmount = l.RD_PI_Calc,
-                        PenalAppliedDate = l.RD_PI_Calc > 0 ? due : null,
-                        NoOfInstalments = l.RD_NoOf_Instalments,
-                        InstalmentAmount = (int)Math.Round(l.RD_Instalment, MidpointRounding.AwayFromZero),
-                        Demand_Id = demandId,
-                        TDCalc_Id = 0,
-                        TD_OE = false,
-                        TD_Delete = false,
-                        Trn_SlNo = alloc.NextRdTrnSlNo(l.TD_Id),
-                        Voc_Id = zero,
-                        Usr_Id = ctx.UsrId,
-                        Yr_Id = ctx.YrId,
-                        BrCode = ctx.BrCode,
-                        Voc_Status = "V"
-                    }).ToList();
-
-                await _unitOfWork.EcsDemand.AddPostingAsync(loanTrns, depositTrns, rdTrns);
-                master.IsDemandUpdated = true;
-
-                await _unitOfWork.CompleteAsync();
-                _unitOfWork.CommitTransaction();
-                return new EcsDemandResultVM
-                {
-                    Success = true,
-                    DemandId = demandId,
-                    Message = $"Demand for {due:dd-MM-yyyy} posted: {loanTrns.Count} loan, {depositTrns.Count} deposit and {rdTrns.Count} RD rows."
-                };
-            }
-            catch (Exception ex)
-            {
-                _unitOfWork.RollBack();
-                throw Wrap(ex, "Nothing was posted.");
-            }
-        }
+        public Task<EcsDemandResultVM> PostAsync(decimal demandId, EcsUserContextVM ctx) =>
+            Task.FromResult(Fail(PostingRule));
 
         // =====================================================================
         // Delete
@@ -367,16 +298,20 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
+                await _unitOfWork.MemberDepositPayment.LockAsync(ctx.BrCode);
+                if (await CheckBusinessDayAsync(ctx) is string changed) throw new InvalidOperationException(changed);
+
                 var master = await _unitOfWork.EcsDemand.GetMasterForUpdateAsync(demandId, ctx.BrCode);
                 if (master == null)
                 {
                     _unitOfWork.RollBack();
                     return Fail("The demand no longer exists.");
                 }
-                if (master.IsDemandUpdated)
+                if (master.IsDemandUpdated || master.Ecs41_Origin=="final" ||
+                    await AutomaticAsync(ctx.BrCode,ctx.CurrentDate) && master.Ecs41_Origin!="preliminary")
                 {
                     _unitOfWork.RollBack();
-                    return Fail("The demand is posted. Delete the posted demand first.");
+                    return Fail("Only an unposted calculation can be deleted.");
                 }
 
                 master.DemandMaster_Delete = true;
@@ -399,55 +334,8 @@ namespace Infin8.Coapp.BusinessLogic
             }
         }
 
-        public async Task<EcsDemandResultVM> DeletePostedAsync(decimal demandId, EcsUserContextVM ctx)
-        {
-            var guard = await CommonGuardsAsync(ctx);
-            if (guard != null) return Fail(guard);
-
-            _unitOfWork.BeginTransaction();
-            try
-            {
-                var master = await _unitOfWork.EcsDemand.GetMasterForUpdateAsync(demandId, ctx.BrCode);
-                if (master == null)
-                {
-                    _unitOfWork.RollBack();
-                    return Fail("The demand no longer exists.");
-                }
-                if (!master.IsDemandUpdated)
-                {
-                    _unitOfWork.RollBack();
-                    return Fail("The demand is not posted.");
-                }
-                var blockers = await DeletePostedBlockersAsync(master, ctx.BrCode);
-                if (blockers.Count > 0)
-                {
-                    _unitOfWork.RollBack();
-                    return Fail("The posted demand cannot be deleted.", blockers);
-                }
-
-                var loans = await _unitOfWork.EcsDemand.GetPostedLoanTrnsAsync(demandId, ctx.BrCode);
-                var deposits = await _unitOfWork.EcsDemand.GetPostedDepositTrnsAsync(demandId, ctx.BrCode);
-                var rds = await _unitOfWork.EcsDemand.GetPostedRdTrnsAsync(demandId, ctx.BrCode);
-                foreach (var t in loans) t.TrnTr_Delete = true;
-                foreach (var t in deposits) t.Is_Active = false;
-                foreach (var t in rds) t.TD_Delete = true;
-                master.IsDemandUpdated = false;
-
-                await _unitOfWork.CompleteAsync();
-                _unitOfWork.CommitTransaction();
-                return new EcsDemandResultVM
-                {
-                    Success = true,
-                    DemandId = demandId,
-                    Message = $"Posting of {master.DemandDate:dd-MM-yyyy} reversed ({loans.Count} loan, {deposits.Count} deposit, {rds.Count} RD rows). The calculation remains."
-                };
-            }
-            catch (Exception ex)
-            {
-                _unitOfWork.RollBack();
-                throw Wrap(ex, "Nothing was deleted.");
-            }
-        }
+        public Task<EcsDemandResultVM> DeletePostedAsync(decimal demandId, EcsUserContextVM ctx) =>
+            Task.FromResult(Fail(PostingRule));
 
         // =====================================================================
         // Stop demand
@@ -497,7 +385,10 @@ namespace Infin8.Coapp.BusinessLogic
             };
         }
 
-        public async Task<EcsDemandResultVM> AddStopAsync(EcsStopDemandRequestVM request, EcsUserContextVM ctx)
+        public Task<EcsDemandResultVM> AddStopAsync(EcsStopDemandRequestVM request, EcsUserContextVM ctx) =>
+            ChangeStopAsync(ctx,()=>AddStopCoreAsync(request,ctx));
+
+        private async Task<EcsDemandResultVM> AddStopCoreAsync(EcsStopDemandRequestVM request, EcsUserContextVM ctx)
         {
             var due = request.DueDate.Date;
             var guard = await CommonGuardsAsync(ctx) ?? await StopListLockAsync(due, ctx.BrCode);
@@ -529,7 +420,10 @@ namespace Infin8.Coapp.BusinessLogic
             };
         }
 
-        public async Task<EcsDemandResultVM> RemoveStopAsync(decimal stopId, EcsUserContextVM ctx)
+        public Task<EcsDemandResultVM> RemoveStopAsync(decimal stopId, EcsUserContextVM ctx) =>
+            ChangeStopAsync(ctx,()=>RemoveStopCoreAsync(stopId,ctx));
+
+        private async Task<EcsDemandResultVM> RemoveStopCoreAsync(decimal stopId, EcsUserContextVM ctx)
         {
             var guard = await CommonGuardsAsync(ctx);
             if (guard != null) return Fail(guard);
@@ -595,80 +489,21 @@ namespace Infin8.Coapp.BusinessLogic
             var rows = await _unitOfWork.EcsDemand.GetExpiredWindowRowsAsync(loanId, expiry, brCode);
             var deleted = await _unitOfWork.EcsDemand.GetExpiredDeletedRowsAsync(loanId, brCode);
             var vm = new EcsExpiredLoanRowsVM { LoanId = loanId, ExpiredDate = expiry };
-            foreach (var t in rows)
-            {
-                var reason = DeleteProblem(t);
-                vm.Rows.Add(ToExpiredVM(t, reason));
-            }
-            foreach (var t in deleted)
-                vm.Deleted.Add(ToExpiredVM(t, await RevokeProblemAsync(t, brCode)));
+            foreach (var t in rows) vm.Rows.Add(ToExpiredVM(t, PostingRule));
+            foreach (var t in deleted) vm.Deleted.Add(ToExpiredVM(t, PostingRule));
             return vm;
         }
 
-        public async Task<EcsDemandResultVM> DeleteExpiredDemandRowAsync(decimal trnId, EcsUserContextVM ctx)
-        {
-            var guard = await CommonGuardsAsync(ctx);
-            if (guard != null) return Fail(guard);
+        public Task<EcsDemandResultVM> DeleteExpiredDemandRowAsync(decimal trnId, EcsUserContextVM ctx) =>
+            Task.FromResult(Fail(PostingRule));
 
-            var t = await _unitOfWork.EcsDemand.GetLoanTrnForUpdateAsync(trnId, ctx.BrCode);
-            if (t == null || t.TrnTr_Delete || t.Voc_Status != "V") return Fail("The loan transaction no longer exists.");
-            var m = await _unitOfWork.EcsDemand.GetMemberOfLoanAsync(t.Loan_Id, ctx.BrCode);
-            var memberProblem = m == null ? "The loan is not an ECS loan of this branch." : ExpiredMemberProblem(m);
-            if (memberProblem != null) return Fail(memberProblem);
-            var problem = DeleteProblem(t);
-            if (problem != null) return Fail(problem);
-
-            // Only rows inside the window the page shows (last row on or before the expiry date onwards).
-            var window = await _unitOfWork.EcsDemand.GetExpiredWindowRowsAsync(t.Loan_Id, m!.ExpiredDate!.Value, ctx.BrCode);
-            if (!window.Any(w => w.Trn_Id == t.Trn_Id))
-                return Fail($"The row is dated before the member's expiry ({m.ExpiredDate:dd-MM-yyyy}).");
-
-            t.TrnTr_Delete = true;
-            t.ExpiredDeletion = true;
-            await _unitOfWork.CompleteAsync();
-            return new EcsDemandResultVM { Success = true, Message = $"Demand row of {t.Trn_Date:dd-MM-yyyy} deleted." };
-        }
-
-        public async Task<EcsDemandResultVM> RevokeExpiredDeletionAsync(decimal trnId, EcsUserContextVM ctx)
-        {
-            var guard = await CommonGuardsAsync(ctx);
-            if (guard != null) return Fail(guard);
-
-            var t = await _unitOfWork.EcsDemand.GetLoanTrnForUpdateAsync(trnId, ctx.BrCode);
-            if (t == null || !t.TrnTr_Delete || !t.ExpiredDeletion) return Fail("The row is not an expired-member deletion.");
-            if (await _unitOfWork.EcsDemand.GetMemberOfLoanAsync(t.Loan_Id, ctx.BrCode) == null)
-                return Fail("The loan is not an ECS loan of this branch.");
-            var problem = await RevokeProblemAsync(t, ctx.BrCode);
-            if (problem != null) return Fail(problem);
-
-            t.TrnTr_Delete = false;
-            t.ExpiredDeletion = false;
-            await _unitOfWork.CompleteAsync();
-            return new EcsDemandResultVM { Success = true, Message = $"Demand row of {t.Trn_Date:dd-MM-yyyy} restored." };
-        }
+        public Task<EcsDemandResultVM> RevokeExpiredDeletionAsync(decimal trnId, EcsUserContextVM ctx) =>
+            Task.FromResult(Fail(PostingRule));
 
         private static string? ExpiredMemberProblem(EcsDemandMemberRow m) =>
             m.IsExpired && m.ExpiredDate.HasValue
                 ? null
                 : $"Member {m.MemberNo} is not marked as expired with an expiry date. Record the expiry on the member first.";
-
-        /// <summary>Only demand rows with no money on them can be deleted.</summary>
-        private static string? DeleteProblem(Loan_Trn t)
-        {
-            if (t.Trn_Status != "D") return "Only demand rows can be deleted.";
-            if (t.Disb_Amt + t.PrlColl_Amt + t.IntColl_Amt + t.PIColl_Amt + t.IODColl_Amt > 0)
-                return "Money was received or paid on this row.";
-            return null;
-        }
-
-        /// <summary>A row can be restored only while its demand is still posted.</summary>
-        private async Task<string?> RevokeProblemAsync(Loan_Trn t, string brCode)
-        {
-            var master = await _unitOfWork.EcsDemand.GetMasterForUpdateAsync(t.Demand_Id, brCode);
-            if (master == null || !master.IsDemandUpdated)
-                return "The posting of this row's demand has been reversed or deleted.";
-            return null;
-        }
 
         private static EcsExpiredLoanTrnVM ToExpiredVM(Loan_Trn t, string? reason) => new()
         {
@@ -695,27 +530,169 @@ namespace Infin8.Coapp.BusinessLogic
         {
             var day = processDate.Date;
             if (!await IsEcsAsync(brCode)) return null;
-            if (!await _unitOfWork.EcsDemand.IsLastBusinessDayOfMonthAsync(day, brCode)) return null;
+            bool closing = await _unitOfWork.EcsDemand.IsLastBusinessDayOfMonthAsync(day,brCode);
+            if (await AutomaticAsync(brCode,day))
+                return await FinaliseAsync(day,usrId,yrId,brCode,closing);
+            if (!closing) return null;
 
-            var masters = await _unitOfWork.EcsDemand.GetLiveMastersAsync(brCode, 1000);
-            var due = NextDueDate(masters.FirstOrDefault(), day);
-            var nextMonth = day.AddMonths(1);
-            // Only the demand falling due next month; anything else is left to the page.
-            if (due <= day || due.Year != nextMonth.Year || due.Month != nextMonth.Month) return null;
-            if ((await CalculateBlockersAsync(due, brCode, masters)).Count > 0) return null;
+            // CalendarHandler owns the branch lock and transaction. Keep the existing
+            // demand calculation and recovery format while daily interest is disabled.
+            var open = await _unitOfWork.MemberDepositPayment.GetBusinessDayAsync(brCode);
+            if (open?.Calendar_Date.Date != day || open.Yr_Id != yrId)
+                throw new InvalidOperationException("Check the open business day and financial year.");
 
-            var demandId = await AddCalculationAsync(due, day, usrId, yrId, brCode);
-            if (demandId == null) return null;
+            var repo = _unitOfWork.EcsDemand;
+            var masters = await repo.GetLiveMastersAsync(brCode, int.MaxValue);
+            var start = new DateTime(day.Year, day.Month, 1).AddMonths(1);
+            var targets = masters.Where(m => m.DemandDate >= start).ToList();
+            if (targets.Count > 1 || targets.Any(m => m.DemandDate >= start.AddMonths(1)))
+                throw new InvalidOperationException($"Review conflicting demands for {start:MMM yyyy} or later.");
+            var target = targets.SingleOrDefault();
+            if (target?.IsDemandUpdated == true)
+                return $"Demand {target.Demand_Id} already posted for {target.DemandDate:dd-MM-yyyy}.";
+
+            var previous = masters.Except(targets).ToList();
+            var due = target?.DemandDate?.Date ?? NextDueDate(previous.FirstOrDefault(), day);
+            if (due < start || due >= start.AddMonths(1))
+                throw new InvalidOperationException($"Check the outstanding demand period due {due:dd-MM-yyyy}.");
+            var blockers = await CalculateBlockersAsync(due, brCode, previous);
+            if (blockers.Count > 0) throw new InvalidOperationException(blockers[0]);
+
+            if (previous.FirstOrDefault() is { } prior &&
+                (await repo.GetStatusRowsForUpdateAsync(prior.Demand_Id, brCode)).Any(o => !o.Is_Recovery_Saved))
+                throw new InvalidOperationException($"Complete the pending office recoveries for {prior.DemandDate:dd-MM-yyyy}.");
+
+            var dueYear = await _unitOfWork.FinalDemand.YearAsync(brCode, due);
+            List<Mem_Demand> carried = [];
+            if (target != null)
+            {
+                var old = await repo.GetMasterForUpdateAsync(target.Demand_Id, brCode);
+                var lines = await repo.GetLinesAsync(target.Demand_Id, brCode, true);
+                var offices = await repo.GetStatusRowsForUpdateAsync(target.Demand_Id, brCode);
+                if (old == null || old.IsDemandUpdated || old.IsRecoveryAppropriated || old.IsRecoveryUpdated ||
+                    old.Ecs41_Origin != null || offices.Any(o => o.Is_Appropriated || o.Is_Recovery_Saved))
+                    throw new InvalidOperationException($"Review preliminary demand {target.Demand_Id} before closing.");
+                carried = Sundry(lines, legacy: true);
+                old.DemandMaster_Delete = true;
+                foreach (var l in lines) l.Is_Active = false;
+                foreach (var o in offices) o.is_Active = false;
+                await _unitOfWork.CompleteAsync();
+            }
+
+            var build = await CalculateAsync(due, day, usrId, yrId, brCode, carried: carried);
+            if (build.Lines.Count == 0) return $"No demand due {due:dd-MM-yyyy}.";
+            var master = await PersistAsync(build, due, day, usrId, yrId, brCode, null, null);
+            var counts = await PostAccountsAsync(master.Demand_Id, due, usrId, dueYear, brCode, build.Lines, build, false);
+            await PostSundryAsync(master, build.Lines, carried, due, dueYear);
+            master.IsDemandUpdated = true;
             await _unitOfWork.CompleteAsync();
-            return $"Demand for {due:dd-MM-yyyy} calculated (not posted).";
+            return $"Demand {master.Demand_Id} posted for {due:dd-MM-yyyy}: {counts.Loans} loans, " +
+                $"{counts.Deposits} deposits, {counts.Rds} RDs, {carried.Count} sundry.";
         }
 
         // =====================================================================
         // Calculation
         // =====================================================================
 
+        private async Task<(int Loans,int Deposits,int Rds)> PostAccountsAsync(decimal demandId,DateTime due,
+            decimal user,decimal year,string branch,List<Mem_Demand> saved,Build fresh,bool final)
+        {
+            double RdCurrent(Mem_Demand line) => final ? fresh.RdCurrent[line.TD_Id] : line.RD_Demand;
+            var alloc = await _unitOfWork.EcsDemand.CreateIdAllocatorAsync(branch);
+            var zero = alloc.ZeroId;
+            await alloc.PrimeSerialsAsync(
+                saved.Where(l => l.Demand_Type == "L").Select(l => l.Loan_Id),
+                saved.Where(l => l.Demand_Type == "D").Select(l => l.Mem_Id),
+                saved.Where(l => l.Demand_Type == "R").Select(l => l.TD_Id));
+
+            var loanTrns = new List<Loan_Trn>();
+            foreach (var l in saved.Where(l => l.Demand_Type == "L"
+                         && l.Loan_Prl_Current + l.Loan_Int_Current + l.Loan_PI_Current > 0))
+            {
+                bool penalApplies = fresh.Loans.TryGetValue(l.Loan_Id, out var loan)
+                                    && EcsInterestCalculator.PenalApplies(loan.PIApplication);
+                loanTrns.Add(new Loan_Trn
+                {
+                    Trn_Id = alloc.NextLoanTrnId(),
+                    Loan_Id = l.Loan_Id,
+                    Demand_Id = demandId,
+                    Trn_Status = "D",
+                    Trn_Date = due,
+                    Due_Date = due,
+                    Prl_Sched = l.Loan_Prl_Current,
+                    Prl_Dem = l.Loan_Prl_Current,
+                    IntCalc_Amt = final ? 0 : l.Loan_Int_Current,
+                    IntCalc_Date = due,                       // always, even when 0 (spec 12 §5)
+                    PICalc_Amt = !final && penalApplies ? l.Loan_PI_Current : 0,
+                    PICalc_Date = penalApplies ? due : null,
+                    Trn_SlNo = alloc.NextLoanTrnSlNo(l.Loan_Id),
+                    TrnTr_Oe = false,
+                    TrnTr_Delete = false,
+                    Voc_Id = zero,
+                    Usr_Id = user,
+                    Yr_Id = year,
+                    BrCode = branch,
+                    Voc_Status = "V"
+                });
+            }
+
+            var depositTrns = saved.Where(l => l.Demand_Type == "D" && l.Deposit_Current + l.Deposit_PI_Current > 0)
+                .Select(l => new Deposit_Trn
+                {
+                    Trn_Id = alloc.NextDepositTrnId(),
+                    Deposit_Id = l.Deposit_Id,
+                    Mem_Id = l.Mem_Id,
+                    Demand_Id = demandId,
+                    Status = "D",
+                    Trn_Date = due,
+                    Due_Date = due,
+                    Demand_Amount = l.Deposit_Current,
+                    Penal_Interest_Calculated_Amount = l.Deposit_PI_Current,
+                    Penal_Interest_Calculated_Date = l.Deposit_PI_Current > 0 ? due : null,
+                    Is_Opening_Entry = false,
+                    Is_Active = true,
+                    Trn_SlNo = alloc.NextDepositTrnSlNo(l.Mem_Id, l.Deposit_Id),
+                    Voc_Id = zero,
+                    Usr_Id = user,
+                    Yr_Id = year,
+                    BrCode = branch
+                }).ToList();
+
+            var rdTrns = saved.Where(l => l.Demand_Type == "R" && RdCurrent(l) + l.RD_PI_Calc > 0)
+                .Select(l => new TermDeposit_Trn
+                {
+                    TDTrn_Id = alloc.NextRdTrnId(),
+                    Trn_Date = due,
+                    TD_Id = l.TD_Id,
+                    DepositDemandAmount = RdCurrent(l),
+                    PenalCalculatedAmount = l.RD_PI_Calc,
+                    PenalAppliedDate = l.RD_PI_Calc > 0 ? due : null,
+                    NoOfInstalments = l.RD_NoOf_Instalments,
+                    InstalmentAmount = (int)Math.Round(l.RD_Instalment, MidpointRounding.AwayFromZero),
+                    Demand_Id = demandId,
+                    TDCalc_Id = 0,
+                    TD_OE = false,
+                    TD_Delete = false,
+                    Trn_SlNo = alloc.NextRdTrnSlNo(l.TD_Id),
+                    Voc_Id = zero,
+                    Usr_Id = user,
+                    Yr_Id = year,
+                    BrCode = branch,
+                    Voc_Status = "V"
+                }).ToList();
+
+            await _unitOfWork.EcsDemand.AddPostingAsync(loanTrns, depositTrns, rdTrns);
+            await _unitOfWork.CompleteAsync();
+            await _unitOfWork.FinalDemand.VerifyPostingAsync(branch,demandId,year,due,loanTrns,depositTrns,rdTrns);
+            return (loanTrns.Count,depositTrns.Count,rdTrns.Count);
+        }
+
         private sealed class Build
         {
+            public Dictionary<decimal,double> RdCurrent { get; } = new();
+            public Dictionary<decimal,decimal> SalaryEstimates { get; } = new();
+            public List<Ecs41Projection> Projections { get; } = [];
+            public List<EcsInterestAllocation> Allocations { get; } = [];
             public List<Mem_Demand> Lines { get; } = new();
             public Dictionary<decimal, EcsDemandMemberRow> Members { get; set; } = new();
             public HashSet<decimal> StopEntries { get; set; } = new();
@@ -725,12 +702,18 @@ namespace Infin8.Coapp.BusinessLogic
         }
 
         private async Task<Build> CalculateAsync(DateTime due, DateTime calcDate, decimal usrId, decimal yrId, string brCode,
-            EcsDemandMemberRow? member = null)
+            EcsDemandMemberRow? member = null, List<Mem_Demand>? carried = null, DateOnly? shadowOpening = null, EcsProductRules? shadowRules = null)
         {
             var repo = _unitOfWork.EcsDemand;
             var build = new Build();
             decimal zero = decimal.TryParse(brCode + "0000000", out var z) ? z : 0;
             var calculated = DateOnly.FromDateTime(calcDate.Date);
+            var cutover=shadowOpening ?? await _unitOfWork.DepositInterest.CutoverAsync(brCode,calculated);
+            var through=cutover==null ? due : calcDate.Date.AddDays(1);
+            var penalties=cutover==null ? null : await _unitOfWork.FinalDemand.PenaltiesAsync(brCode,due);
+            var daily=cutover==null ? null : await _unitOfWork.DailyLoanInterest.ReadAsync(brCode,calculated,
+                DateOnly.FromDateTime(due).AddDays(-1),rehearsal:shadowRules);
+            var accounts=daily?.Accounts.ToDictionary(a=>a.Loan.Loan_Id);
 
             if (member == null)
                 build.Members = (await repo.GetMembersAsync(brCode)).ToDictionary(m => m.MemId);
@@ -761,7 +744,7 @@ namespace Infin8.Coapp.BusinessLogic
             // ----- loans (§4.1, §4.2) -----
             var loans = await repo.GetOpenLoansAsync(brCode, member?.MemId);
             var loanIds = member == null ? null : loans.Select(l => l.LoanId).ToList();
-            var sums = (await repo.GetLoanSumsAsync(brCode, due, loanIds)).ToDictionary(s => s.LoanId);
+            var sums = (await repo.GetLoanSumsAsync(brCode, through, loanIds)).ToDictionary(s => s.LoanId);
             // An open loan can have unpaid booked interest or penal after its principal is repaid.
             // Keep those ledger balances in demand until they are collected or the loan is closed.
             var candidates = loans.Where(l => build.Members.ContainsKey(l.MemId) && sums.TryGetValue(l.LoanId, out var s)
@@ -774,8 +757,8 @@ namespace Infin8.Coapp.BusinessLogic
                 build.Warnings.Add($"{orphanLoans} open loan(s) with a balance belong to closed or deleted members and are not demanded.");
 
             var ids = candidates.Select(l => l.LoanId).ToList();
-            var trns = (await repo.GetLoanTrnRowsAsync(ids, brCode, due)).ToLookup(t => t.Loan_Id);
-            var rois = (await repo.GetRoiRowsAsync(ids, brCode, due)).ToLookup(r => r.Loan_Id);
+            var trns = daily?.Rows ?? (await repo.GetLoanTrnRowsAsync(ids, brCode, through)).ToLookup(t => t.Loan_Id);
+            var rois = daily?.Rates ?? (await repo.GetRoiRowsAsync(ids, brCode, due)).ToLookup(r => r.Loan_Id);
 
             foreach (var l in candidates)
             {
@@ -790,7 +773,9 @@ namespace Infin8.Coapp.BusinessLogic
                     trns[l.LoanId].Select(t => new EcsDemandLoanTrn(t.Trn_Date, t.Trn_Status, t.Disb_Date, t.Disb_Amt, t.Prl_Dem,
                         t.PrlColl_Amt, t.IntCalc_Amt, t.IntColl_Amt, t.IntCalc_Date, t.PICalc_Amt, t.PIColl_Amt, t.PICalc_Date)).ToList(),
                     rois[l.LoanId].Select(r => new EcsRateEvent(r.Roi_Wef, r.Roi, r.Pi)).ToList());
-                var f = EcsDemandCalculator.Loan(input, due, EcsDemandCalculator.InterestStopDate(m.IsExpired, m.ExpiredDate));
+                var f = daily==null ? EcsDemandCalculator.Loan(input,due,EcsDemandCalculator.InterestStopDate(m.IsExpired,m.ExpiredDate))
+                    : DailyFigures(input,accounts![l.LoanId],daily,calculated,DateOnly.FromDateTime(due),
+                        cutover!.Value,usrId,yrId,build,carried!=null && shadowOpening==null);
                 if (f.Total <= 0) continue;
 
                 var line = NewLine("L", m);
@@ -812,6 +797,8 @@ namespace Infin8.Coapp.BusinessLogic
 
             // ----- deposits (§4.3) -----
             var masters = await repo.GetDepositMastersAsync(brCode);
+            if (cutover!=null && (masters.Count==0 || orphanLoans>0))
+                throw new InvalidOperationException("Check member deposit configuration and open loan holders.");
             if (masters.Count > 0 && active.Count > 0)
             {
                 var options = (await repo.GetDepositOptionsAsync(brCode, due, member?.MemId))
@@ -819,7 +806,7 @@ namespace Infin8.Coapp.BusinessLogic
                     .ToDictionary(g => g.Key, g => g.Last().Option_Amount);   // ordered by Wef, Option_Id
                 var dueOnly = DateOnly.FromDateTime(due);
                 var rates = await repo.GetDepositRoiAsync(brCode);
-                var depSums = (await repo.GetDepositSumsAsync(brCode, due, member?.MemId)).ToDictionary(s => (s.MemId, s.DepositId));
+                var depSums = (await repo.GetDepositSumsAsync(brCode, through, member?.MemId)).ToDictionary(s => (s.MemId, s.DepositId));
 
                 foreach (var dm in masters)
                 {
@@ -838,6 +825,8 @@ namespace Infin8.Coapp.BusinessLogic
                             s?.Demand ?? 0, s?.Receipt ?? 0,
                             hasPenalLedger ? s?.PiCalc ?? 0 : 0, hasPenalLedger ? s?.PiReceived ?? 0 : 0);
                         var f = EcsDemandCalculator.Deposit(input, m.BasicPay, due);
+                        if (penalties!=null)
+                            f=f with { PiCurrent=Unrecorded(f.PiCurrent,penalties.Deposit.GetValueOrDefault((m.MemId,dm.Deposit_Id))) };
                         if (f.Total <= 0) continue;
 
                         var line = NewLine("D", m);
@@ -855,7 +844,7 @@ namespace Infin8.Coapp.BusinessLogic
 
             // ----- recurring deposits (§4.4) -----
             var activeIds = active.Select(m => m.MemId).ToHashSet();
-            foreach (var rd in (await repo.GetOpenRdsAsync(brCode, due, member?.MemId)).Where(r => activeIds.Contains(r.MemId)))
+            foreach (var rd in (await repo.GetOpenRdsAsync(brCode, due, member?.MemId,cutover==null ? null : calcDate.Date)).Where(r => activeIds.Contains(r.MemId)))
             {
                 var m = build.Members[rd.MemId];
                 build.Labels[$"R:{rd.TdId}"] = $"RD {rd.TdNo}";
@@ -863,6 +852,13 @@ namespace Infin8.Coapp.BusinessLogic
                     rd.Received, rd.PenalCalc, rd.PenalReceived, rd.PenalRate), due);
                 if (f.Total <= 0) continue;
 
+                if (penalties!=null)
+                {
+                    f=f with { PiCurrent=Unrecorded(f.PiCurrent,penalties.Rd.GetValueOrDefault(rd.TdId)) };
+                    var previous=Math.Max(0,penalties.RdDemand.GetValueOrDefault(rd.TdId)-(decimal)rd.Received);
+                    build.RdCurrent[rd.TdId]=Unrecorded(f.Demand,previous);
+                    if (f.Total<=0) continue;
+                }
                 var line = NewLine("R", m);
                 line.TD_Id = rd.TdId;
                 line.RD_Instalment = f.Instalment;
@@ -876,6 +872,22 @@ namespace Infin8.Coapp.BusinessLogic
                 build.Lines.Add(line);
             }
 
+            // A non-null list, even empty, is the only sundry source at close.
+            if (carried!=null)
+            {
+                foreach (var old in carried)
+                {
+                    if (!build.Members.TryGetValue(old.Mem_Id,out var holder))
+                        throw new InvalidOperationException($"Missing preliminary debtor {old.Mem_Id}.");
+                    var line=NewLine("S",holder);
+                    line.Debtor_Led_Id=old.Debtor_Led_Id;
+                    line.Debtor_Arrear=old.Debtor_Arrear;
+                    line.Debtor_Current=old.Debtor_Current;
+                    line.Total_Demand=line.Debtor_Total=old.Debtor_Total;
+                    build.Lines.Add(line);
+                }
+                return build;
+            }
             // ----- due-to (§4.5) -----
             foreach (var d in (await repo.GetDueToSumsAsync(brCode, due, member?.MemId)).Where(d => activeIds.Contains(d.MemId)))
             {
@@ -892,41 +904,6 @@ namespace Infin8.Coapp.BusinessLogic
             }
 
             return build;
-        }
-
-        /// <summary>Lines whose current (posted) figures differ between the saved and a fresh calculation.</summary>
-        private static List<string> CompareCurrent(List<Mem_Demand> saved, List<Mem_Demand> fresh,
-            Dictionary<string, string> labels, Dictionary<decimal, EcsDemandMemberRow> members)
-        {
-            static string Key(Mem_Demand l) => $"{l.Demand_Type}:{l.Mem_Id}:{AccountId(l)}";
-            static double[] Current(Mem_Demand? l) => l == null
-                ? new double[6]
-                : new[] { l.Loan_Prl_Current, l.Loan_Int_Current, l.Loan_PI_Current, l.Deposit_Current + l.Deposit_PI_Current,
-                          l.RD_Demand + l.RD_PI_Calc, l.Debtor_Current };
-
-            var a = saved.GroupBy(Key).ToDictionary(g => g.Key, g => g.First());
-            var b = fresh.GroupBy(Key).ToDictionary(g => g.Key, g => g.First());
-            var changes = new List<string>();
-            foreach (var key in a.Keys.Union(b.Keys))
-            {
-                a.TryGetValue(key, out var s);
-                b.TryGetValue(key, out var f);
-                if (s != null && members.TryGetValue(s.Mem_Id, out var member) && member.MemberStatus == 2
-                    && (s.Demand_Type != "L" || !s.Stop_Demand))
-                {
-                    changes.Add($"Member {member.MemberNo} is inactive. Only stopped loan demand is allowed.");
-                    continue;
-                }
-                var cs = Current(s);
-                var cf = Current(f);
-                if (cs.Zip(cf).All(p => Math.Abs(p.First - p.Second) < Tolerance)) continue;
-
-                var line = (s ?? f)!;
-                var who = members.TryGetValue(line.Mem_Id, out var m) ? m.MemberNo : line.Mem_Id.ToString();
-                var what = labels.TryGetValue($"{line.Demand_Type}:{AccountId(line)}", out var lbl) ? lbl : line.Demand_Type;
-                changes.Add($"Member {who}, {what}: saved {cs.Sum():N2}, now {cf.Sum():N2}");
-            }
-            return changes;
         }
 
         // =====================================================================
@@ -965,32 +942,19 @@ namespace Infin8.Coapp.BusinessLogic
             else if (latest?.DemandDate != null && due < latest.DemandDate.Value.Date)
                 reasons.Add($"The due date must be after the last demand's due date ({latest.DemandDate:dd-MM-yyyy}).");
             if (latest != null && !latest.IsDemandUpdated && latest.DemandDate?.Date != due)
-                reasons.Add($"The demand for {latest.DemandDate:dd-MM-yyyy} is calculated but not posted. Post or delete it first.");
+                reasons.Add($"The demand for {latest.DemandDate:dd-MM-yyyy} is calculated but not posted. Review the preliminary calculation before month-end.");
             // Spec 13 §8: the next demand's arrears assume every office's recovery of this one is saved.
             else if (latest != null && latest.IsDemandUpdated && !latest.IsRecoveryUpdated && latest.DemandDate?.Date != due)
                 reasons.Add($"The salary recovery against the demand for {latest.DemandDate:dd-MM-yyyy} is not saved for every office. Save it on the Recovery Appropriation page first.");
             return Task.FromResult(reasons);
         }
 
-        private async Task<List<string>> DeletePostedBlockersAsync(Mem_Demand_Master master, string brCode)
-        {
-            var reasons = new List<string>();
-            if (master.IsRecoveryUpdated) reasons.Add("The salary recovery against this demand has been saved.");
-            else if ((await _unitOfWork.EcsDemand.GetStatusRowsForUpdateAsync(master.Demand_Id, brCode)).Any(s => s.Is_Appropriated))
-                reasons.Add("The salary recovery of at least one office is appropriated. Delete it on the Recovery Appropriation page first.");
-            var later = await _unitOfWork.EcsDemand.GetLaterTransactionsAsync(master.Demand_Id, brCode);
-            if (later.Count > 0)
-            {
-                reasons.Add($"{later.Count} account(s) have transactions after the demand was posted:");
-                reasons.AddRange(later.Take(20));
-                if (later.Count > 20) reasons.Add($"…and {later.Count - 20} more.");
-            }
-            return reasons;
-        }
-
         // =====================================================================
         // Mapping
         // =====================================================================
+
+        private static bool NextMonth(DateTime due, DateTime day) =>
+            new DateTime(day.Year, day.Month, 1).AddMonths(1) == new DateTime(due.Year, due.Month, 1);
 
         private static DateTime NextDueDate(Mem_Demand_Master? latest, DateTime businessDay)
         {
@@ -1015,6 +979,7 @@ namespace Infin8.Coapp.BusinessLogic
             return new EcsDemandMasterVM
             {
                 DemandId = m.Demand_Id,
+                Origin = m.Ecs41_Origin, Version = m.Ecs41_Version,
                 DueDate = m.DemandDate?.Date ?? DateTime.MinValue,
                 CalculationDate = m.DemandCalculationDate,
                 NextDemandDate = m.NextDemandDate,

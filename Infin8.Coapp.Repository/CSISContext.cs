@@ -17,6 +17,7 @@ namespace Infin8.Coapp.Repository
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            ConfigureEcsDayEnd(builder);
             builder.Entity<AnnualDepositSchedule>().HasKey(x => new { x.BrCode, x.Yr_Id });
             builder.Entity<DepositContractRule>().HasKey(x => new { x.BrCode, x.TD_Id });
             builder.Entity<TermDeposit_IntCalc_Calendar>().ToTable("termdeposit_intcalc_calendar");
@@ -254,12 +255,16 @@ namespace Infin8.Coapp.Repository
             foreach (var entity in modelBuilder.Model.GetEntityTypes())
             {
                 // Set table name to lowercase
-                entity.SetTableName(entity.GetTableName()?.ToLower());
+                if (entity.GetTableName() is { } tableName)
+                    entity.SetTableName(tableName.ToLowerInvariant());
 
                 // Set column names to lowercase
+                var store = StoreObjectIdentifier.Create(entity, StoreObjectType.View)
+                    ?? StoreObjectIdentifier.Create(entity, StoreObjectType.Table);
+                if (store is null) continue;
                 foreach (var property in entity.GetProperties())
                 {
-                    property.SetColumnName(property.GetColumnName(StoreObjectIdentifier.Table(entity.GetTableName()!, entity.GetSchema()))?.ToLower());
+                    property.SetColumnName(property.GetColumnName(store.Value)?.ToLowerInvariant());
                 }
 
                 // Set foreign key names to lowercase

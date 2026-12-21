@@ -115,6 +115,7 @@
             {
                 case Detail.Summary:
                     <h3>Member accounts</h3>
+                    <InterestBalances Rows="portfolio.MemberInterest" Title="Member deposit interest by scheme" />
                     @if (portfolio.Accounts.Count == 0) { <p>No opening balance or activity in this period.</p> }
                     else
                     {

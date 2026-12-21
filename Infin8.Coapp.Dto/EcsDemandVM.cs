@@ -18,6 +18,8 @@ namespace Infin8.Coapp.Dto
     /// <summary>One mem_demand_master row with its state and line totals.</summary>
     public class EcsDemandMasterVM
     {
+        public string? Origin { get; set; }
+        public long? Version { get; set; }
         public decimal DemandId { get; set; }
         public DateTime DueDate { get; set; }
         public DateTime? CalculationDate { get; set; }
@@ -25,13 +27,14 @@ namespace Infin8.Coapp.Dto
         public bool IsPosted { get; set; }
         public bool IsRecoveryAppropriated { get; set; }
         public bool IsRecoveryUpdated { get; set; }
-        public string State => IsRecoveryUpdated ? "Recovery saved" : IsPosted ? "Posted" : "Calculated";
+        public string State => Origin=="preliminary" ? "Preliminary salary demand" : IsRecoveryUpdated ? "Recovery saved" : IsPosted ? "Posted" : "Calculated";
         public int Lines { get; set; }
         public double Total { get; set; }
     }
 
     public class EcsDemandStateVM
     {
+        public bool AutomaticPosting { get; set; }
         public DateTime BusinessDay { get; set; }
         /// <summary>False when the login's business day is no longer the branch's open day (re-login needed).</summary>
         public bool IsOpenBusinessDay { get; set; }

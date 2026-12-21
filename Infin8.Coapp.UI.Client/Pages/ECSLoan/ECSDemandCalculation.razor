@@ -12,7 +12,7 @@
 @inject IJSRuntime JSRuntime
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
-@* ECS Demand Calculation (spec 12): calculate the monthly demand, post it to the ledgers, or undo either. *@
+@* ECS Demand Calculation (spec 12): preliminary calculations only. *@
 
 <PageTitle>ECS Demand Calculation</PageTitle>
 
@@ -91,36 +91,10 @@ else
                         <button class="btn btn-sm btn-outline-secondary" disabled="@busy" @onclick="() => ShowSavedMembersAsync(cur.DemandId)">
                             <i class="bi bi-people me-1"></i>Members
                         </button>
-                        @if (!cur.IsPosted)
-                        {
-                            <button class="btn btn-sm btn-success" disabled="@(busy || !state.IsOpenBusinessDay)" @onclick="() => PostAsync(cur)">
-                                @if (busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
-                                <i class="bi bi-journal-check me-1"></i>Post to ledgers
-                            </button>
-                        }
-                        else
-                        {
-                            <button class="btn btn-sm btn-outline-danger" disabled="@(busy || !state.IsOpenBusinessDay || !state.CanDeletePosted)"
-                                    title="@(state.CanDeletePosted ? "" : string.Join(" ", state.DeletePostedBlockedReasons))"
-                                    @onclick="() => DeletePostedAsync(cur)">
-                                <i class="bi bi-arrow-counterclockwise me-1"></i>Delete posted demand
-                            </button>
-                        }
+                        <span>@(cur.IsPosted ? "Final demand" : "Preliminary demand · posted at month-end")</span>
                     </div>
                 </div>
                 <div class="card-body">
-                    @if (cur.IsPosted && !state.CanDeletePosted && state.DeletePostedBlockedReasons.Count > 0)
-                    {
-                        <div class="alert alert-light border small py-2">
-                            <div class="fw-semibold">The posted demand cannot be deleted:</div>
-                            <ul class="mb-0">
-                                @foreach (var r in state.DeletePostedBlockedReasons)
-                                {
-                                    <li>@r</li>
-                                }
-                            </ul>
-                        </div>
-                    }
                     @if (state.CurrentSummary != null)
                     {
                         @SummaryTables(state.CurrentSummary)
@@ -131,7 +105,7 @@ else
 
         @* ---------- Next demand ---------- *@
         <div class="card border-0 shadow-sm mb-3">
-            <div class="card-header bg-white fw-semibold">Next demand</div>
+            <div class="card-header bg-white fw-semibold">Preliminary demand · Day End recalculates and posts automatically at month-end</div>
             <div class="card-body">
                 <div class="row g-3 align-items-end">
                     <div class="col-auto">
@@ -144,7 +118,7 @@ else
                     </div>
                     <div class="col-auto">
                         <button class="btn btn-outline-primary" disabled="@(busy || HasSavedUnpostedDemand)"
-                                title="@(HasSavedUnpostedDemand ? "Post or delete the saved demand before calculating again." : "")"
+                                title="@(HasSavedUnpostedDemand ? "Delete the saved calculation before calculating again." : "")"
                                 @onclick="PreviewAsync">
                             @if (busy) { <span class="spinner-border spinner-border-sm me-1"></span> }
                             <i class="bi bi-calculator me-1"></i>Calculate
@@ -423,7 +397,7 @@ else
     private string DeleteCalculationTitle => state?.Current switch
     {
         null => "No saved calculation to delete.",
-        { IsPosted: true } => "Delete the posted demand first. The calculation can then be deleted.",
+        { IsPosted: true } => "Posted demand cannot be deleted.",
         _ when state?.IsOpenBusinessDay == true => "Delete the saved calculation so it can be calculated again.",
         _ => "Available only on the open business day."
     };
@@ -534,13 +508,6 @@ else
         await WriteAsync("api/ecsdemand/Save", new EcsDemandRequestVM { DueDate = due }, clearPreview: true);
     }
 
-    private async Task PostAsync(EcsDemandMasterVM m)
-    {
-        var prompt = $"Post the demand for {m.DueDate:dd-MM-yyyy} to the loan, deposit and RD ledgers?\n\nTotal demand {F(m.Total)} on {m.Lines} lines.";
-        if (!await JSRuntime.InvokeAsync<bool>("confirm", prompt)) return;
-        await WriteAsync($"api/ecsdemand/Post/{m.DemandId}", null, clearPreview: false);
-    }
-
     private async Task DeleteCurrentCalculationAsync()
     {
         if (!CanDeleteCalculation || busy || state?.Current is not { IsPosted: false } current) return;
@@ -551,12 +518,6 @@ else
     {
         if (!await JSRuntime.InvokeAsync<bool>("confirm", $"Delete the calculation for {m.DueDate:dd-MM-yyyy}? It can then be calculated again.")) return;
         await WriteAsync($"api/ecsdemand/DeleteCalculation/{m.DemandId}", null, clearPreview: true);
-    }
-
-    private async Task DeletePostedAsync(EcsDemandMasterVM m)
-    {
-        if (!await JSRuntime.InvokeAsync<bool>("confirm", $"Reverse the posting of the demand for {m.DueDate:dd-MM-yyyy}? Its ledger rows are deleted; the calculation stays.")) return;
-        await WriteAsync($"api/ecsdemand/DeletePosted/{m.DemandId}", null, clearPreview: false);
     }
 
     private async Task WriteAsync(string url, object? body, bool clearPreview)

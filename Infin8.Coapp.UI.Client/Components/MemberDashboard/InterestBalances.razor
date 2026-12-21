@@ -1,0 +1,66 @@
+@using Infin8.Coapp.Dto
+@if (Rows is { Count: > 0 })
+{
+    <h5>@Title</h5>
+    <p>Financial year to date. Due includes overdue. Projections are excluded from balances.</p>
+    @if (Rows.Count>100)
+    {
+        <label class="mb-2">Find an account or member
+            <input class="form-control" type="search" @bind="search" @bind:event="oninput" @bind:after="pages.Clear" />
+        </label>
+        <span>Showing up to 100 matching accounts per head. Totals cover all matches.</span>
+    }
+    <div class="table-responsive">
+        <table class="table table-sm text-end align-middle">
+            <thead><tr><th class="text-start">Product / account / member</th><th>Head</th><th>Opening</th>
+                <th>Earned</th><th>Corrections</th><th>Settled</th><th>Closing</th><th>Unreleased</th>
+                <th>Due</th><th>Overdue</th><th>Projected</th><th>Ledger</th><th>Difference</th></tr></thead>
+            @foreach (var group in Rows.Where(Matches).GroupBy(x=>(x.Product,x.Head)))
+            {
+                var key=group.Key;
+                var page=Math.Min(pages.GetValueOrDefault(key),(group.Count()-1)/100);
+                <tbody>
+                @if (group.Count()>100)
+                {
+                    <tr><td colspan="13">
+                        <button class="btn btn-sm btn-outline-secondary" disabled="@(page==0)" @onclick="()=>pages[key]=page-1">Previous</button>
+                        @(page*100+1)–@Math.Min(group.Count(),(page+1)*100) of @group.Count()
+                        <button class="btn btn-sm btn-outline-secondary" disabled="@((page+1)*100>=group.Count())" @onclick="()=>pages[key]=page+1">Next</button>
+                    </td></tr>
+                }
+                @foreach (var x in group.Skip(page*100).Take(100))
+                {
+                    <tr class="@(x.Balanced ? "" : "table-warning")">
+                        <td class="text-start">@x.Product / @x.Account / @x.Member
+                            @if (!x.Balanced) { <strong>Review @x.Warning</strong> }
+                            @if (x.Credit>0) { <span>Credit @x.Credit.ToString("N2")</span> }
+                        </td>
+                        <td>@x.Head</td><td>@x.Opening.ToString("N2")</td><td>@x.Earned.ToString("N2")</td>
+                        <td>@x.Adjusted.ToString("N2")</td><td>@x.Settled.ToString("N2")</td><td>@x.Closing.ToString("N2")</td>
+                        <td>@x.Unreleased.ToString("N2")</td><td>@x.Due.ToString("N2")</td><td>@x.Overdue.ToString("N2")</td>
+                        <td>@x.Projected.ToString("N2")</td><td>@x.Ledger.ToString("N2")</td><td>@x.Difference.ToString("N2")</td>
+                    </tr>
+                }
+                @if (group.Count()>1)
+                {
+                    <tr class="fw-bold"><td colspan="2">@group.Key.Product @group.Key.Head total</td>
+                        @foreach (var total in new[]{group.Sum(x=>x.Opening),group.Sum(x=>x.Earned),group.Sum(x=>x.Adjusted),
+                            group.Sum(x=>x.Settled),group.Sum(x=>x.Closing),group.Sum(x=>x.Unreleased),group.Sum(x=>x.Due),
+                            group.Sum(x=>x.Overdue),group.Sum(x=>x.Projected),group.Sum(x=>x.Ledger),group.Sum(x=>x.Difference)})
+                        { <td>@total.ToString("N2")</td> }
+                    </tr>
+                }
+                </tbody>
+            }
+        </table>
+    </div>
+}
+@code {
+    private readonly Dictionary<(string Product,string Head),int> pages=[];
+    private string search="";
+    private bool Matches(InterestBalance x) => Rows!.Count<=100 || string.IsNullOrWhiteSpace(search)
+        || x.Account.ToString().Contains(search.Trim()) || x.Member.ToString().Contains(search.Trim());
+
+    [Parameter] public List<InterestBalance>? Rows { get; set; }
+    [Parameter] public string Title { get; set; } = "Interest balances";
+}

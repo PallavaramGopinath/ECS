@@ -35,6 +35,7 @@
                             <option value="24">Demand member-wise abstract</option>
                             <option value="25">Demand ledger-wise abstract</option>
                             <option value="26">Demand list for recovery</option>
+                            <option value="28">Preliminary salary lists · history and reprints</option>
                             <option value="27">Stop demand</option>
                         </select>
                     </div>
@@ -45,18 +46,20 @@
                             <input id="stopDate" type="date" class="form-control" @bind="stopDate" @bind:after="LoadReportAsync" disabled="@(loading || exporting)" />
                         </div>
                     }
-                    else
+                    else if (reportId!=28)
                     {
                         <div class="col-md-4">
                             <label class="form-label" for="demandId">Saved demand</label>
                             <select id="demandId" class="form-select" @bind="demandId" @bind:after="LoadReportAsync" disabled="@(loading || exporting)">
                                 @foreach (var demand in history)
                                 {
-                                    <option value="@demand.DemandId">@demand.DueDate.ToString("dd-MM-yyyy") — @demand.State</option>
+                                    <option value="@demand.DemandId">@demand.DueDate.ToString("dd-MM-yyyy") — @demand.State · #@demand.DemandId</option>
                                 }
                             </select>
                         </div>
                     }
+                    @if (!SalaryCopies)
+                    {
                     <div class="col-auto d-flex flex-wrap gap-2">
                         <button class="btn btn-primary" disabled="@(loading || error != null || !HasRows)" @onclick="PrintAsync">
                             <i class="bi bi-printer me-1"></i>Print PDF
@@ -65,8 +68,9 @@
                             <i class="bi bi-file-earmark-excel me-1"></i>@(exporting ? "Preparing Excel…" : "Download Excel")
                         </button>
                     </div>
+                    }
                 </div>
-                @if (reportId != 27 && summary?.Offices.Count > 0)
+                @if (!SalaryCopies && reportId != 27 && summary?.Offices.Count > 0)
                 {
                     <div class="office-picker mt-3">
                         <div class="form-label mb-1">Pay offices</div>
@@ -124,6 +128,12 @@
 
     @if (ready && institution == InstitutionType.ECS && !loading && error == null)
     {
+        @if (SalaryCopies)
+        {
+            <SalaryListCopies @key="(reportId,demandId)" DemandId="@(reportId==28 ? (decimal?)null : demandId)" />
+        }
+        else
+        {
         <section @ref="reportSheet" data-due-date="@SelectedDate.ToString("yyyy-MM-dd")" data-calculation-date="@(reportId == 27 ? null : summary?.CalculationDate.ToString("yyyy-MM-dd"))" class="print-sheet @(reportId == 22 ? "vertical-sheet" : "")">
             @if (reportId != 22)
             {
@@ -285,6 +295,7 @@
                 </table>
             }
         </section>
+        }
     }
 </div>
 
@@ -344,6 +355,7 @@
     private DateTime stopDate;
     private string? error;
 
+    private bool SalaryCopies=>reportId==28 || reportId==26 && history.Any(d=>d.DemandId==demandId && d.Origin=="preliminary");
     private DateTime SelectedDate => reportId == 27 ? stopDate : summary?.DueDate ?? history.FirstOrDefault(x => x.DemandId == demandId)?.DueDate ?? stopDate;
     private string ReportTitle => reportId switch { 22 => "Demand vertical", 23 => "Demand horizontal", 24 => "Demand member-wise abstract", 25 => "Demand ledger-wise abstract", 26 => "Demand list for recovery", _ => "Stop demand list" };
     private List<EcsDemandMemberVM> Members => summary?.Members.Where(m => selectedOffices.Contains(m.OfficeId)).OrderBy(m => m.OfficeName).ThenBy(m => m.MemberNo).ToList() ?? new();
@@ -397,6 +409,7 @@
         error = null;
         try
         {
+            if (SalaryCopies) { summary=null; return; }
             if (reportId == 27)
             {
                 stopList = await Http.GetFromJsonAsync<EcsStopDemandListVM>($"api/ecsdemand/StopList?dueDate={stopDate:yyyy-MM-dd}");

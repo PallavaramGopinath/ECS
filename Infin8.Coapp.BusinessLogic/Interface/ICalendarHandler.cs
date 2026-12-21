@@ -14,6 +14,8 @@ namespace Infin8.Coapp.BusinessLogic
         Task<bool> VerifyDayBegin(string brCode);
         Task<DateTime> GetCurrentDate(string brCode);
         Task<int> UpdateCalendarStatus(DateTime currentDate, string brCode, string newStatus);
+        Task<DayEndPreview> PreviewCloseAsync(DtoDayProcess process);
+        Task<DayEndResult?> CompletedAsync(string branch, DateOnly day);
         Task<bool> DayEndProcess(DtoDayProcess dayProcess);
         Task<bool> CanBeginDay(string brCode);
         Task<DateTime> DayBeginProcess(string brCode);

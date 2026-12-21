@@ -458,6 +458,10 @@
                                     <div class="col-md-2">
                                         <div class="text-center p-2 bg-secondary text-white rounded">
                                             <div class="fw-bold">@selectedFD.FDIntPayable</div>
+                                            @if (selectedFD.NextInterestDue is { } nextDue)
+                                            {
+                                                <small>Next interest due @nextDue.ToString("dd MMM yyyy")</small>
+                                            }
                                             <small>Interest Payable</small>
                                         </div>
                                     </div>
@@ -768,13 +772,10 @@
                         data.Previous_Interest_Paid = fd.FDIntAlreadyPaid;
                         data.Current_Interest_Calculated = fd.FDIntCalculatedNow;
                         data.Current_Interest_Applied_Date = fd.FDIntCalculatedDateNow;
-                        data.Pending_Interest = fd.FDIntAlreadyCalculated - fd.FDIntAlreadyPaid;
-                        if (paymentModel.PaymentStatus == "I")
-                            data.Total_Interest_Payable = fd.FDIntAlreadyCalculated - fd.FDIntAlreadyPaid + fd.FDIntCalculatedNow;
-                        else
-                        {
-                            data.Total_Interest_Payable = fd.FDIntAlreadyCalculated - fd.FDIntAlreadyPaid +  fd.FDIntCalculatedNow;
-                        }
+                        data.Pending_Interest = fd.DailyAccrual ? fd.FDIntPayable - fd.FDIntCalculatedNow
+                            : fd.FDIntAlreadyCalculated - fd.FDIntAlreadyPaid;
+                        data.Total_Interest_Payable = fd.DailyAccrual ? fd.FDIntPayable
+                            : data.Pending_Interest + fd.FDIntCalculatedNow;
                         data.Current_Interest_Payment = 0;
                         data.Deposit_Refund = fd.FDAmountRefund;
                         data.Rate_Of_Interest = fd.FDROI;

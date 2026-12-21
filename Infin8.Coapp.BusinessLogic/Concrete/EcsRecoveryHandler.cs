@@ -10,7 +10,7 @@ namespace Infin8.Coapp.BusinessLogic
     /// ECS Recovery Appropriation (spec 13): per pay office of a posted demand, split the employer's remittance across
     /// the demand (<see cref="EcsDemandAppropriator"/>), save it as receipts with one voucher, or undo either step.
     /// </summary>
-    public class EcsRecoveryHandler : IEcsRecoveryHandler
+    public partial class EcsRecoveryHandler : IEcsRecoveryHandler
     {
         private const double Tolerance = 0.005;
         private const int VocTypeAdjustment = 2;
@@ -69,7 +69,10 @@ namespace Infin8.Coapp.BusinessLogic
             var brCode = ctx.BrCode;
             var masters = await _unitOfWork.EcsDemand.GetLiveMastersAsync(brCode, 1000);
             var master = masters.FirstOrDefault(m => m.Demand_Id == demandId);
-            if (master?.DemandDate == null) return null;
+            if (master?.DemandDate == null || !master.IsDemandUpdated || master.Voc_Status!="V" ||
+                master.Ecs41_Origin=="preliminary") return null;
+            var projections=master.Ecs41_Origin=="final"
+                ? (await Interest.ProjectionsAsync(brCode,demandId)).ToLookup(p=>p.Request.Detail_Id) : null;
             var statuses = (await _unitOfWork.EcsDemand.GetStatusRowsForUpdateAsync(demandId, brCode)).Where(s => s.Office_Id == officeId).ToList();
             var stats = await _unitOfWork.EcsRecovery.GetMemberStatsAsync(demandId, brCode, officeId);
             if (statuses.Count == 0 && stats.Count == 0) return null;
@@ -123,7 +126,22 @@ namespace Infin8.Coapp.BusinessLogic
                     Other = R(ml.Where(l => l.Demand_Type is "S" or "R").Sum(l => l.Debtor_Total_Collection + l.RD_Total_Receipt)),
                     Advance = R(ml.Where(l => l.Demand_Type == "A").Sum(l => l.Loan_Total_Collection)),
                     Excess = R(ml.Where(l => l.Demand_Type == "B").Sum(l => l.Creditor_Collection)),
-                    Lines = ml.Select(l => ToLineVM(l, labels, revised)).ToList()
+                    Lines = ml.Select(l =>
+                    {
+                        var lineVm=ToLineVM(l,labels,revised);
+                        if (projections!=null && projections.Contains(l.Id))
+                        {
+                            var items=projections[l.Id];
+                            var projected=items.Sum(x=>x.Request.Estimate);
+                            lineVm.Account+=$" · Projected {projected:N2}";
+                            if (revised && items.All(x=>x.Actual.HasValue))
+                            {
+                                var actual=items.Sum(x=>x.Actual!.Value);
+                                lineVm.Account+=$" · Actual {actual:N2} · Difference {actual-projected:N2}";
+                            }
+                        }
+                        return lineVm;
+                    }).ToList()
                 };
                 detail.Members.Add(vm);
             }
@@ -158,7 +176,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
-                await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(ctx.BrCode);
+                await LockAsync(ctx);
                 var (master, status, statuses, error) = await LoadOfficeAsync(request.DemandId, request.OfficeId, brCode);
                 if (error != null) { _unitOfWork.RollBack(); return Fail(error); }
                 if (status!.Is_Recovery_Saved) { _unitOfWork.RollBack(); return Fail("The recovery of this office is already saved."); }
@@ -173,7 +191,7 @@ namespace Infin8.Coapp.BusinessLogic
                 // --- the remittance list ---
                 var names = await _unitOfWork.EcsRecovery.GetOfficeNamesAsync(brCode);
                 var officeMembers = await _unitOfWork.EcsRecovery.GetOfficeMembersAsync(request.OfficeId, brCode);
-                var matchedRows = MatchItems(request.Items, officeMembers);
+                var matchedRows = MatchItems(request.Items, officeMembers, master!.Ecs41_Origin=="final");
                 var reasons = matchedRows.Where(r => r.Status == "Error").Select(r => $"Row {r.RowNo}: {r.Message}").ToList();
                 var amounts = matchedRows.Where(r => r.Status != "Error").ToDictionary(r => r.MemId, r => r.Amount);
                 if (reasons.Count > 0)
@@ -187,10 +205,7 @@ namespace Infin8.Coapp.BusinessLogic
                     return Fail("Enter at least one recovery amount. (To record that the office remitted nothing, save it without appropriating amounts.)");
                 }
 
-                var priorities = (await _unitOfWork.EcsRecovery.GetPrioritiesAsync(brCode))
-                    .Where(p => !string.IsNullOrWhiteSpace(p.PriorityType))
-                    .Select(p => new EcsPriorityHead(p.PriorityNo ?? 0, p.PriorityType!.Trim().ToUpperInvariant(),
-                        p.Scheme_Id ?? 0, p.Deposit_Id ?? 0, p.PriorityLed_Id ?? 0)).ToList();
+                var priorities = await PrioritiesAsync(brCode);
                 if (priorities.Count == 0)
                 {
                     _unitOfWork.RollBack();
@@ -203,7 +218,8 @@ namespace Infin8.Coapp.BusinessLogic
                 var all = await _unitOfWork.EcsRecovery.GetOfficeLinesAsync(request.DemandId, request.OfficeId, brCode, forUpdate: true);
                 foreach (var stale in all.Where(l => l.Demand_Type is "A" or "B")) stale.Is_Active = false;
                 var lines = all.Where(IsDemandLine).ToList();
-                var inputs = await LoadRevisionInputsAsync(lines, amounts.Keys, request.DemandId, master!.DemandDate!.Value, brCode);
+                await ValidateOfficeAsync(master!,request.OfficeId,lines,amounts.Keys,ctx);
+                var inputs = await LoadRevisionInputsAsync(lines, amounts.Keys, request.DemandId, master!.DemandDate!.Value, ctx,master.Ecs41_Origin=="final");
                 foreach (var l in lines.Where(l => !l.Stop_Demand)) ReviseLine(l, inputs);
 
                 // --- split (§4.2) ---
@@ -229,6 +245,12 @@ namespace Infin8.Coapp.BusinessLogic
                         .Select(ToAppropriationLoan).ToList();
                     var result = EcsDemandAppropriator.Appropriate(amount, ml, inputs.AppropriationLoans, notInDemand,
                         priorities, zero, type => NewLine(type, memId, request.DemandId, recoveryId, recoveryDate, zero, alloc, ctx));
+                    if (inputs.Daily)
+                    {
+                        foreach (var extra in result.NewLines) extra.Ecs41_Version=master.Ecs41_Version;
+                        if (R(ml.Concat(result.NewLines).Sum(l=>l.Total_Collection)+result.Unappropriated)!=R(amount))
+                            throw new EcsRecoveryException($"Check overlapping collection priorities for member {memId}.");
+                    }
                     newLines.AddRange(result.NewLines);
                     if (result.Unappropriated > Tolerance)
                         unappropriated.Add($"Member {memberNos.GetValueOrDefault(memId) ?? memId.ToString()}: {result.Unappropriated:N2} left over");
@@ -245,6 +267,11 @@ namespace Infin8.Coapp.BusinessLogic
                     l.Recovery_Id = recoveryId;
                     l.Recovery_Date = recoveryDate;
                     l.Is_Appropriated = true;
+                }
+                if (inputs.Daily)
+                {
+                    await CheckMappingsAsync(lines.Concat(newLines),brCode);
+                    Interest.Stage(inputs.Results);
                 }
                 await _unitOfWork.EcsRecovery.AddLinesAsync(newLines);
                 status.Is_Appropriated = true;
@@ -302,7 +329,7 @@ namespace Infin8.Coapp.BusinessLogic
         /// Employee and member numbers must resolve unambiguously within that office.
         /// </summary>
         private static List<EcsSheetPreviewRowVM> MatchItems(IEnumerable<EcsRecoveryItemVM> items,
-            List<EcsRecoveryMemberRow> members)
+            List<EcsRecoveryMemberRow> members, bool exact=false)
         {
             static string Norm(string? x) => (x ?? "").Trim().ToUpperInvariant();
             static string NameKey(string? x) => new string(Norm(x).Where(char.IsLetter).ToArray());
@@ -343,8 +370,9 @@ namespace Infin8.Coapp.BusinessLogic
 
                 string emp = Norm(item.EmployeeNo), mem = Norm(item.MemberNo);
                 if (emp.Length == 0 && mem.Length == 0) { Error("Neither an employee no nor a member no."); continue; }
-                if (double.IsNaN(item.Amount) || row.Amount <= 0) { Error("The amount must be more than zero."); continue; }
+                if (!double.IsFinite(item.Amount) || row.Amount <= 0) { Error("The amount must be more than zero."); continue; }
 
+                if (exact && item.Amount!=row.Amount) { Error("Use at most two decimal places."); continue; }
                 var byEmp = Find(emp, byPerNo, byPerNoLoose);
                 var byMem = Find(mem, byMemberNo, byMemberNoLoose);
                 if (byEmp.Count > 1) { Error($"Employee no {item.EmployeeNo} matches {byEmp.Count} members in the selected pay office."); continue; }
@@ -444,10 +472,16 @@ namespace Infin8.Coapp.BusinessLogic
             preview.Rows = MatchItems(rows.Select(r => new EcsRecoveryItemVM
             {
                 RowNo = r.RowNo, EmployeeNo = r.EmployeeNo, MemberNo = r.MemberNo, SheetName = r.SheetName, Amount = r.Amount
-            }), officeMembers);
+            }), officeMembers, master!.Ecs41_Origin=="final");
 
             preview.SheetTotal = R(rows.Sum(r => r.Amount));
             var matched = preview.Rows.Where(r => r.Status != "Error").ToList();
+            if (master!.Ecs41_Origin=="final")
+            {
+                var lines=await _unitOfWork.EcsRecovery.GetOfficeLinesAsync(demandId,officeId,brCode,false);
+                try { await ValidateOfficeAsync(master,officeId,lines,matched.Select(m=>m.MemId),ctx); }
+                catch (EcsRecoveryException e) { preview.Errors.Add(e.Message); }
+            }
             preview.MatchedCount = matched.Count;
             preview.MatchedTotal = R(matched.Sum(r => r.Amount));
             var stats = await _unitOfWork.EcsRecovery.GetMemberStatsAsync(demandId, brCode, officeId);
@@ -481,7 +515,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
-                await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(ctx.BrCode);
+                await LockAsync(ctx);
                 var (master, status, _, error) = await LoadOfficeAsync(demandId, officeId, ctx.BrCode);
                 if (error != null) { _unitOfWork.RollBack(); return Fail(error); }
                 if (!status!.Is_Appropriated) { _unitOfWork.RollBack(); return Fail("The recovery of this office is not appropriated."); }
@@ -548,7 +582,7 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
-                await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(ctx.BrCode);
+                await LockAsync(ctx);
                 var (master, status, statuses, error) = await LoadOfficeAsync(request.DemandId, request.OfficeId, brCode);
                 if (error != null) { _unitOfWork.RollBack(); return Fail(error); }
                 if (status!.Is_Recovery_Saved) { _unitOfWork.RollBack(); return Fail("The recovery of this office is already saved."); }
@@ -565,6 +599,10 @@ namespace Infin8.Coapp.BusinessLogic
                 var names = await _unitOfWork.EcsRecovery.GetOfficeNamesAsync(brCode);
                 var officeName = names.GetValueOrDefault(request.OfficeId) ?? "Office";
 
+                var daily=master.Ecs41_Origin=="final";
+                await ValidateOfficeAsync(master,request.OfficeId,lines,lines.Where(l=>l.Total_Collection>0).Select(l=>l.Mem_Id),ctx);
+                if (daily && !status.Is_Appropriated && lines.Any(l=>l.Total_Collection!=0))
+                    throw new EcsRecoveryException("Unapproved collections cannot be saved.");
                 // Not appropriated: allowed only as a nil recovery (§6.4).
                 if (!status.Is_Appropriated)
                 {
@@ -592,7 +630,8 @@ namespace Infin8.Coapp.BusinessLogic
                     }
                     var demandLines = lines.Where(l => IsDemandLine(l) && !l.Stop_Demand && recovering.Contains(l.Mem_Id)).ToList();
                     var advances = lines.Where(l => !l.Stop_Demand && l.Demand_Type == "A" && l.Total_Collection > 0).ToList();
-                    inputs = await LoadRevisionInputsAsync(demandLines, advances.Select(l => l.Mem_Id), request.DemandId, due, brCode);
+                    inputs = await LoadRevisionInputsAsync(daily ? lines.Where(IsDemandLine).ToList() : demandLines,
+                        daily ? recovering : advances.Select(l=>l.Mem_Id),request.DemandId,due,ctx,daily);
                     var changed = new List<string>();
                     var openLoans = inputs.OpenLoans.ToDictionary(l => (l.MemId, l.LoanId));
                     foreach (var advance in advances.GroupBy(l => (l.Mem_Id, l.Loan_Id)))
@@ -616,6 +655,13 @@ namespace Infin8.Coapp.BusinessLogic
                     }
                 }
 
+                if (daily)
+                {
+                    inputs ??= await LoadRevisionInputsAsync(lines.Where(IsDemandLine).ToList(),[],request.DemandId,due,ctx,true);
+                    await RecheckSplitAsync(lines,inputs,brCode,zero);
+                    await CheckMappingsAsync(lines,brCode);
+                    Interest.Stage(inputs.Results);
+                }
                 var collected = lines.Where(l => !l.Stop_Demand && l.Total_Collection > 0).ToList();
                 double total = R(collected.Sum(l => l.Total_Collection));
                 var debits = request.Debits.Where(d => d.LedId != 0 || d.Amount != 0).ToList();
@@ -812,7 +858,7 @@ namespace Infin8.Coapp.BusinessLogic
                             // Spec 13a §5.1: an L line's receipt carries the fresh accrual of the revised demand and its
                             // dates; an A (advance) line is principal only and leaves the loan's calculation dates alone.
                             var fresh = l.Demand_Type == "L" ? inputs?.Fresh.GetValueOrDefault(l.Loan_Id) : null;
-                            var date = fresh?.ReceiptDate
+                            var date = inputs?.Receipts.GetValueOrDefault(l.Loan_Id)?.Date.ToDateTime(TimeOnly.MinValue) ?? fresh?.ReceiptDate
                                        ?? ReceiptDate(due, ln.SanDate, lastLoanDates.TryGetValue(l.Loan_Id, out var last) ? last : null);
                             var loanTrnId = alloc.NextLoanTrnId();
                             var scheme = schemes[ln.SchemeId];
@@ -899,7 +945,8 @@ namespace Infin8.Coapp.BusinessLogic
                     }
                 }
 
-                await _unitOfWork.EcsRecovery.AddSaveAsync(p);
+                if (daily) await PostDailyAsync(p,inputs!,alloc,ctx);
+                else await _unitOfWork.EcsRecovery.AddSaveAsync(p);
                 MarkSaved(lines, status, statuses!, master, vocId, ctx.CurrentDate);
 
                 await _unitOfWork.CompleteAsync();
@@ -910,7 +957,7 @@ namespace Infin8.Coapp.BusinessLogic
                     VocNo = p.Voucher.Voc_No,
                     PostedVoucherId = vocId,
                     Message = $"Recovery of {officeName} saved: {total:N2}, voucher {p.Voucher.Voc_No} "
-                              + $"({p.LoanTrns.Count} loan, {p.DepositTrns.Count} deposit, {p.MemTrns.Count} member and {p.RdTrns.Count} RD receipts)."
+                              + $"({p.LoanTrns.Count(t=>t.Trn_Status=="R")} loan, {p.DepositTrns.Count} deposit, {p.MemTrns.Count} member and {p.RdTrns.Count} RD receipts)."
                 };
             }
             catch (Exception ex)
@@ -971,12 +1018,14 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
-                await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(ctx.BrCode);
+                await LockAsync(ctx);
                 var (master, status, _, error) = await LoadOfficeAsync(demandId, officeId, brCode);
                 if (error != null) { _unitOfWork.RollBack(); return Fail(error); }
                 if (!status!.Is_Recovery_Saved) { _unitOfWork.RollBack(); return Fail("The recovery of this office is not saved."); }
 
                 var masters = await _unitOfWork.EcsDemand.GetLiveMastersAsync(brCode, 1000);
+                if (await Interest.LaterCloseAsync(brCode,DateOnly.FromDateTime(master!.DemandDate!.Value)))
+                    throw new EcsRecoveryException("A subsequent close or posted 41a receipt requires an authorised correction.");
                 var blockers = await DeleteSavedBlockersAsync(master!, status, masters, brCode);
                 if (blockers.Count > 0)
                 {
@@ -990,6 +1039,8 @@ namespace Infin8.Coapp.BusinessLogic
                 if (vocId != 0 && vocId != zero)
                 {
                     var r = await _unitOfWork.EcsRecovery.GetReceiptsForUpdateAsync(vocId, brCode);
+                    if (await Interest.DependsOnAsync(brCode,r))
+                        throw new EcsRecoveryException("A linked settlement or closed accrual requires an authorised correction.");
                     foreach (var v in r.Vouchers) v.Voc_Delete = true;
                     foreach (var t in r.VoucherTrns) t.FinVocTr_Delete = true;
                     foreach (var b in r.BankRows) b.Fvb_Delete = true;
@@ -1149,9 +1200,12 @@ namespace Infin8.Coapp.BusinessLogic
             _unitOfWork.BeginTransaction();
             try
             {
-                await _unitOfWork.EcsRecovery.LockRecoveryWritesAsync(ctx.BrCode);
+                await LockAsync(ctx);
                 var (rc, error) = await LoadRefundAsync(request.DemandId, m => m.MemId == request.MemId, brCode);
                 if (rc == null) { _unitOfWork.RollBack(); return Fail(error ?? "The member was not found."); }
+                if (await Interest.LaterCloseAsync(brCode,DateOnly.FromDateTime(rc.Master.DemandDate!.Value)) ||
+                    await Interest.DependsOnAsync(brCode,rc.Receipts))
+                    throw new EcsRecoveryException("Reconcile daily loan settlements and subsequent closes through an authorised correction before refund.");
                 if (rc.Blockers.Count > 0) { _unitOfWork.RollBack(); return Fail("The recovery cannot be refunded.", rc.Blockers); }
 
                 var reasons = new List<string>();
@@ -1324,6 +1378,7 @@ namespace Infin8.Coapp.BusinessLogic
 
                 int recoveryId = lines.Where(l => l.Recovery_Id > 0).Select(l => l.Recovery_Id).DefaultIfEmpty(0).Max();
                 var b = NewLine("B", rc.Member.MemId, request.DemandId, recoveryId, DateOnly.FromDateTime(ctx.CurrentDate.Date), zero, alloc, ctx);
+                b.Ecs41_Version=rc.Master.Ecs41_Version;
                 b.Creditor_Led_Id = rc.ExcessLedId;
                 b.Creditor_Collection = total;
                 b.Voc_Id = rc.VocId;
@@ -1408,6 +1463,9 @@ namespace Infin8.Coapp.BusinessLogic
 
         private sealed class RevisionInputs
         {
+            public bool Daily { get; set; }
+            public Dictionary<decimal,ReceiptPlan> Receipts { get; } = [];
+            public List<Ecs41ProjectionResult> Results { get; } = [];
             public DateTime DueDate { get; set; }
             public Dictionary<decimal, EcsRecoveryLoanRow> Loans { get; set; } = new();
             public Dictionary<decimal, EcsAppropriationLoan> AppropriationLoans { get; set; } = new();
@@ -1426,8 +1484,9 @@ namespace Infin8.Coapp.BusinessLogic
         /// to each loan's receipt date, deposit and RD sums, due-to balances. Ledger sums cover every valid row, all dates.
         /// </summary>
         private async Task<RevisionInputs> LoadRevisionInputsAsync(List<Mem_Demand> lines, IEnumerable<decimal> recoveringMembers,
-            decimal demandId, DateTime dueDate, string brCode)
+            decimal demandId, DateTime dueDate, EcsUserContextVM ctx,bool daily)
         {
+            var brCode=ctx.BrCode;
             var due = dueDate.Date;
             var loanIds = lines.Where(l => l.Demand_Type == "L").Select(l => l.Loan_Id).Distinct().ToList();
             var inputs = new RevisionInputs
@@ -1435,7 +1494,7 @@ namespace Infin8.Coapp.BusinessLogic
                 DueDate = due,
                 Loans = await _unitOfWork.EcsRecovery.GetLoansAsync(loanIds, brCode),
                 OpenLoans = await _unitOfWork.EcsRecovery.GetOpenLoansOfMembersAsync(recoveringMembers, brCode),
-                DueTo = await _unitOfWork.EcsRecovery.GetDueToBalancesAsync(lines.Where(l => l.Demand_Type == "S").Select(l => l.Mem_Id), brCode),
+                DueTo = daily ? new() : await _unitOfWork.EcsRecovery.GetDueToBalancesAsync(lines.Where(l => l.Demand_Type == "S").Select(l => l.Mem_Id), brCode),
                 Deposits = await _unitOfWork.EcsRecovery.GetDepositRevisionAsync(lines.Where(l => l.Demand_Type == "D").Select(l => l.Mem_Id), due, brCode),
                 Rds = await _unitOfWork.EcsRecovery.GetRdRevisionAsync(lines.Where(l => l.Demand_Type == "R").Select(l => l.TD_Id), due, brCode),
                 Members = (await _unitOfWork.EcsRecovery.GetMembersByIdAsync(lines.Select(l => l.Mem_Id), brCode))
@@ -1443,6 +1502,11 @@ namespace Infin8.Coapp.BusinessLogic
             };
             inputs.AppropriationLoans = inputs.Loans.ToDictionary(kv => kv.Key, kv => ToAppropriationLoan(kv.Value));
 
+            if (daily)
+            {
+                await DailyInputsAsync(inputs,lines,demandId,ctx);
+                return inputs;
+            }
             var accrual = await _unitOfWork.EcsRecovery.GetAccrualInputsAsync(loanIds, brCode);
             foreach (var loanId in loanIds)
             {
@@ -1492,6 +1556,13 @@ namespace Infin8.Coapp.BusinessLogic
 
         private static void ReviseLine(Mem_Demand l, RevisionInputs inputs)
         {
+            if (inputs.Daily && l.Demand_Type=="L")
+            {
+                var loan=inputs.Loans.GetValueOrDefault(l.Loan_Id);
+                EcsRecoveryInterest.ReviseLoan(l,loan==null ? 0 : (decimal)loan.Disb-(decimal)loan.PrlColl,
+                    DateOnly.FromDateTime(inputs.DueDate),inputs.Receipts.GetValueOrDefault(l.Loan_Id)?.Portions??[]);
+                return;
+            }
             var input = new EcsLineRevision();
             switch (l.Demand_Type)
             {
@@ -1551,9 +1622,14 @@ namespace Infin8.Coapp.BusinessLogic
         {
             var master = await _unitOfWork.EcsDemand.GetMasterForUpdateAsync(demandId, brCode);
             if (master?.DemandDate == null) return (null, null, null, "The demand no longer exists.");
-            if (!master.IsDemandUpdated) return (null, null, null, "The demand is not posted yet. Post it on the Demand Calculation page first.");
+            if (!master.IsDemandUpdated || master.Voc_Status!="V" || master.Ecs41_Origin=="preliminary")
+                return (null,null,null,"Recovery requires a verified, posted final demand.");
+            if (await _unitOfWork.DailyLoanInterest.CutoverAsync(brCode)!=null && master.Ecs41_Origin!="final")
+                return (null,null,null,"Reconcile legacy demand before recovery.");
             var statuses = await _unitOfWork.EcsDemand.GetStatusRowsForUpdateAsync(demandId, brCode);
             var matches = statuses.Where(s => s.Office_Id == officeId).ToList();
+            if (master.Ecs41_Origin=="final" && (matches.Count!=1 || matches[0].Ecs41_Version!=master.Ecs41_Version))
+                return (null,null,null,"The selected pay office does not match this final demand.");
             var stats = await _unitOfWork.EcsRecovery.GetMemberStatsAsync(demandId, brCode, officeId);
             var office = await BuildOfficeAsync(demandId, officeId, brCode, matches, stats);
             if (office.Conflict != null) return (null, null, null, office.Conflict);
@@ -1568,7 +1644,10 @@ namespace Infin8.Coapp.BusinessLogic
 
         private async Task<string?> CheckBusinessDayAsync(EcsUserContextVM ctx)
         {
-            var open = await _unitOfWork.EcsDemand.GetOpenBusinessDayAsync(ctx.BrCode);
+            var daily=await _unitOfWork.DepositInterest.CutoverAsync(ctx.BrCode,DateOnly.FromDateTime(ctx.CurrentDate))!=null;
+            var day=daily ? await _unitOfWork.MemberDepositPayment.GetBusinessDayAsync(ctx.BrCode) : null;
+            var open=daily ? day?.Calendar_Date : await _unitOfWork.EcsDemand.GetOpenBusinessDayAsync(ctx.BrCode);
+            if (day!=null && (day.Yr_Id<=0 || day.Yr_Id!=ctx.YrId)) return "Check the settlement financial year and log in again.";
             if (open == null) return "No business day is open. Begin the day first.";
             if (open.Value.Date != ctx.CurrentDate.Date)
                 return $"The business day has changed since you logged in (open business day: {open.Value:dd-MM-yyyy}). Log in again.";

@@ -322,7 +322,23 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<FDDetailsVM> GetFDDataByTDId(decimal tdId, string brCode)
         {
-            return await _unitOfWork.TermDepositTrn.GetFDDataByTDId(tdId, brCode);
+            var details = await _unitOfWork.TermDepositTrn.GetFDDataByTDId(tdId, brCode);
+            if (details != null && await _interest.IsEcs(brCode) &&
+                await _unitOfWork.MemberDepositPayment.GetBusinessDayAsync(brCode) is { } day &&
+                await _unitOfWork.DepositInterest.CutoverAsync(brCode,DateOnly.FromDateTime(day.Calendar_Date)) != null)
+            {
+                var book = await _unitOfWork.DepositInterest.ReadAsync(brCode,day.Calendar_Date,[tdId]);
+                if (book.Accounts.SingleOrDefault() is { } m && book.Schemes.TryGetValue(m.TDScheme_Id,out var s)
+                    && s.TDSchemeType is "F" or "C")
+                {
+                    var rows = book.Rows[tdId];
+                    var position = EcsDailyDepositInterest.Position(m,s.TDSchemeType,DateOnly.FromDateTime(day.Calendar_Date),
+                        rows.Sum(t => (decimal)t.InterestCalculatedAmount),rows.Sum(t => (decimal)t.InterestPaidAmount));
+                    details.FDIntPayable = (double)position.Due;
+                    details.NextInterestDue = position.NextDue;
+                }
+            }
+            return details!;
         }
 
         public async Task<DtoSecurityDepositData> GetSecurityDepositData(decimal empId, string brCode)

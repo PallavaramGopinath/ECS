@@ -72,7 +72,8 @@ public static class LoanRegisterTables
 
     public static byte[] Ledger(ReportOutput output, List<rptLoanLedger> data, DateTime from)
     {
-        List<SheetRow> rows = [Row("Date", "Disbursed", "Demand PI", "Demand IOD", "Demand interest", "Demand principal",
+        bool daily=data.Any(x=>x.Interest?.Count>0);
+        List<SheetRow> rows = [Row("Date", "Disbursed", daily ? "Earned PI" : "Demand PI", "Demand IOD", daily ? "Earned interest" : "Demand interest", "Demand principal",
             "Collected PI", "Collected IOD", "Collected interest", "Collected principal", "Balance PI", "Balance IOD",
             "Balance interest", "Principal due", "Principal outstanding") with { Header = true }];
         foreach (var loan in data.GroupBy(l => l.Loan_Id))
@@ -88,6 +89,8 @@ public static class LoanRegisterTables
             rows.Add(Row("Total / closing", loan.Sum(l => l.Disb_Amt), loan.Sum(l => l.PICalc_Amt), loan.Sum(l => l.IODCalc_Amt),
                 loan.Sum(l => l.IntCalc_Amt), loan.Sum(l => l.Prl_Dem), loan.Sum(l => l.PIColl_Amt), loan.Sum(l => l.IODColl_Amt),
                 loan.Sum(l => l.IntColl_Amt), loan.Sum(l => l.PrlColl_Amt), last.PI_Bal, last.IOD_Bal, last.Int_Bal, last.Prl_OD, last.Prl_OS) with { Emphasis = true });
+            foreach(var x in last.Interest ?? [])
+                rows.Add(new([new($"{x.Head} · unpaid {x.Ledger:N2} · unreleased {x.Unreleased:N2} · due {x.Due:N2} (overdue {x.Overdue:N2}) · projected {x.Projected:N2} · difference {x.Difference:N2} {x.Warning}",15)]));
         }
         return output.WriteTable([], [1.05, 1.1, .9, .9, 1, 1.1, .9, .9, 1, 1.1, .9, .9, 1, 1.1, 1.3], rows);
     }

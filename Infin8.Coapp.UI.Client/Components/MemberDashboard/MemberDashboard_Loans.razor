@@ -1,6 +1,7 @@
 @using Infin8.Coapp.Dto
 @using static Infin8.Coapp.UI.Client.Components.MemberDashboard.PortfolioFormat
 
+<InterestBalances Rows="Model.Interest" />
 @if (Model.Header is { } h)
 {
     <dl class="facts">

@@ -9,19 +9,15 @@
 @rendermode InteractiveWebAssembly
 @attribute [Authorize(Roles = "Admin")]
 @inject HttpClient _httpClient
-@inject IJSRuntime JSRuntime
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
-@* ECS Delete Demand for Expired Members (port of TSIS frmLoanDemandDeleteForExpiredMembers): soft-delete loan demand
-   rows posted after a member's death, or restore them. *@
-
-<PageTitle>Delete Demand for Expired Members</PageTitle>
+<PageTitle>Demand History for Expired Members</PageTitle>
 
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb mb-2">
         <li class="breadcrumb-item"><a href="/">Home</a></li>
         <li class="breadcrumb-item"><a href="/ecs-demand-calculation">ECS Demand Calculation</a></li>
-        <li class="breadcrumb-item active">Delete Demand for Expired Members</li>
+        <li class="breadcrumb-item active">Demand History for Expired Members</li>
     </ol>
 </nav>
 
@@ -36,13 +32,13 @@ else if (institution != InstitutionType.ECS)
 {
     <div class="alert alert-warning" role="alert">
         <i class="bi bi-info-circle me-2"></i>
-        Delete Demand for Expired Members is available only for Employees' Society (ECS) institutions.
+        Demand History for Expired Members is available only for Employees' Society (ECS) institutions.
     </div>
 }
 else
 {
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-        <h4 class="mb-0"><i class="bi bi-person-dash me-2 text-primary"></i>Delete Demand for Expired Members</h4>
+        <h4 class="mb-0"><i class="bi bi-person-dash me-2 text-primary"></i>Demand History for Expired Members</h4>
         <span class="ms-auto text-muted">Business day: <strong>@currentDate.ToString("dd-MM-yyyy")</strong></span>
     </div>
 
@@ -57,9 +53,8 @@ else
     <div class="card border-0 shadow-sm mb-3">
         <div class="card-body">
             <p class="text-muted small mb-3">
-                Removes loan demand rows booked after a member's death. The member must be marked as expired with an
-                expiry date. Rows are listed from the last one on or before that date; only demand rows with no money
-                received or paid can be deleted, and a deletion can be restored below.
+                Review the loan history of a member marked as expired. Month-end Day End manages demand entries.
+                Posted rows are read-only.
             </p>
             <div class="row g-3 align-items-end">
                 <div class="col-auto">
@@ -112,13 +107,13 @@ else
         <div class="card border-0 shadow-sm mb-3">
             <div class="card-header bg-white fw-semibold">Rows from the expiry (@D(rows.ExpiredDate)) onwards</div>
             <div class="card-body p-0">
-                @TrnTable(rows.Rows, "Delete", "btn-outline-danger", DeleteAsync)
+                @TrnTable(rows.Rows)
             </div>
         </div>
         <div class="card border-0 shadow-sm mb-4">
-            <div class="card-header bg-white fw-semibold">Deleted here — can be restored</div>
+            <div class="card-header bg-white fw-semibold">Previously deleted rows</div>
             <div class="card-body p-0">
-                @TrnTable(rows.Deleted, "Restore", "btn-outline-secondary", RevokeAsync)
+                @TrnTable(rows.Deleted)
             </div>
         </div>
     }
@@ -215,51 +210,7 @@ else
         }
     }
 
-    private async Task DeleteAsync(EcsExpiredLoanTrnVM t)
-    {
-        var prompt = $"Delete the demand row of {t.TrnDate:dd-MM-yyyy}?\n\nPrincipal {F(t.PrlDem)}, interest {F(t.IntCalc)}, penal {F(t.PICalc)}.\nIt can be restored afterwards.";
-        if (!await JSRuntime.InvokeAsync<bool>("confirm", prompt)) return;
-        await WriteAsync($"api/ecsdemand/ExpiredDelete/{t.TrnId}");
-    }
-
-    private async Task RevokeAsync(EcsExpiredLoanTrnVM t)
-    {
-        if (!await JSRuntime.InvokeAsync<bool>("confirm", $"Restore the demand row of {t.TrnDate:dd-MM-yyyy}?")) return;
-        await WriteAsync($"api/ecsdemand/ExpiredRevoke/{t.TrnId}");
-    }
-
-    private async Task WriteAsync(string url)
-    {
-        busy = true;
-        alertMessage = null;
-        try
-        {
-            var response = await _httpClient.PostAsync(url, null);
-            EcsDemandResultVM? result = null;
-            try { result = await response.Content.ReadFromJsonAsync<EcsDemandResultVM>(); } catch { /* not JSON */ }
-            if (response.IsSuccessStatusCode && result is { Success: true })
-            {
-                ShowAlert(true, result.Message ?? "Done.");
-                await LoadRowsAsync();
-            }
-            else
-            {
-                ShowAlert(false, response.StatusCode == HttpStatusCode.Forbidden
-                    ? "This page is available only to ECS societies."
-                    : result?.Message ?? $"Request failed ({(int)response.StatusCode}).");
-            }
-        }
-        catch (Exception ex)
-        {
-            ShowAlert(false, ex.Message);
-        }
-        finally
-        {
-            busy = false;
-        }
-    }
-
-    private RenderFragment TrnTable(List<EcsExpiredLoanTrnVM> list, string action, string buttonClass, Func<EcsExpiredLoanTrnVM, Task> onAct) => __builder =>
+    private RenderFragment TrnTable(List<EcsExpiredLoanTrnVM> list) => __builder =>
     {
         if (list.Count == 0)
         {
@@ -280,7 +231,6 @@ else
                         <th class="text-end">Prl coll.</th>
                         <th class="text-end">Int. coll.</th>
                         <th class="text-end">Penal coll.</th>
-                        <th></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -297,16 +247,6 @@ else
                             <td class="text-end">@F(t.PrlColl)</td>
                             <td class="text-end">@F(t.IntColl)</td>
                             <td class="text-end">@F(t.PIColl)</td>
-                            <td class="text-end">
-                                @if (t.CanAct)
-                                {
-                                    <button class="btn btn-sm @buttonClass py-0" disabled="@busy" @onclick="() => onAct(t)">@action</button>
-                                }
-                                else
-                                {
-                                    <span class="text-muted" title="@t.Reason"><i class="bi bi-dash-circle"></i></span>
-                                }
-                            </td>
                         </tr>
                     }
                 </tbody>

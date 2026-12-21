@@ -98,7 +98,8 @@ namespace Infin8.Coapp.BusinessLogic
                 line.PriorCalculated = R2(rows.Sum(t => t.InterestCalculatedAmount));
                 line.PriorPaid = R2(rows.Sum(t => t.InterestPaidAmount));
                 if (line.PriorPaid < 0 || line.PriorPaid > line.Interest || line.PriorCalculated < line.PriorPaid ||
-                    line.PriorCalculated > line.Interest || rows.Any(t => t.InterestCalculatedAmount != 0 &&
+                    (book.Cutover == null && line.PriorCalculated > line.Interest) || rows.Any(t => t.InterestCalculatedAmount != 0 &&
+                        !book.DailyIds.Contains(t.TDTrn_Id) &&
                         (!t.InterestAppliedDate.HasValue || t.InterestAppliedDate > day)))
                     line.Block = $"RD No {line.TD_No}: reconcile prior interest before refund.";
                 line.Interest = R2(line.Interest - line.PriorPaid);

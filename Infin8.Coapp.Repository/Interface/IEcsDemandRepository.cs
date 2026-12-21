@@ -19,7 +19,7 @@ namespace Infin8.Coapp.Repository
         Task<List<Deposit_Options>> GetDepositOptionsAsync(string brCode, DateTime dueDate, decimal? memberId = null);
         Task<List<Deposit_Roi_Templates>> GetDepositRoiAsync(string brCode);
         Task<List<EcsDemandDepositSumRow>> GetDepositSumsAsync(string brCode, DateTime dueDate, decimal? memberId = null);
-        Task<List<EcsDemandRdRow>> GetOpenRdsAsync(string brCode, DateTime dueDate, decimal? memberId = null);
+        Task<List<EcsDemandRdRow>> GetOpenRdsAsync(string brCode, DateTime dueDate, decimal? memberId = null, DateTime? asOf = null);
         Task<List<EcsDemandDueToRow>> GetDueToSumsAsync(string brCode, DateTime dueDate, decimal? memberId = null);
 
         // ----- saved demands -----

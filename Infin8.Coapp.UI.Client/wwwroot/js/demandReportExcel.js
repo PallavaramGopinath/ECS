@@ -71,3 +71,8 @@ export function readWorksheet(section, groupSeparator, decimalSeparator, negativ
         `<cols>${cols.join("")}</cols><sheetData>${rows.join("")}</sheetData>` +
         `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells></worksheet>`;
 }
+
+export function printSalaryCopy(frame) {
+    if (!frame?.contentDocument?.querySelector("table")) throw new Error("Missing salary list");
+    frame.contentWindow.print();
+}

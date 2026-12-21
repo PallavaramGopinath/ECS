@@ -20,15 +20,23 @@
 {
     <div class="alert alert-success alert-dismissible fade show m-3" role="alert">
         <strong>Message!</strong> @statusMessage
-        <button type="button" class="close" @onclick="() => _isProcessed = false">
-            <span>&times;</span>
-        </button>
+        @if (completion is { } saved)
+        {
+            @if (saved.Due.HasValue)
+            {
+                <p>Demand @(saved.Final?.ToString() ?? "zero") due @saved.Due.Value.ToString("dd-MM-yyyy") ·
+                    @saved.Members members · @saved.Offices offices · Gross @saved.Gross.ToString("N2") ·
+                    Stopped @saved.Excluded.ToString("N2") · Projected @saved.Projected.ToString("N2") ·
+                    For recovery @saved.Salary.ToString("N2")</p>
+            }
+            <a class="btn btn-primary ms-2" href="/login" data-enhance-nav="false">Return to login</a>
+        }
     </div>
 }
 
 @if (_isError)
 {
-    <div class="alert alert-danger alert-dismissible fade show m-3" role="alert">
+    <div style="white-space:pre-line" class="alert alert-danger alert-dismissible fade show m-3" role="alert">
         <strong>Error!</strong> @errorMessage
         <button type="button" class="close" @onclick="() => _isError = false">
             <span>&times;</span>
@@ -59,7 +67,7 @@
         <div class="card-body">
             <div class="d-flex justify-content-between mt-4 mb-4">
 
-                <button type="button" class="btn btn-primary" @onclick="HandleValidSubmit">
+                <button type="button" class="btn btn-primary" @onclick="HandleValidSubmit" disabled="@(_isProcessing || _isProcessed)">
                     @if (_isProcessing)
                     {
                         <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
@@ -260,37 +268,69 @@
         group.IsExpanded = !group.IsExpanded;
     }
 
+    private DayEndResult? completion;
+
     private async Task HandleValidSubmit()
     {
-        _isProcessing = true;
-        var response = await _httpClient.PostAsJsonAsync<DtoDayProcess>($"api/BusinessDay/day-end", model);
-        if (response.IsSuccessStatusCode)
+        if (_isProcessing || _isProcessed) return;
+        _isProcessing=true;
+        _isError=false;
+        const string route="api/BusinessDay/day-end";
+        try
         {
-            _isProcessed = true;
-            statusMessage = "success";
-            _isProcessing = false;
-            StateHasChanged();
+            using var previewResponse=await _httpClient.GetAsync(route+"/preview");
+            if (!previewResponse.IsSuccessStatusCode)
+            {
+                await ShowFailure(previewResponse);
+                return;
+            }
+            var preview=await previewResponse.Content.ReadFromJsonAsync<DayEndPreview>() ??
+                throw new InvalidOperationException();
+            if (preview.Completed!=null) { ShowResult(preview.Completed); return; }
+            if (preview.Facts is { } facts)
+            {
+                var prompt=$"Branch {facts.Branch} · {facts.Day:dd-MM-yyyy}";
+                if (facts.YearEnd) prompt+=$" · Closing FY {facts.Day.Year-1}–{facts.Day.Year}";
+                prompt+="\n\nAre there any pending transactions? Day End will calculate all interest payable and receivable and save it in the relevant account ledgers without passing a voucher.";
+                if (facts.MonthEnd)
+                    prompt+=facts.Preliminary.HasValue
+                        ? $" It will replace the preliminary demand for {facts.Due:dd-MM-yyyy}, recalculate loan and deposit amounts, carry forward any saved sundry debtor demand and post the final demand to the relevant ledgers."
+                        : $" It will calculate and post the loan and deposit demand for {facts.Due:dd-MM-yyyy}.";
+                prompt+=" Do you want to continue with Day End?";
+                await using var dialog=await JSRuntime.InvokeAsync<IJSObjectReference>("import","./js/dayEnd.js");
+                if (!await dialog.InvokeAsync<bool>("confirmClose",prompt)) return;
+                model.Confirmation=preview.Confirmation;
+            }
+            using var response=await _httpClient.PostAsJsonAsync(route,model);
+            if (!response.IsSuccessStatusCode) { await ShowFailure(response); return; }
+            if (preview.Facts!=null)
+            {
+                ShowResult(await response.Content.ReadFromJsonAsync<DayEndResult>() ?? throw new InvalidOperationException());
+                return;
+            }
             if (response.Headers.TryGetValues("X-Deposit-Warning", out var warnings))
                 await JSRuntime.InvokeVoidAsync("alert", Uri.UnescapeDataString(warnings.First()));
-            // redirect to login page
-            Navigation.NavigateTo("/login", true);
+            Navigation.NavigateTo("/login",true);
         }
-        else
+        catch
         {
-            // _isError = true;
-            // errorMessage = $"Request failed with status code: {response.StatusCode}";
-            // _isProcessing = false;
-
-            _isError = true;
-            var errorResult = await response.Content.ReadFromJsonAsync<ErrorResponseDto>();
-            errorMessage = errorResult?.ErrorMessage ?? $"Request failed with status code: {response.StatusCode}";
-            _isProcessing = false;
+            _isError=true;
+            errorMessage="Unable to confirm the outcome. Reopen Day End to check for a saved result before continuing.";
         }
+        finally { model.Confirmation=null; _isProcessing=false; }
+    }
 
-        _isProcessing = false;
-        StateHasChanged();
+    private async Task ShowFailure(HttpResponseMessage response)
+    {
+        _isError=true;
+        errorMessage=(await response.Content.ReadFromJsonAsync<ErrorResponseDto>())?.ErrorMessage ?? "Check Day End and preview again.";
+    }
 
-        }
+    private void ShowResult(DayEndResult result)
+    {
+        completion=result;
+        _isProcessed=true;
+        statusMessage=$"Branch {result.Branch} closed {result.Day:dd-MM-yyyy}. Interest payable {result.Payable:N2}, receivable {result.Receivable:N2}.";
     }
 }
 

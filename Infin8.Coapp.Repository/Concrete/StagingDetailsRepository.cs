@@ -61,7 +61,8 @@ namespace Infin8.Coapp.Repository
         {
             bool result = false;
             string brCode = stagingDetails.FirstOrDefault()?.BrCode ?? string.Empty;
-            await using var transaction = await CSISContext.Database.BeginTransactionAsync();
+            await using var transaction = CSISContext.Database.CurrentTransaction==null
+                ? await CSISContext.Database.BeginTransactionAsync() : null;
             try
             {
                 decimal maxId = await CSISContext.Staging_Details
@@ -79,12 +80,12 @@ namespace Infin8.Coapp.Repository
 
                 await CSISContext.Staging_Details.AddRangeAsync(stagingDetails);
                 await CSISContext.SaveChangesAsync();
-                await transaction.CommitAsync();
+                if (transaction!=null) await transaction.CommitAsync();
                 result = true;
             }
             catch (Exception ex)
             {
-                await transaction.RollbackAsync();
+                if (transaction!=null) await transaction.RollbackAsync();
                 result = false;
                 Console.WriteLine($"Error: {ex.ToString()}");
                 throw new InvalidOperationException(ex.Message + " Something went wrong! An error occurred while adding new Staging Details for account transaction");

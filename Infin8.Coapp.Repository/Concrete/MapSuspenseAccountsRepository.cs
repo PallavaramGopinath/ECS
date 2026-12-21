@@ -86,21 +86,19 @@ namespace Infin8.Coapp.Repository
             return list;
         }
 
-        public async Task<bool> UpdateMapSuspenseAccountsAsync(List<Map_SuspenseAccounts> mapSuspensAccounts)
+        public void ApplyMappingChanges(
+            IReadOnlyDictionary<decimal, Map_SuspenseAccounts> removed,
+            IReadOnlyDictionary<decimal, Map_SuspenseAccounts> added)
         {
-            bool result = false;
-            try
+            // Reusing a ledger in the same submission must keep a single tracked entity for that key.
+            foreach (var (id, row) in removed)
             {
-                DeleteRange(mapSuspensAccounts);
-                await AddRangeAsync(mapSuspensAccounts);
-                result = true;
+                if (added.TryGetValue(id, out var replacement))
+                    CSISContext.Entry(row).CurrentValues.SetValues(replacement);
+                else
+                    Delete(row);
             }
-            catch (Exception ex)
-            {
-                result = false;
-                throw new InvalidOperationException(ex.Message + " Something went wrong! An error occurred while Mapping of suspense accounts");
-            }
-            return result;
+            AddRange(added.Values.Where(row => !removed.ContainsKey(row.Led_Id)));
         }
 
         public async Task<List<Map_SuspenseAccounts>> GetLedgerOnWhichInterestCalculate(string  brCode)
