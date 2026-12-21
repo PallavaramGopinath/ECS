@@ -1,7 +1,6 @@
 @page "/"
-@using Microsoft.AspNetCore.Components.Authorization
-@inject AuthenticationStateProvider AuthenticationStateProvider
-@inject NavigationManager Navigation
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
 @rendermode InteractiveWebAssembly
 
 @*
@@ -12,36 +11,25 @@
     each one is made clickable by an invisible link positioned over it in percentages of the
     image (1672 x 941). If the banner is replaced, re-measure the tile boxes in `modules`.
 
-    The landing page checks auth after its first interactive render and sends anonymous
-    visitors to /login. Protected pages also have a server-side authentication redirect.
+    [Authorize] makes the server redirect anonymous visitors to /login before the page is
+    rendered (JwtBearer OnChallenge -> BrowserAuthentication.RedirectToLogin), so the banner
+    is drawn in the prerender and does not wait for WebAssembly to start.
 *@
 
 <PageTitle>Society Home</PageTitle>
 
-@if (!isReady)
-{
-    <div class="d-flex align-items-center gap-2 text-muted p-4">
-        <div class="spinner-border spinner-border-sm" role="status"></div>
-        <span>Loading…</span>
-    </div>
-}
-else
-{
-    <div class="sh-banner" role="img"
-         aria-label="Tamil Nadu Cooperative Thrift and Credit Societies — Together for a Prosperous Tomorrow">
-        <nav class="sh-hotspots" aria-label="Modules">
-            @foreach (var m in modules)
-            {
-                <a class="sh-hotspot" href="@m.Href" title="@m.Label" aria-label="@m.Label"
-                   style="left:@m.Left%;width:@m.Width%"></a>
-            }
-        </nav>
-    </div>
-}
+<div class="sh-banner" role="img"
+     aria-label="Tamil Nadu Cooperative Thrift and Credit Societies — Together for a Prosperous Tomorrow">
+    <nav class="sh-hotspots" aria-label="Modules">
+        @foreach (var m in modules)
+        {
+            <a class="sh-hotspot" href="@m.Href" title="@m.Label" aria-label="@m.Label"
+               style="left:@m.Left%;width:@m.Width%"></a>
+        }
+    </nav>
+</div>
 
 @code {
-    private bool isReady;
-
     // Left / Width are percentages of the banner width; all tiles share the same top/height (CSS).
     private sealed record Module(string Label, string Href, string Left, string Width);
 
@@ -54,25 +42,4 @@ else
         new("Accounting & Compliance", "finance/ledgers",  "64.41", "12.26"),
         new("Administration",          "user-register",    "77.93", "12.26"),
     };
-
-    // Auth check runs after the first interactive render (never during prerender), so
-    // NavigateTo is a real client-side navigation rather than a prerender exception.
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender)
-        {
-            return;
-        }
-
-        var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-
-        if (authState.User.Identity?.IsAuthenticated != true)
-        {
-            Navigation.NavigateTo("/login");
-            return;
-        }
-
-        isReady = true;
-        StateHasChanged();
-    }
 }
