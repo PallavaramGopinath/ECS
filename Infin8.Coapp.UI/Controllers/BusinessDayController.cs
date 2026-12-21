@@ -57,17 +57,48 @@ namespace Infin8.Coapp.API.Controllers
             return Ok(currentDate);
         }
 
+        [Authorize(Roles = "Admin")]
+        [HttpGet("day-end/preview")]
+        [ResponseCache(NoStore=true)]
+        public async Task<ActionResult<DayEndPreview>> Preview()
+        {
+            var user=this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode) || user.UserId<=0 || user.YrId<=0) return Forbid();
+            try
+            {
+                return Ok(await _calendarHandler.PreviewCloseAsync(new DtoDayProcess {
+                    BrCode=user.BrCode, Created_By=user.UserId, YrId=user.YrId, ProcessDate=user.CurrentDate.Date }));
+            }
+            catch (InvalidOperationException ex) when (ex.InnerException==null && !ex.Message.Contains("password",StringComparison.OrdinalIgnoreCase))
+            {
+                return Conflict(new { errorMessage=ex.Message });
+            }
+        }
+
+        [Authorize(Roles = "Admin")]
+        [HttpGet("day-end/result/{day}")]
+        [ResponseCache(NoStore=true)]
+        public async Task<ActionResult<DayEndResult>> Result(DateOnly day)
+        {
+            var user=this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode) || user.UserId<=0) return Forbid();
+            var result=await _calendarHandler.CompletedAsync(user.BrCode,day);
+            return result==null ? NotFound() : Ok(result);
+        }
+
         [HttpPost]
         [Authorize(Roles = "Admin")]
         [Route("day-end")]
         public async Task<ActionResult<bool>> DayEndProcess([FromBody] DtoDayProcess dayProcess)
         {
             var user = this.GetUserInfoDto();
-            if (user.BrCode != dayProcess.BrCode || user.YrId != dayProcess.YrId ||
+            if (user.UserId<=0 || user.YrId<=0 || user.BrCode != dayProcess.BrCode || user.YrId != dayProcess.YrId ||
                 user.CurrentDate.Date != dayProcess.ProcessDate || string.IsNullOrEmpty(user.BrCode)) return Forbid();
             dayProcess.Created_By = user.UserId;
             dayProcess.Message = null;
+            dayProcess.Completion=null;
             var result = await _calendarHandler.DayEndProcess(dayProcess);
+            if (result && dayProcess.Completion!=null) return Ok(dayProcess.Completion);
             if (result && !string.IsNullOrEmpty(dayProcess.Message))
                 Response.Headers["X-Deposit-Warning"] = Uri.EscapeDataString(dayProcess.Message[..Math.Min(500, dayProcess.Message.Length)]);
             if(result )

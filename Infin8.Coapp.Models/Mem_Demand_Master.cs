@@ -8,6 +8,13 @@ namespace Infin8.Coapp.Models
     {
         [Key]
         public decimal Demand_Id { get; set; }
+        public string? Ecs41_Origin { get; set; }
+        public long? Ecs41_Version { get; set; }
+        public decimal? Ecs41_Replaces { get; set; }
+        public string? Ecs41_Reason { get; set; }
+        [Column(TypeName = "timestamp without time zone")]
+        public DateTime? Ecs41_Changed_At { get; set; }
+        public decimal? Ecs41_Changed_By { get; set; }
         public Nullable<System.DateTime> DemandDate { get; set; }
         public Nullable<System.DateTime> DemandCalculationDate { get; set; }
         public bool IsDemandUpdated { get; set; }

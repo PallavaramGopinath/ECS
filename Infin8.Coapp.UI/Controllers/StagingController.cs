@@ -239,9 +239,9 @@ namespace Infin8.Coapp.UI.Controllers
 
             var voucher = staging.Type?.Trim() switch
             {
-                "Member Transaction" => await _transactionsHandler.SaveTransaction(stagingId, "MTRN", userInfoDto.UserId, userInfoDto.YrId),
-                "Staff Transaction" => await _transactionsHandler.SaveTransaction(stagingId, "STRN", userInfoDto.UserId, userInfoDto.YrId),
-                "Account Transaction" => await _transactionsHandler.SaveAccountTransaction(stagingId, "ACTR", userInfoDto.UserId, userInfoDto.YrId),
+                "Member Transaction" => await _transactionsHandler.SaveTransaction(stagingId, "MTRN", userInfoDto.UserId, userInfoDto.YrId,userInfoDto.BrCode),
+                "Staff Transaction" => await _transactionsHandler.SaveTransaction(stagingId, "STRN", userInfoDto.UserId, userInfoDto.YrId,userInfoDto.BrCode),
+                "Account Transaction" => await _transactionsHandler.SaveAccountTransaction(stagingId, "ACTR", userInfoDto.UserId, userInfoDto.YrId,userInfoDto.BrCode),
                 _ => new DtoVoucher()
             };
             return voucher.Voc_Id > 0 ? Ok(voucher) : BadRequest(voucher.Message ?? "Failed to approve staging");

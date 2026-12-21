@@ -24,6 +24,8 @@
         public double FDIntAlreadyPaid { get; set; }
         public double FDIntCalculatedNow { get; set; }
         public DateTime? FDIntCalculatedDateNow { get; set; }
+        public bool DailyAccrual { get; set; }
+        public DateOnly? NextInterestDue { get; set; }
         public double FDIntPayable { get; set; }
         public double FDAmountRefund { get; set; }
         public double FDROIApplied { get; set; }

@@ -14,6 +14,8 @@ namespace Infin8.Coapp.Models
         public DateOnly? Recovery_Date { get; set; }
         public string? Demand_Type { get; set; }
         public Decimal Mem_Id { get; set; }
+        public long? Ecs41_Version { get; set; }
+        public decimal? Ecs41_Debtor_Total { get; set; }
 
         /// <summary>
         /// Loan

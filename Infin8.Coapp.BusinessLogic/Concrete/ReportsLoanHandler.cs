@@ -21,7 +21,13 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<List<rptLoanLedger>> GetLoanLedger(List<decimal> loanIdList, DateTime fromDate, DateTime toDate,string brCode)
         {
-            return await _unitOfWork.ReportsLoan.GetLoanLedger(loanIdList, fromDate, toDate, brCode);
+            var rows = await _unitOfWork.ReportsLoan.GetLoanLedger(loanIdList, fromDate, toDate, brCode);
+            var balances = await new EcsDepositInterestHandler(_unitOfWork)
+                .LoansAsync(brCode,DateOnly.FromDateTime(toDate),loanIdList.ToArray());
+            var byLoan = rows.ToLookup(x=>x.Loan_Id);
+            foreach(var group in balances.GroupBy(x=>x.Account))
+                if (byLoan[group.Key].LastOrDefault() is { } last) last.Interest=group.ToList();
+            return rows;
         }
         public async Task<byte[]> GetLoanOutstandingWithAgewise(string datasetName, DateTime toDate, int loanType,string brCode, FileStream reportStream, Dictionary<string, string> parameters)
         {
@@ -59,7 +65,21 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 dcbList = await _unitOfWork.ReportsLoan.GetLoanDCB(fromDate, toDate,brCode, loanType);
-                if (loanType == 1) return dcbList;
+                if (loanType == 1)
+                {
+                    var report=new EcsDepositInterestHandler(_unitOfWork);
+                    var ids=dcbList.Select(x=>x.Loan_Id).ToArray();
+                    var closing=await report.LoansAsync(brCode,DateOnly.FromDateTime(toDate),ids);
+                    if (closing.Count==0) return dcbList;
+                    var prior=fromDate.Date==DateTime.MinValue ? new List<InterestBalance>() :
+                        await report.LoansAsync(brCode,DateOnly.FromDateTime(fromDate).AddDays(-1),ids);
+                    var opening=prior.ToDictionary(x=>(x.Account,x.Head));
+                    var rows=dcbList.ToDictionary(x=>x.Loan_Id);
+                    foreach(var row in closing)
+                        if(rows.TryGetValue(row.Account,out var loan))
+                            EcsDepositInterestHandler.ApplyDue(loan,row,opening.GetValueOrDefault((row.Account,row.Head)));
+                    return dcbList;
+                }
                 foreach (var dcb in dcbList) 
                 {
                     _dueToAmt = 0;

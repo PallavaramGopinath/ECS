@@ -177,13 +177,14 @@ namespace Infin8.Coapp.Repository
                           }).ToListAsync();
         }
 
-        public async Task<List<EcsDemandRdRow>> GetOpenRdsAsync(string brCode, DateTime dueDate, decimal? memberId = null)
+        public async Task<List<EcsDemandRdRow>> GetOpenRdsAsync(string brCode, DateTime dueDate, decimal? memberId = null, DateTime? asOf = null)
         {
             var due = dueDate.Date;
+            var until=asOf?.Date.AddDays(1) ?? due;
             var rds = await (from m in CSISContext.TermDeposit_Master
                              join s in CSISContext.TermDeposit_Schemes on m.TDScheme_Id equals s.TDScheme_Id
                              where (memberId == null || m.Mem_Id == memberId) && s.TDSchemeType == "R" && m.Status == "D" && !m.TD_Delete && !m.AccountClosed && m.Voc_Status == "V"
-                                   && m.ValueDate <= due && m.BrCode == brCode && s.BrCode == brCode
+                                   && m.ValueDate <= (asOf ?? due) && m.BrCode == brCode && s.BrCode == brCode
                              select new EcsDemandRdRow
                              {
                                  TdId = m.TD_Id,
@@ -199,7 +200,7 @@ namespace Infin8.Coapp.Repository
             var ids = rds.Select(r => r.TdId).ToList();
             var sums = await (from t in CSISContext.TermDeposit_Trn
                               where ids.Contains(t.TD_Id) && !t.TD_Delete && t.Voc_Status == "V"
-                                    && t.Trn_Date < due && t.BrCode == brCode
+                                    && t.Trn_Date < until && t.BrCode == brCode
                               group t by t.TD_Id into g
                               select new
                               {
@@ -593,9 +594,8 @@ namespace Infin8.Coapp.Repository
         public async Task<DateTime?> GetOpenBusinessDayAsync(string brCode)
         {
             return await (from c in CSISContext.Business_Day
-                          where c.Calendar_Status == "N" && !c.Calendar_Delete && c.BrCode == brCode
-                          orderby c.Calendar_Id
-                          select (DateTime?)c.Calendar_Date).FirstOrDefaultAsync();
+                          where c.Calendar_Status == "B" && !c.Calendar_Delete && c.BrCode == brCode
+                          select (DateTime?)c.Calendar_Date).SingleOrDefaultAsync();
         }
 
         public async Task<bool> IsLastBusinessDayOfMonthAsync(DateTime date, string brCode)

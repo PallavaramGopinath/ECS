@@ -10,6 +10,7 @@ public class AnnualDepositSchedule
     public decimal Usr_Id { get; set; }
     public DateTime BusinessDate { get; set; }
     public string Payload { get; set; } = "";
+    public int? Ecs41_Schema_Version { get; set; }
 }
 
 [Table("ecs_td_rule")]

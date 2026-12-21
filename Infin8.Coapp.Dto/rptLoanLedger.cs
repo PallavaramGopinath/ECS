@@ -2,6 +2,8 @@
 {
     public class rptLoanLedger
     {
+        [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+        public List<InterestBalance>? Interest { get; set; }
         public decimal Trn_Id { get; set; }
         public decimal Mem_Id { get; set; }
         public string? MemberNo { get; set; }

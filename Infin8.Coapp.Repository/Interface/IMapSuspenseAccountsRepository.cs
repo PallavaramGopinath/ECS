@@ -14,7 +14,9 @@ namespace Infin8.Coapp.Repository
         Task<bool> EditMapSuspenseAccountsAsync(Map_SuspenseAccounts mapSuspensAccounts);
         Task<List<DropdownItem>> GetSuspenseLedgerItemsBySupenseTypeAsync(int suspenseType,string brCode);
         Task<List<Map_SuspenseAccounts>> GetSuspenseLedgerAsync(string brCode);
-        Task<bool> UpdateMapSuspenseAccountsAsync(List<Map_SuspenseAccounts> mapSuspensAccounts);
+        void ApplyMappingChanges(
+            IReadOnlyDictionary<decimal, Map_SuspenseAccounts> removed,
+            IReadOnlyDictionary<decimal, Map_SuspenseAccounts> added);
         Task<List<Map_SuspenseAccounts>> GetLedgerOnWhichInterestCalculate(string brCode);
     }
 }

@@ -89,7 +89,7 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
         result.Blockers.AddRange(data.Guarantees.Select(number => $"Loan {number}: resolve the member's outstanding guarantee first."));
 
         AddMemberBalances(result, data, map);
-        AddDeposits(result, data, map);
+        await AddDepositsAsync(result, data, map, branch);
         AddSavings(result, data, await Repository.GetSavingsAccountsAsync(member.mem_id, branch));
         await AddLoansAsync(result, branch, data.SecuredLoans);
         await AddTermDepositsAsync(result, branch, stagingId, map.FD_Excess_IntPaid_Id);
@@ -156,8 +156,15 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
         }
     }
 
-    private static void AddDeposits(MemberDepositPaymentVM result, MemberSettlementData data, Map_General map)
+    private async Task AddDepositsAsync(MemberDepositPaymentVM result, MemberSettlementData data, Map_General map, string branch)
     {
+        var asOf = DateOnly.FromDateTime(result.Date);
+        var daily = await work.DepositInterest.CutoverAsync(branch,asOf) != null;
+        var classifications=daily ? await work.DepositInterest.ActiveRulesAsync(branch,asOf) : EcsProductRules.Empty;
+        var streams = daily ? (await work.DepositInterest.StreamsAsync(branch,result.MemberId))
+            .Where(c => c.Product == "D").ToDictionary(c => c.Account_Id) : null;
+        var events = streams == null ? null : (await work.DepositInterest.EventsAsync(branch,
+            streams.Values.Select(c => c.Stream_Id).ToArray(),asOf)).ToLookup(e => e.Stream_Id);
         foreach (var group in data.DepositRows.GroupBy(t => t.Deposit_Id).OrderBy(g => g.Key))
         {
             var balance = Money(group.Sum(t => t.Receipt_Amount - t.Paid_Amount));
@@ -181,6 +188,8 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
 
             bool familyWelfare = group.Key == map.FamilyWelfareDepsitDM_Id;
             bool thrift = group.Key == map.ThriftDeposit_DMId;
+            if (daily && classifications.MemberExempt(branch,result.MemberId,group.Key,asOf,asOf,group,
+                data.Rates.Where(r=>r.Deposit_Id==group.Key),streams!.ContainsKey(group.Key))) continue;
             var rates = data.Rates.Where(r => r.Deposit_Id == group.Key)
                 .Select(r => new Rate(r.Wef!.Value.ToDateTime(TimeOnly.MinValue), (decimal)r.Interest_Rate)).ToList();
             var depositRate = (decimal)product.Percentage_Towards_Deposit;
@@ -200,7 +209,21 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
             var balances = group.Select(t => new BalanceChange(t.Trn_Date.Date, (decimal)t.Receipt_Amount - (decimal)t.Paid_Amount)).ToList();
             var last = group.Max(t => t.Interest_Calculated_Date);
             var fresh = 0m;
-            if (balance > 0 && (product.Interest_Led_id > 0 || thrift || familyWelfare || rates.Count > 0))
+            if (streams != null && (balance > 0 || booked > 0))
+            {
+                if (!streams.TryGetValue(group.Key,out var c))
+                    throw new EcsRecoveryException($"Missing reviewed member deposit coverage for {name}.");
+                EcsDepositInterestHandler.ValidateStream(c,asOf);
+                var rule = MemberDepositRule.Read(c,product.Interest_Calculation_Period);
+                var steps = EcsDailyDepositInterest.Member(rule,c,group,
+                    data.Rates.Where(r => r.Deposit_Id == group.Key),asOf).ToList();
+                var paid = group.Where(t => DateOnly.FromDateTime(t.Trn_Date) >= c.Opening_Date)
+                    .Sum(t => (decimal)t.Interest_Paid_Amount);
+                var pos = EcsDailyDepositInterest.MemberPosition(c,events![c.Stream_Id],asOf,paid,steps,true);
+                if (pos.Due != booked+pos.Fresh) throw new EcsRecoveryException($"Reconcile {name} before settlement.");
+                fresh = pos.Fresh;
+            }
+            else if (balance > 0 && (product.Interest_Led_id > 0 || thrift || familyWelfare || rates.Count > 0))
             {
                 fresh = Accrue(result, name, balances, rates, last, roundEachPeriodToRupees: thrift || familyWelfare);
             }

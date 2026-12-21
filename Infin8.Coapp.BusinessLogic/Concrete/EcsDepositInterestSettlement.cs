@@ -68,14 +68,27 @@ public sealed partial class EcsDepositInterestHandler
             fresh = earned - a.Calculated;
             boundary = day;
         }
+        decimal payable = a.Calculated + fresh - a.Paid;
+        DateOnly? next = null;
+        if (a.Daily)
+        {
+            var position = EcsDailyDepositInterest.Position(m,a.Scheme.TDSchemeType!,DateOnly.FromDateTime(day),
+                a.Calculated,a.Paid,kind == 8 && day < m.MaturityDate ? a.Calculated + fresh : null);
+            payable = position.Due;
+            fresh = position.Fresh;
+            boundary = position.Applied?.ToDateTime(TimeOnly.MinValue);
+            next = position.NextDue;
+            if (kind == 7 && payable < 0) throw new EcsRecoveryException("Reconcile previously paid interest.");
+        }
         return new FDDetailsVM {
+            DailyAccrual=a.Daily, NextInterestDue=next,
             FDId=m.TD_Id, FDNo=m.TD_No, FDSchemeId=m.TDScheme_Id, TDScheme_Name=a.Scheme.TDScheme_Name,
             TDH_Name=m.TDH_Name, TDH_Age=m.TDH_Age, FDValueDate=m.ValueDate, FDAmount=m.DepositAmount,
             FDPrdInMonths=m.PeriodInMonths, FDPrdInDays=m.PeriodInDays, FDIntPayableFrequency=m.InterestPayableFrequency,
             FDCompoundFrequency=m.CompoundFrequency, FDROI=m.RateOfInterest, FDIsDiscountRate=m.IsDiscountRate,
             FDMaturityAmount=m.MaturityAmount, FDMaturityDate=m.MaturityDate, FDIntAlreadyCalculated=(double)a.Calculated,
             FDIntAlreadyPaid=(double)a.Paid, FDIntAlreadyCalculatedDate=a.Applied, FDIntCalculatedNow=(double)fresh,
-            FDIntCalculatedDateNow=boundary, FDIntPayable=(double)(a.Calculated + fresh - a.Paid),
+            FDIntCalculatedDateNow=boundary, FDIntPayable=(double)payable,
             FDAmountRefund=kind == 7 ? 0 : m.DepositAmount, FDROIApplied=rate
         };
     }

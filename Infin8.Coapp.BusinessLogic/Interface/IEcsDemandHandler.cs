@@ -6,6 +6,9 @@ namespace Infin8.Coapp.BusinessLogic
     public interface IEcsDemandHandler
     {
         Task<EcsDemandStateVM> GetStateAsync(EcsUserContextVM ctx);
+        Task<List<SalaryListVM>> SalaryListsAsync(string branch);
+        Task<byte[]?> SalaryCopyAsync(string branch,decimal id,decimal office,long version,bool excel);
+        Task<EcsDemandResultVM> ConfirmDispatchAsync(SalaryDispatchVM request,EcsUserContextVM ctx);
         Task<List<EcsDemandMasterVM>> GetReportHistoryAsync(EcsUserContextVM ctx);
         /// <summary>Calculates in memory only; nothing is written.</summary>
         Task<EcsDemandSummaryVM> PreviewAsync(DateTime dueDate, EcsUserContextVM ctx);
@@ -29,7 +32,7 @@ namespace Infin8.Coapp.BusinessLogic
         Task<EcsDemandResultVM> RevokeExpiredDeletionAsync(decimal trnId, EcsUserContextVM ctx);
 
         /// <summary>
-        /// Day End step 7: on the last business day of the month, calculates and saves (does not post) the next
+        /// Day End step 7: on the last business day of the month, calculates and posts the next
         /// demand for an ECS branch. Runs inside Day End's transaction and saves its rows; returns what it did, or
         /// null when it had nothing to do. Throws on failure so Day End rolls back.
         /// </summary>

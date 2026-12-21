@@ -58,6 +58,7 @@ namespace Infin8.Coapp.Repository
         public async Task<CalendarYearVM> CreateCalendarYearAsync(string brCode, DateTime fromDate, decimal createdBy)
         {
             await using var transaction = await CSISContext.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            await new MemberDepositPaymentRepository(CSISContext).LockAsync(brCode);
             var state = await GetCalendarYearAsync(brCode, fromDate);
             if (state.YrId == null || state.ExistingDays != 0)
                 return state;
@@ -112,6 +113,19 @@ namespace Infin8.Coapp.Repository
         }
         public async Task<int> UpdateCalendarStatus(DateTime currentDate, string brCode, string newStatus)
         {
+            if (newStatus=="B" && await CSISContext.Ecs41Cutover.AnyAsync(c=>c.BrCode==brCode && c.Enabled))
+            {
+                await using var tx=await CSISContext.Database.BeginTransactionAsync();
+                await new MemberDepositPaymentRepository(CSISContext).LockAsync(brCode);
+                if (await CSISContext.Business_Day.AnyAsync(c=>c.BrCode==brCode && !c.Calendar_Delete && c.Calendar_Status=="B") ||
+                    await CSISContext.EcsDayEndSummary.AnyAsync(s=>s.BrCode==brCode && s.BusinessDate==DateOnly.FromDateTime(currentDate)))
+                    return 0;
+                var changed=await CSISContext.Business_Day.Where(c=>c.BrCode==brCode && !c.Calendar_Delete &&
+                    c.Calendar_Date==currentDate && c.Calendar_Status=="N").ExecuteUpdateAsync(u=>u.SetProperty(c=>c.Calendar_Status,"B"));
+                if (changed!=1) return 0;
+                await tx.CommitAsync();
+                return changed;
+            }
             return await CSISContext.Business_Day
                 .Where(b => b.Calendar_Date == currentDate && b.BrCode == brCode)
                 .ExecuteUpdateAsync(b => b.SetProperty(x => x.Calendar_Status, newStatus));

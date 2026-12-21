@@ -6,9 +6,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Infin8.Coapp.Repository;
 
 public record DepositBook(List<TermDeposit_Master> Accounts, Dictionary<long,TermDeposit_Schemes> Schemes,
-    ILookup<decimal,TermDeposit_Trn> Rows, Dictionary<decimal,DepositContractRule> Rules, HashSet<decimal> Ledgers);
+    ILookup<decimal,TermDeposit_Trn> Rows, Dictionary<decimal,DepositContractRule> Rules, HashSet<decimal> Ledgers)
+{
+    public DateOnly? Cutover { get; init; }
+    public HashSet<decimal> DailyIds { get; init; } = [];
+}
 
-public sealed class EcsDepositInterestRepository(CSISContext db)
+public sealed partial class EcsDepositInterestRepository(CSISContext context) : EcsInterestPostingRepository(context)
 {
     public async Task<DepositBook> ReadAsync(string branch, DateTime day, decimal[]? ids = null, bool historical = false)
     {
@@ -22,7 +26,14 @@ public sealed class EcsDepositInterestRepository(CSISContext db)
             && !x.TD_Delete && x.Voc_Status == "V" && x.Trn_Date <= day).ToListAsync();
         var rules = await db.Set<DepositContractRule>().AsNoTracking().Where(x => x.BrCode == branch &&
             keys.Contains(x.TD_Id)).ToDictionaryAsync(x => x.TD_Id);
-        return new(accounts, schemes, rows.ToLookup(x => x.TD_Id), rules, await LedgersAsync(branch));
+        var cutover = await CutoverAsync(branch,DateOnly.FromDateTime(day));
+        var interestIds = rows.Where(t => t.InterestCalculatedAmount != 0).Select(t => t.TDTrn_Id).ToArray();
+        var daily = cutover == null ? new HashSet<decimal>() : await db.EcsInterestEvent.AsNoTracking()
+            .Where(e => e.BrCode == branch && e.Ledger_Type == "termdeposit_trn" && e.Ledger_Id != null
+                && interestIds.Contains(e.Ledger_Id.Value) && e.Head == "ordinary" && e.Source == "day_end" && e.BusinessDate <= DateOnly.FromDateTime(day))
+            .Select(e => e.Ledger_Id!.Value).ToHashSetAsync();
+        return new(accounts, schemes, rows.ToLookup(x => x.TD_Id), rules, await LedgersAsync(branch))
+            { Cutover=cutover, DailyIds=daily };
     }
 
     public Task<HashSet<decimal>> LedgersAsync(string branch) =>

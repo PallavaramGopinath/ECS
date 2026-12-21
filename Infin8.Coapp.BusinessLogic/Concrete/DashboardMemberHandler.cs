@@ -52,7 +52,9 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<LoanLedgerVM> GetLoanLedger(decimal loanId, DateTime fromDate, DateTime toDate, string brCode)
         {
-            return await _unitOfWork.DashboardMember.GetLoanLedger(loanId, fromDate, toDate, brCode);
+            var ledger = await _unitOfWork.DashboardMember.GetLoanLedger(loanId, fromDate, toDate, brCode);
+            if (ledger != null) ledger.Interest = await new EcsDepositInterestHandler(_unitOfWork).LoansAsync(brCode,DateOnly.FromDateTime(toDate),[loanId]);
+            return ledger!;
         }
 
         public async Task<LoanTransactionVM> GetLoanOBOnLoanId(decimal LoanId, DateTime FromDate, string brCode)
@@ -82,7 +84,9 @@ namespace Infin8.Coapp.BusinessLogic
 
         public async Task<TDLedgerVM> GetTDLedgerVM(decimal TDId, DateTime FromDate, DateTime ToDate, string brCode)
         {
-            return await _unitOfWork.DashboardMember.GetTDLedgerVM(TDId, FromDate, ToDate, brCode);
+            var ledger = await _unitOfWork.DashboardMember.GetTDLedgerVM(TDId, FromDate, ToDate, brCode);
+            if (ledger != null) ledger.Interest = await new EcsDepositInterestHandler(_unitOfWork).DepositEnquiryAsync(brCode,ToDate,TDId,null);
+            return ledger!;
         }
     }
 }

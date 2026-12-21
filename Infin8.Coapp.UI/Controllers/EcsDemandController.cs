@@ -83,6 +83,31 @@ namespace Infin8.Coapp.API.Controllers
         [HttpGet("State")]
         public Task<ActionResult> State() => Run(ctx => _demandHandler.GetStateAsync(ctx));
 
+        [Authorize(Roles="Admin,Maker,Checker")]
+        [ResponseCache(NoStore=true)]
+        [HttpGet("SalaryLists")]
+        public Task<ActionResult> SalaryLists() => Run(ctx=>_demandHandler.SalaryListsAsync(ctx.BrCode));
+
+        [Authorize(Roles="Admin,Maker,Checker")]
+        [ResponseCache(NoStore=true)]
+        [HttpGet("SalaryLists/{id:decimal}/{office:decimal}/{version:long}/{format}")]
+        public async Task<ActionResult> SalaryCopy(decimal id,decimal office,long version,string format)
+        {
+            var ctx=UserContext();
+            if (!await IsEcsAsync(ctx.BrCode)) return NotEcs();
+            if (format is not ("html" or "xlsx")) return BadRequest();
+            var copy=await _demandHandler.SalaryCopyAsync(ctx.BrCode,id,office,version,format=="xlsx");
+            if (copy==null) return NotFound();
+            Response.Headers["X-Content-Type-Options"]="nosniff";
+            return File(copy,format=="xlsx" ? Infin8.Coapp.Utility.SingleSheetWorkbook.ContentType : "text/html; charset=utf-8");
+        }
+
+        [Authorize(Roles="Admin,Maker,Checker")]
+        [HttpPost("SalaryLists/dispatch")]
+        public Task<ActionResult> Dispatch([FromBody] SalaryDispatchVM request) =>
+            Run(ctx=>_demandHandler.ConfirmDispatchAsync(request,ctx));
+
+        [Authorize(Roles="Admin,Maker,Checker")]
         [HttpGet("ReportHistory")]
         public Task<ActionResult> ReportHistory() => Run(ctx => _demandHandler.GetReportHistoryAsync(ctx));
 

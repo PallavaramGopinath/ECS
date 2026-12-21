@@ -41,19 +41,12 @@ namespace Infin8.Coapp.UI.Controllers
             return Ok(mapGeneral);
         }
 
-        [HttpGet]
-        [Route("GetMapSuspenseAccounts/{brCode}")]
+        [HttpGet("GetMapSuspenseAccounts/{brCode}")]
+        [Authorize(Roles = "Admin")]
         public async Task<ActionResult<List<Map_SuspenseAccounts>>> GetMapSuspenseAccounts(string brCode)
         {
-            List<Map_SuspenseAccounts> mapSusenseAccounts = new List<Map_SuspenseAccounts>();
-
-            var result = await _mapSuspenseAccountsHandler.GetSuspenseLedgerAsync(brCode);
-
-            if (result != null && result!.Any())
-            {
-                mapSusenseAccounts = result.ToList();
-            }
-            return Ok(mapSusenseAccounts);
+            if (User.FindFirst("BrCode")?.Value != brCode) return Forbid();
+            return Ok(await _mapSuspenseAccountsHandler.GetSuspenseLedgerAsync(brCode));
         }
 
         [HttpGet]
@@ -96,18 +89,23 @@ namespace Infin8.Coapp.UI.Controllers
             return NoContent();
         }
 
-        [HttpPost]
-        [Route("UpdateMapSuspenseAccounts")]
-        public async Task<ActionResult<List<Map_SuspenseAccounts>>> UpdateMapSuspenseAccounts([FromBody] List<Map_SuspenseAccounts> susAccouontList)
+        [HttpPost("UpdateMapSuspenseAccounts")]
+        [Authorize(Roles = "Admin")]
+        public async Task<ActionResult<List<Map_SuspenseAccounts>>> UpdateMapSuspenseAccounts(
+            [FromBody] List<SuspenseMappingChange> changes)
         {
-            var result = await _mapSuspenseAccountsHandler.UpdateMapSuspenseAccountsAsync(susAccouontList);
-            if (result == true)
-                return Ok(susAccouontList);
-            else
+            var brCode = User.FindFirst("BrCode")?.Value;
+            if (string.IsNullOrWhiteSpace(brCode)) return Forbid();
+            if (changes.Count == 0) return BadRequest("No mapping changes to save.");
+            try
             {
-                List<Map_SuspenseAccounts> nullAccounts = new();
-                return Ok(nullAccounts);
+                await _mapSuspenseAccountsHandler.UpdateMapSuspenseAccountsAsync(brCode, changes);
             }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(ex.Message);
+            }
+            return Ok(await _mapSuspenseAccountsHandler.GetSuspenseLedgerAsync(brCode));
         }
 
         [HttpGet]

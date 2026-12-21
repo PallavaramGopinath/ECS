@@ -92,9 +92,15 @@ namespace Infin8.Coapp.BusinessLogic
                     break;
 
                 case "S":
-                    l.Debtor_Arrear2 = 0;
-                    l.Debtor_Current2 = R(Math.Max(0, input.DueTo ?? 0));
-                    l.Debtor_Total2 = l.Debtor_Current2;
+                    var available = R(Math.Max(0, input.DueTo ?? 0));
+                    if (l.Ecs41_Debtor_Total is decimal requested)
+                    {
+                        available = Math.Min(available,(double)requested);
+                        l.Debtor_Arrear2 = Math.Min(l.Debtor_Arrear,available);
+                    }
+                    else l.Debtor_Arrear2 = 0;
+                    l.Debtor_Current2 = R(available-l.Debtor_Arrear2);
+                    l.Debtor_Total2 = available;
                     break;
 
                 case "R":
@@ -250,6 +256,8 @@ namespace Infin8.Coapp.BusinessLogic
                         bool anyLedger = p.LedId == 0 || p.LedId == zeroId;
                         foreach (var l in live.Where(l => l.Demand_Type == "S" && (anyLedger || l.Debtor_Led_Id == p.LedId)))
                         {
+                            if (l.Ecs41_Debtor_Total.HasValue && (l.Debtor_Arrear_Collection>0 || l.Debtor_Current_Collection>0))
+                                continue; // A ledger-specific and a wildcard priority may both match.
                             l.Debtor_Arrear_Collection = Take(ref rem, l.Debtor_Arrear2);
                             l.Debtor_Current_Collection = Take(ref rem, l.Debtor_Current2);
                         }

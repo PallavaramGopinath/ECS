@@ -10,7 +10,7 @@ namespace API.Controllers;
 [ApiController]
 [Authorize(Roles = "Admin,Maker,Checker")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public class DashboardController(IDashboardMemberHandler dashboard) : Controller
+public class DashboardController(IDashboardMemberHandler dashboard, EcsDepositInterestHandler interest) : Controller
 {
     private string Branch => User.FindFirst("BrCode")?.Value ?? "";
 
@@ -38,7 +38,8 @@ public class DashboardController(IDashboardMemberHandler dashboard) : Controller
         if (member.Mem_Id == 0) return NotFound();
         return new MemberPortfolio(member, dashboard.DashboardAccounts(id, fromDate.Date, toDate.Date, Branch),
             await dashboard.GetMemberDashBoardLoans(id, fromDate.Date, toDate.Date, Branch),
-            await dashboard.GetMemberDashBoardTDs(id, fromDate.Date, toDate.Date, Branch));
+            await dashboard.GetMemberDashBoardTDs(id, fromDate.Date, toDate.Date, Branch))
+            { MemberInterest=await interest.DepositEnquiryAsync(Branch,toDate,null,id) };
     }
 
     [HttpGet("~/api/Member/Dashboard/{id:decimal}/{fromDate}/{toDate}/{brCode}")]

@@ -1,0 +1,154 @@
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.Utility
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<div class="report-controls card card-body mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h5 class="mb-0">Preliminary salary demand</h5>
+        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@busy" @onclick="Refresh">Refresh</button>
+    </div>
+    @if (copies.Count>0)
+    {
+        <div class="row g-3 align-items-end mt-0">
+            <div class="col-lg-5">
+                <label for="salaryCopy" class="form-label">Calculation and pay office</label>
+                <select id="salaryCopy" class="form-select" @bind="selection" @bind:after="LoadCopy" disabled="@busy">
+                    @foreach (var item in copies)
+                    {
+                        <option value="@Key(item)">@item.DueDate.ToString("dd-MM-yyyy") · #@item.DemandId v@(item.Version) · @item.OfficeName (@item.OfficeId) @(item.Historical?"· Historical":"")</option>
+                    }
+                </select>
+            </div>
+            <div class="col-auto d-flex gap-2">
+                <button type="button" class="btn btn-primary" disabled="@(busy || !frameReady)" @onclick="Print">Print / Save PDF</button>
+                <button type="button" class="btn btn-outline-primary" disabled="@(busy || document==null)" @onclick="Excel">Download Excel</button>
+            </div>
+        </div>
+        @if (Selected is { } copy)
+        {
+            <div class="mt-3">
+                <strong>@copy.Members @(copy.Members==1?"member":"members") · ₹@copy.Total.ToString("N2") for deduction</strong>
+                <span class="ms-2 text-muted">₹@copy.Excluded.ToString("N2") excluded</span>
+                @if (copy.Historical)
+                {
+                    <span class="badge bg-secondary ms-2">Historical · reprint only</span>
+                }
+                <div class="small text-muted">Generated @copy.GeneratedAt.ToString("dd MMM yyyy HH:mm") UTC by @copy.GeneratedBy</div>
+            </div>
+            @if (copy.DispatchedAt is DateTime sent)
+            {
+                <div class="mt-2 text-break"><span class="badge bg-success">Dispatch confirmed</span> @sent.ToString("dd MMM yyyy HH:mm") UTC by @copy.DispatchedBy · @copy.Evidence</div>
+            }
+            else
+            {
+                <div class="mt-2"><span class="badge bg-secondary">Generated · dispatch unconfirmed</span></div>
+                @if (!copy.Historical)
+                {
+                    <details class="mt-2">
+                        <summary>Record an existing dispatch</summary>
+                        <p class="small mt-2">Use this after sending the list to the pay office. Recording a reference does not send the list.</p>
+                        <label for="dispatchRef" class="form-label">Dispatch reference or evidence</label>
+                        <div class="input-group">
+                            <input id="dispatchRef" class="form-control" maxlength="500" disabled="@busy" @bind="evidence" @bind:event="oninput" />
+                            <button type="button" class="btn btn-outline-primary" disabled="@(busy || document==null || string.IsNullOrWhiteSpace(evidence))" @onclick="Dispatch">Confirm dispatch</button>
+                        </div>
+                    </details>
+                }
+            }
+        }
+    }
+    else if (!busy && error==null)
+    {
+        <p class="mt-3 mb-0">No saved office copies for this selection.</p>
+    }
+    @if (busy) { <p role="status" class="mt-2">Loading salary list…</p> }
+    @if (error!=null) { <p class="text-danger mt-2" role="alert">@error</p> }
+</div>
+@if (document!=null)
+{
+    <iframe @key="selection" @ref="frame" title="Saved pay-office salary list" srcdoc="@document"
+            sandbox="allow-same-origin allow-modals" @onload="FrameLoaded"
+            style="width:100%;height:68vh;border:1px solid #ccd5dc;background:white"></iframe>
+}
+
+@code {
+    [Parameter] public decimal? DemandId {get; set;}
+    private const string Api="api/ecsdemand/SalaryLists";
+    private List<SalaryListVM> copies=[];
+    private string selection="",evidence="";
+    private string? document,error;
+    private ElementReference frame;
+    private bool busy,frameReady;
+    private static string Key(SalaryListVM x)=>$"{x.DemandId}/{x.OfficeId}/{x.Version}";
+    private SalaryListVM? Selected=>copies.FirstOrDefault(x=>Key(x)==selection);
+    private void FrameLoaded()=>frameReady=true;
+
+    protected override Task OnInitializedAsync()=>Refresh();
+
+    private async Task Refresh()
+    {
+        busy=true;
+        error=null;
+        document=null;
+        frameReady=false;
+        try
+        {
+            var all=await Http.GetFromJsonAsync<List<SalaryListVM>>(Api) ?? [];
+            copies=all.Where(x=>DemandId==null || x.DemandId==DemandId).ToList();
+            if (Selected==null) selection=copies.Count==0 ? "" : Key(copies[0]);
+            await LoadCopy();
+        }
+        catch { error="Could not load salary list history. Refresh to retry."; }
+        finally { busy=false; }
+    }
+
+    private async Task LoadCopy()
+    {
+        frameReady=false;
+        document=error=null;
+        evidence="";
+        if (Selected==null) return;
+        busy=true;
+        try { document=await Http.GetStringAsync($"{Api}/{selection}/html"); }
+        catch { error="The archived copy could not be opened. Refresh to retry."; }
+        finally { busy=false; }
+    }
+
+    private async Task Print()
+    {
+        try
+        {
+            await using var module=await JS.InvokeAsync<IJSObjectReference>("import","./js/demandReportExcel.js");
+            await module.InvokeVoidAsync("printSalaryCopy",frame);
+        }
+        catch { error="Could not print the saved list. Reopen the copy and retry."; }
+    }
+
+    private async Task Excel()
+    {
+        if (Selected is not { } item || busy) return;
+        busy=true;
+        try
+        {
+            var bytes=await Http.GetByteArrayAsync($"{Api}/{selection}/xlsx");
+            await JS.InvokeVoidAsync("saveAsFile",$"Salary-{item.DemandId}-{item.OfficeId}-v{item.Version}.xlsx",bytes,SingleSheetWorkbook.ContentType);
+        }
+        catch { error="The saved Excel file could not be downloaded."; }
+        finally { busy=false; }
+    }
+
+    private async Task Dispatch()
+    {
+        if (Selected is not {Historical:false,DispatchedAt:null} item || busy || string.IsNullOrWhiteSpace(evidence)) return;
+        busy=true;
+        try
+        {
+            using var response=await Http.PostAsJsonAsync(Api+"/dispatch",new SalaryDispatchVM(item.DemandId,item.OfficeId,item.Version,evidence));
+            if (!response.IsSuccessStatusCode) { error="Could not confirm this dispatch. Refresh and check the selected version."; return; }
+            await Refresh();
+        }
+        catch { error="Dispatch status unknown. Refresh to check the recorded evidence."; }
+        finally { busy=false; }
+    }
+}

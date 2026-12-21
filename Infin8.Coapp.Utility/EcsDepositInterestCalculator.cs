@@ -76,6 +76,11 @@ public sealed class EcsDepositInterestCalculator(TermDeposit_Master account, str
 
     public static decimal Cumulative(decimal principal, decimal rate, DateTime start, DateTime end, int c, bool legacy)
     {
+        return Round(CumulativeExact(principal,rate,start,end,c,legacy));
+    }
+
+    public static decimal CumulativeExact(decimal principal, decimal rate, DateTime start, DateTime end, int c, bool legacy)
+    {
         if (end.Date <= start.Date) return 0;
         var balance = principal;
         var last = start.Date;
@@ -87,6 +92,6 @@ public sealed class EcsDepositInterestCalculator(TermDeposit_Master account, str
             for (int i = 0; i < periods; i++) balance *= 1 + rate * c / 1200m;
             last = EcsRdReceiptAppropriator.AddMonthsKeepEnd(start.Date, periods * c);
         }
-        return Round(balance - principal + balance * rate * (end.Date - last).Days / 36500m);
+        return balance - principal + balance * rate * (end.Date - last).Days / 36500m;
     }
 }

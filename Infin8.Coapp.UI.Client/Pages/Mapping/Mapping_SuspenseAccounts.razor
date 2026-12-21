@@ -53,526 +53,240 @@
     </div>
 </div>
 
-<EditForm Model="@suspenseAccounts" method="post" OnValidSubmit="@HandleValidSubmit">
-    <DataAnnotationsValidator />
-    <ValidationSummary class="text-danger" />
-
-    <!-- Step 1: Member Suspense Debtor-->
-    @if (currentStep == 1)
+@if (error != null)
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}
+@if (!loaded)
+{
+    @if (error == null)
     {
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-white py-3">
-                <h5 class="mb-0">
-                    <i class="bi bi-info-circle me-2 text-primary"></i>Member Suspense Debtor - Mapping
-                </h5>
-            </div>
-            <div class="card-body">
-                <div class="row g-4">
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            <InputSelect class="form-select" id="memDueTo" @bind-Value="memberDueTo.Led_Id">
-                                <option value="">Select Category</option>
-                                @foreach (var ledger in memberDueToLedgers)
-                                {
-                                    <option value="@ledger.Led_Id">@ledger.Led_Name </option>
-                                }
-                            </InputSelect>
-                            <label for="memDueTo">Select Member Suspense Due To Ledger</label>
-                            <ValidationMessage For="@(() => memberDueTo.Led_Id)" />
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <button type="button" class="btn btn-secondary" @onclick="AddMemberDueTo">
-                            <i class="bi bi-plus-circle me-2"></i>Add
-                        </button>
-                    </div>
-                </div>
-
-                <div class="row g-4">
-                    @if (memberDueToList != null && memberDueToList.Any())
-                    {
-                        <div class="table-responsive">
-                            <table class="table table-hover align-middle">
-                                <thead class="table-light">
-                                    <tr>
-                                        <th>Ledger Id</th>
-                                        <th>Ledger Name</th>
-                                        <th>Suspense Type</th>
-                                        <th>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var led in memberDueToList)
-                                    {
-                                        <tr>
-                                            <td><span class="badge bg-primary ms-2">@led.Led_Id</span></td>
-                                            <td>@led.Led_Name</td>
-                                            <td><span class="badge bg-info ms-2">1 - Member Suspense Debtor</span></td>
-                                            <td>
-                                                <button class="btn btn-sm btn-outline-danger"
-                                                        @onclick="() => DeleteMemberDueto(led.Led_Id)"
-                                                        title="Delete">
-                                                    <i class="bi bi-trash"></i>
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
-                    }
-                </div>
-            </div>
-        </div>
+        <p>Loading suspense accounts…</p>
     }
+    return;
+}
 
-    <!-- Step 2: Member Suspenes Creditor -->
-    @if (currentStep == 2)
-    {
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-white py-3">
-                <h5 class="mb-0">
-                    <i class="bi bi-sliders2 me-2 text-primary"></i>Member Suspense Creditor - Mapping
-                </h5>
-            </div>
-            <div class="card-body">
-                <div class="row g-4">
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            <InputSelect class="form-select" id="memDueBy" @bind-Value="memberDueBy.Led_Id">
-                                <option value="">Select Category</option>
-                                @foreach (var ledger in memberDueByLedgers)
-                                {
-                                    <option value="@ledger.Led_Id">@ledger.Led_Name </option>
-                                }
-                            </InputSelect>
-                            <label for="memDueBy">Select Member Suspense Due By Ledger</label>
-                            <ValidationMessage For="@(() => memberDueBy.Led_Id)" />
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <button type="button" class="btn btn-secondary" @onclick="AddMemberDueBy">
-                            <i class="bi bi-plus-circle me-2"></i>Add
-                        </button>
-                    </div>
-                </div>
-                <div class="row g-4">
-                    @if (memberDueByList != null && memberDueByList.Any())
-                    {
-                        <div class="table-responsive">
-                            <table class="table table-hover align-middle">
-                                <thead class="table-light">
-                                    <tr>
-                                        <th>Ledger Id</th>
-                                        <th>Ledger Name</th>
-                                        <th>Suspense Type</th>
-                                        <th>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var led in memberDueByList)
-                                    {
-                                        <tr>
-                                            <td><span class="badge bg-primary ms-2">@led.Led_Id</span></td>
-                                            <td>@led.Led_Name</td>
-                                            <td><span class="badge bg-info ms-2">2 - Member Suspense Creditor</span></td>
-                                            <td>
-                                                <button class="btn btn-sm btn-outline-danger"
-                                                        @onclick="() => DeleteMemberDueby(led.Led_Id)"
-                                                        title="Delete">
-                                                    <i class="bi bi-trash"></i>
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
-                    }
-                </div>
-            </div>
-        </div>
-    }
-
-    <!-- Step 3: Staff Suspense Debtor -->
-    @if (currentStep == 3)
-    {
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-white py-3">
-                <h5 class="mb-0">
-                    <i class="bi bi-sliders2 me-2 text-primary"></i>Staff Suspense Debtor - Mapping
-                </h5>
-            </div>
-            <div class="card-body">
-                <div class="card bg-light border-0">
-                    <div class="row g-4">
-                        <div class="col-md-6">
-                            <div class="form-floating">
-                                <InputSelect class="form-select" id="staffDueTo" @bind-Value="staffDueTo.Led_Id">
-                                    <option value="0">--Select Ledger--</option>
-                                    @foreach (var account in staffDueToList)
-                                    {
-                                        <option value="@account.Led_Id">@account.Led_Name</option>
-                                    }
-                                </InputSelect>
-                                <label for="staffDueTo">Select Staff Due to Ledger</label>
-                                <ValidationMessage For="@(() => staffDueTo.Led_Id)" />
-                            </div>
-                        </div>
-                        <div class="col-md-3">
-                            <button type="button" class="btn btn-secondary" @onclick="AddStaffDueTo">
-                                <i class="bi bi-plus-circle me-2"></i>Add
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="row g-4">
-                        @if (staffDueToList != null && staffDueToList.Any())
-                        {
-                            <div class="table-responsive">
-                                <table class="table table-hover align-middle">
-                                    <thead class="table-light">
-                                        <tr>
-                                            <th>Ledger Id</th>
-                                            <th>Ledger Name</th>
-                                            <th>Suspense Type</th>
-                                            <th>Actions</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach (var led in staffDueToList)
-                                        {
-                                            <tr>
-                                                <td><span class="badge bg-primary ms-2">@led.Led_Id</span></td>
-                                                <td>@led.Led_Name</td>
-                                                <td><span class="badge bg-info ms-2">5 - Staff Suspense Debtor</span></td>
-                                                <td>
-                                                    <button class="btn btn-sm btn-outline-danger"
-                                                            @onclick="() => DeleteStaffDueto(led.Led_Id)"
-                                                            title="Delete">
-                                                        <i class="bi bi-trash"></i>
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        }
-                                    </tbody>
-                                </table>
-                            </div>
-                        }
-                    </div>
-                </div>
-            </div>
-        </div>
-    }
-
-    <!-- Step 4: Staff Suspenes Creditor -->
-    @if (currentStep == 4)
-    {
-        <div class="card border-0 shadow-sm">
-            <div class="card-header bg-white py-3">
-                <h5 class="mb-0">
-                    <i class="bi bi-check2-circle me-2 text-primary"></i>Staff Suspense Creditor - Mapping
-                </h5>
-            </div>
-            <div class="card-body">
-                <div class="row">
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            <InputSelect class="form-select" id="staffDueBy" @bind-Value="staffDueBy.Led_Id">
-                                <option value="">Select Category</option>
-                                @foreach (var ledger in staffDueByLedgers)
-                                {
-                                    <option value="@ledger.Led_Id">@ledger.Led_Name </option>
-                                }
-                            </InputSelect>
-                            <label for="staffDueBy">Select Staff Suspense Due By Ledger</label>
-                            <ValidationMessage For="@(() => staffDueBy.Led_Id)" />
-                        </div>
-                    </div>
-                    <div class="col-md-3">
-                        <button type="button" class="btn btn-secondary" @onclick="AddStaffDueBy">
-                            <i class="bi bi-plus-circle me-2"></i>Add
-                        </button>
-                    </div>
-                </div>
-
-                <div class="row g-4">
-                    @if (staffDueByList != null && staffDueByList.Any())
-                    {
-                        <div class="table-responsive">
-                            <table class="table table-hover align-middle">
-                                <thead class="table-light">
-                                    <tr>
-                                        <th>Ledger Id</th>
-                                        <th>Ledger Name</th>
-                                        <th>Suspense Type</th>
-                                        <th>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach (var led in staffDueByList)
-                                    {
-                                        <tr>
-                                            <td><span class="badge bg-primary ms-2">@led.Led_Id</span></td>
-                                            <td>@led.Led_Name</td>
-                                            <td><span class="badge bg-info ms-2">6 - Staff Suspense Creditor</span></td>
-                                            <td>
-                                                <button class="btn btn-sm btn-outline-danger"
-                                                        @onclick="() => DeleteStaffDueby(led.Led_Id)"
-                                                        title="Delete">
-                                                    <i class="bi bi-trash"></i>
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
-                    }
-                </div>
-            </div>
-        </div>
-    }
-
-    <!-- Navigation Buttons -->
-    <div class="d-flex justify-content-between mt-4">
-        <div>
-            @if (currentStep > 1)
-            {
-                <button type="button" class="btn btn-secondary" @onclick="PreviousStep">
-                    <i class="bi bi-arrow-left me-2"></i>Previous
-                </button>
-            }
-        </div>
-        <div class="d-flex gap-2">
-            @if (currentStep < 4)
-            {
-                <button type="button" class="btn btn-primary" @onclick="NextStep">
-                    Next <i class="bi bi-arrow-right ms-2"></i>
-                </button>
-            }
-            else
-            {
-                <button type="submit" class="btn btn-success">
-                    <i class="bi bi-check-circle me-2"></i>
-                    Submit
-                </button>
-            }
-        </div>
+<div class="card border-0 shadow-sm">
+    <div class="card-header bg-white py-3">
+        <h5 class="mb-0">
+            <i class="bi bi-sliders2 me-2 text-primary"></i>@Step.Name - Mapping
+        </h5>
     </div>
+    <div class="card-body">
+        <div class="row g-3 align-items-center mb-3">
+            <div class="col-md-6">
+                <div class="form-floating">
+                    <select class="form-select" id="suspenseLedger" @bind="selectedId" disabled="@saving">
+                        <option value="">Select a ledger</option>
+                        @foreach (var ledger in AvailableLedgers())
+                        {
+                            <option @key="ledger.Led_Id" value="@ledger.Led_Id">@ledger.Led_Name</option>
+                        }
+                    </select>
+                    <label for="suspenseLedger">@(editing == null ? Step.Name + " Ledger" : "Replacement ledger")</label>
+                </div>
+            </div>
+            <div class="col-md-6 d-flex gap-2">
+                <button type="button" class="btn btn-secondary" @onclick="ApplyLedger"
+                        disabled="@(saving || selectedId == null || selectedId == editing?.LedgerId)">
+                    @if (editing == null)
+                    {
+                        <i class="bi bi-plus-circle me-2"></i><span>Add</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-check-lg me-2"></i><span>Update</span>
+                    }
+                </button>
+                @if (editing != null)
+                {
+                    <button type="button" class="btn btn-secondary" @onclick="ResetSelection">Cancel</button>
+                }
+            </div>
+        </div>
 
-</EditForm>
+        @if (CurrentRows.Any())
+        {
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Ledger Id</th>
+                            <th>Ledger Name</th>
+                            <th>Suspense Type</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in CurrentRows)
+                        {
+                            <tr @key="row" class="@(editing == row ? "table-active" : null)">
+                                <td><span class="badge bg-primary ms-2">@row.LedgerId</span></td>
+                                <td>@row.Name</td>
+                                <td><span class="badge bg-info ms-2">@Step.Type - @Step.Name</span></td>
+                                <td>
+                                    <button type="button" class="btn btn-sm btn-outline-primary me-2"
+                                            disabled="@(saving || editing != null)" @onclick="() => Modify(row)">
+                                        <i class="bi bi-pencil me-1"></i>Modify
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger"
+                                            disabled="@(saving || editing != null)" @onclick="() => Delete(row)">
+                                        <i class="bi bi-trash me-1"></i>Delete
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (HasChanges)
+        {
+            <small class="text-muted">Changes are pending. Use Submit on the last step to save them.</small>
+        }
+    </div>
+</div>
+
+<div class="d-flex justify-content-between mt-4">
+    <div>
+        @if (currentStep > 1)
+        {
+            <button type="button" class="btn btn-secondary" disabled="@SelectionPending" @onclick="() => currentStep--">
+                <i class="bi bi-arrow-left me-2"></i>Previous
+            </button>
+        }
+    </div>
+    @if (currentStep < Steps.Length)
+    {
+        <button type="button" class="btn btn-primary" disabled="@SelectionPending" @onclick="() => currentStep++">
+            Next <i class="bi bi-arrow-right ms-2"></i>
+        </button>
+    }
+    else
+    {
+        <button type="button" class="btn btn-success" disabled="@(SelectionPending || !HasChanges)" @onclick="SubmitAsync">
+            <i class="bi bi-check-circle me-2"></i>@(saving ? "Saving…" : "Submit")
+        </button>
+    }
+</div>
 
 @code {
-    private string brCode = "11005";
+    private static readonly (int Type, int Category, string Name)[] Steps =
+    [
+        (1, 1, "Member Suspense Debtor"),
+        (2, 2, "Member Suspense Creditor"),
+        (5, 1, "Staff Suspense Debtor"),
+        (6, 2, "Staff Suspense Creditor")
+    ];
+
+    private sealed class MappingRow(int type, decimal? originalId = null, string? name = null)
+    {
+        public int Type { get; } = type;
+        public decimal? OriginalId { get; } = originalId;
+        public decimal? LedgerId { get; set; } = originalId;
+        public string? Name { get; set; } = name;
+        public bool Changed => LedgerId != OriginalId;
+    }
+
     private int currentStep = 1;
-    private List<Map_SuspenseAccounts> suspenseAccounts = new();
-
-    private FinLedgerVM memberDueTo = new();
-    private FinLedgerVM memberDueBy = new();
-    private FinLedgerVM staffDueTo = new();
-    private FinLedgerVM staffDueBy = new();
-
-    private List<FinLedgerVM> memberDueToLedgers = new();
-    private List<FinLedgerVM> memberDueByLedgers = new();
-    private List<FinLedgerVM> staffDueToLedgers = new();
-    private List<FinLedgerVM> staffDueByLedgers = new();
-
-
-    private List<Map_SuspenseAccounts> memberDueToList = new();
-    private List<Map_SuspenseAccounts> memberDueByList = new();
-    private List<Map_SuspenseAccounts> staffDueToList = new();
-    private List<Map_SuspenseAccounts> staffDueByList = new();
+    private (int Type, int Category, string Name) Step => Steps[currentStep - 1];
+    private List<FinLedgerVM> ledgers = new();
+    private List<MappingRow> rows = new();
+    private IEnumerable<MappingRow> CurrentRows => rows.Where(x => x.Type == Step.Type && x.LedgerId != null);
+    private MappingRow? editing;
+    private decimal? selectedId;
+    private bool loaded, saving;
+    private string? error;
+    private bool HasChanges => rows.Any(x => x.Changed);
+    private bool SelectionPending => saving || editing != null || selectedId != null;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
+        if (!firstRender) return;
+        try
         {
-            var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-            brCode = userInfoDto.BrCode!;
-            var ledgerList = await _httpClient.GetFromJsonAsync<List<FinLedgerVM>>($"api/Accounts/GetLedgerVMListAsync/{brCode}");
-            if (ledgerList != null && ledgerList.Any())
-            {
-                memberDueToLedgers = ledgerList.Where(x => x.Fnl_Id == 1).ToList();
-                memberDueByLedgers = ledgerList.Where(x => x.Fnl_Id == 2).ToList();
-                staffDueToLedgers = ledgerList.Where(x => x.Fnl_Id == 1).ToList();
-                staffDueByLedgers = ledgerList.Where(x => x.Fnl_Id == 2).ToList();
-            }
-
-            var result = await _httpClient.GetFromJsonAsync<List<Map_SuspenseAccounts>>($"api/Mapping/GetMapSuspenseAccounts/{brCode}");
-            if (result != null && result.Any())
-            {
-                suspenseAccounts = result!.ToList();
-                memberDueToList = suspenseAccounts.Where(x => x.Sus_Type == 1).ToList();
-                memberDueByList = suspenseAccounts.Where(x => x.Sus_Type == 2).ToList();
-                staffDueToList = suspenseAccounts.Where(x => x.Sus_Type == 5).ToList();
-                staffDueByList = suspenseAccounts.Where(x => x.Sus_Type == 6).ToList();
-            }
+            var user = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            ledgers = await _httpClient.GetFromJsonAsync<List<FinLedgerVM>>($"api/Accounts/GetLedgerVMListAsync/{user.BrCode}") ?? [];
+            var accounts = await _httpClient.GetFromJsonAsync<List<Map_SuspenseAccounts>>($"api/Mapping/GetMapSuspenseAccounts/{user.BrCode}");
+            SetRows(accounts!);
+            loaded = true;
         }
-    }
-
-    private void NextStep()
-    {
-        if (currentStep < 4)
+        catch (Exception)
         {
-            currentStep++;
+            error = "Unable to load suspense accounts. Reload the page to try again.";
         }
-    }
-
-    private void PreviousStep()
-    {
-        if (currentStep > 1)
-        {
-            currentStep--;
-        }
-    }
-
-    private void AddMemberDueTo()
-    {
-        if (memberDueTo != null && memberDueTo.Led_Id > 0)
-        {
-            var findDuplicate = memberDueToList.Where(x => x.Led_Id == memberDueTo.Led_Id).FirstOrDefault();
-            if (findDuplicate != null && findDuplicate.Led_Id > 0)
-            {
-                JSRuntime.InvokeVoidAsync("alert", "Ledger " + findDuplicate.Led_Name + " already added");
-                return;
-            }
-            var result = memberDueToLedgers.Where(x => x.Led_Id == memberDueTo.Led_Id).FirstOrDefault();
-            Map_SuspenseAccounts map = new()
-            {
-                Led_Id = memberDueTo.Led_Id,
-                Led_Name = result!.Led_Name,
-                Sus_Type = 1,
-                IntCalc_Application = 0,
-                IntLed_Id = 0,
-                BrCode = brCode
-            };
-            memberDueToList.Add(map);
-            memberDueTo = new();
-        }
-    }
-
-    private void AddMemberDueBy()
-    {
-        if (memberDueBy != null && memberDueBy.Led_Id > 0)
-        {
-            var findDuplicate = memberDueByList.Where(x => x.Led_Id == memberDueBy.Led_Id).FirstOrDefault();
-            if (findDuplicate != null && findDuplicate.Led_Id > 0)
-            {
-                JSRuntime.InvokeVoidAsync("alert", "Ledger " + findDuplicate.Led_Name + " already added");
-                return;
-            }
-            var result = memberDueByLedgers.Where(x => x.Led_Id == memberDueBy.Led_Id).FirstOrDefault();
-            Map_SuspenseAccounts map = new()
-            {
-                Led_Id = memberDueBy.Led_Id,
-                Led_Name = result!.Led_Name,
-                Sus_Type = 2,
-                IntCalc_Application = 0,
-                IntLed_Id = 0,
-                BrCode = brCode
-            };
-            memberDueByList.Add(map);
-            memberDueBy = new();
-        }
-    }
-
-    private void AddStaffDueTo()
-    {
-        if (staffDueTo != null && staffDueTo.Led_Id > 0)
-        {
-            var findDuplicate = staffDueToList.Where(x => x.Led_Id == staffDueTo.Led_Id).FirstOrDefault();
-            if (findDuplicate != null && findDuplicate.Led_Id > 0)
-            {
-                JSRuntime.InvokeVoidAsync("alert", "Ledger " + findDuplicate.Led_Name + " already added");
-                return;
-            }
-            var result = staffDueToLedgers.Where(x => x.Led_Id == staffDueTo.Led_Id).FirstOrDefault();
-            Map_SuspenseAccounts map = new()
-                {
-                    Led_Id = staffDueTo.Led_Id,
-                    Led_Name = result!.Led_Name,
-                    Sus_Type = 5,
-                    IntCalc_Application = 0,
-                    IntLed_Id = 0,
-                    BrCode = brCode
-                };
-            staffDueToList.Add(map);
-            staffDueTo = new();
-        }
-    }
-
-    private void AddStaffDueBy()
-    {
-        if (staffDueBy != null && staffDueBy.Led_Id > 0)
-        {
-            var findDuplicate = staffDueByList.Where(x => x.Led_Id == staffDueBy.Led_Id).FirstOrDefault();
-            if (findDuplicate != null && findDuplicate.Led_Id > 0)
-            {
-                JSRuntime.InvokeVoidAsync("alert", "Ledger " + findDuplicate.Led_Name + " already added");
-                return;
-            }
-            var result = staffDueByLedgers.Where(x => x.Led_Id == staffDueBy.Led_Id).FirstOrDefault();
-            Map_SuspenseAccounts map = new()
-            {
-                Led_Id = staffDueBy.Led_Id,
-                Led_Name = result!.Led_Name,
-                Sus_Type = 6,
-                IntCalc_Application = 0,
-                IntLed_Id = 0,
-                BrCode = brCode
-            };
-            staffDueByList.Add(map);
-            staffDueBy = new();
-        }
-    }
-
-    private void DeleteMemberDueto(decimal ledId)
-    {
-        memberDueToList.RemoveAll(x => x.Led_Id == ledId);
         StateHasChanged();
     }
 
-    private void DeleteMemberDueby(decimal ledId)
+    private void SetRows(List<Map_SuspenseAccounts> accounts) =>
+        rows = accounts.Select(x => new MappingRow(x.Sus_Type, x.Led_Id, x.Led_Name)).ToList();
+
+    private IEnumerable<FinLedgerVM> AvailableLedgers()
     {
-        memberDueByList.RemoveAll(x => x.Led_Id == ledId);
-        StateHasChanged();
+        var used = rows.Where(x => x != editing).Select(x => x.LedgerId).ToHashSet();
+        return ledgers.Where(x => x.Fnl_Id == Step.Category && !used.Contains(x.Led_Id))
+                      .OrderBy(x => x.Led_Name);
     }
 
-    private void DeleteStaffDueto(decimal ledId)
+    private void Modify(MappingRow row)
     {
-        staffDueToList.RemoveAll(x => x.Led_Id == ledId);
-        StateHasChanged();
+        editing = row;
+        selectedId = row.LedgerId;
     }
 
-    private void DeleteStaffDueby(decimal ledId)
+    private void ApplyLedger()
     {
-        staffDueByList.RemoveAll(x => x.Led_Id == ledId);
-        StateHasChanged();
+        var ledger = AvailableLedgers().FirstOrDefault(x => x.Led_Id == selectedId);
+        if (ledger == null) return;
+
+        var row = editing ?? new MappingRow(Step.Type);
+        row.LedgerId = ledger.Led_Id;
+        row.Name = ledger.Led_Name;
+        if (editing == null) rows.Add(row);
+        ResetSelection();
     }
 
-    private async Task HandleValidSubmit()
+    private void Delete(MappingRow row)
     {
-        suspenseAccounts = new();
-        suspenseAccounts.AddRange(memberDueToList);
-        suspenseAccounts.AddRange(memberDueByList);
-        suspenseAccounts.AddRange(staffDueToList);
-        suspenseAccounts.AddRange(staffDueByList);
-        if (suspenseAccounts != null && suspenseAccounts.Any())
+        if (row.OriginalId == null) rows.Remove(row);
+        else row.LedgerId = null;
+        ResetSelection();
+    }
+
+    private void ResetSelection()
+    {
+        editing = null;
+        selectedId = null;
+        error = null;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (SelectionPending || !HasChanges) return;
+        saving = true;
+        error = null;
+        try
         {
-            var response = await _httpClient.PostAsJsonAsync<List<Map_SuspenseAccounts>>("api/Mapping/UpdateMapSuspenseAccounts", suspenseAccounts);
-            if (response.IsSuccessStatusCode)
+            var changes = rows.Where(x => x.Changed)
+                .Select(x => new SuspenseMappingChange(x.OriginalId, x.LedgerId, x.Type)).ToList();
+            using var response = await _httpClient.PostAsJsonAsync("api/Mapping/UpdateMapSuspenseAccounts", changes);
+            if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
             {
-                await JSRuntime.InvokeVoidAsync("alert", "Mapping of suspense accounts modified successfully!");
+                error = await response.Content.ReadAsStringAsync();
+                return;
             }
-            else
-            {
-                await JSRuntime.InvokeVoidAsync("alert", "Modification mapping for suspense accounts failed!");
-            }
+            response.EnsureSuccessStatusCode();
+            var saved = await response.Content.ReadFromJsonAsync<List<Map_SuspenseAccounts>>();
+            SetRows(saved!);
+            await JSRuntime.InvokeVoidAsync("alert", "Suspense account mappings saved successfully.");
         }
-        else
+        catch (Exception)
         {
-            await JSRuntime.InvokeVoidAsync("alert", "Suspense account is empty. Add suspense accounts to submit!");
+            error = "Unable to confirm the save. Reload the page to check the mappings before retrying.";
+        }
+        finally
+        {
+            saving = false;
         }
     }
 }

@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 
 namespace Infin8.Coapp.BusinessLogic
 {
-    public class CalendarHandler : ICalendarHandler
+    public partial class CalendarHandler : ICalendarHandler
     {
         readonly IUnitOfWork _unitOfWork;
         readonly IUtilityHandler _UtilityHandler;
@@ -23,13 +23,16 @@ namespace Infin8.Coapp.BusinessLogic
         readonly IStagingBalanceHandler _stagingBalanceHandler;
         readonly IEcsDemandHandler _ecsDemandHandler;
         readonly EcsDepositInterestHandler _interest;
-        public CalendarHandler(EcsDepositInterestHandler interest, IUnitOfWork unitOfWork, IUtilityHandler utilityHandler, ITermDepositTrnHandler termDepositTrnHandler
+        readonly EcsDailyLoanInterestHandler _loanInterest;
+        public CalendarHandler(EcsDepositInterestHandler interest, EcsDailyLoanInterestHandler loanInterest,
+            IUnitOfWork unitOfWork, IUtilityHandler utilityHandler, ITermDepositTrnHandler termDepositTrnHandler
             , IStagingMasterHandler stagingMasterHandler, IStagingDetailsHandler stagingDetailsHandler, 
             IStagingHistoryHandler stagingHistoryHandler, IStagingBalanceHandler stagingBalanceHandler,
             IEcsDemandHandler ecsDemandHandler)
         {
             _ecsDemandHandler = ecsDemandHandler;
             _interest = interest;
+            _loanInterest = loanInterest;
             _unitOfWork = unitOfWork;
             _UtilityHandler = utilityHandler;
             _TermDepositTrnHandler = termDepositTrnHandler;
@@ -65,30 +68,137 @@ namespace Infin8.Coapp.BusinessLogic
             List<TermDeposit_Trn> fdInterestCalculatedList = new();
             List<Staging_Master> masterList = new();
             List<Staging_Details> stagingDetailsList = new();
-            List<DtoAccountsBalance> accountsBalanceList = new();
+            var branch=dayProcess.BrCode!;
+            var day=dayProcess.ProcessDate;
+            var stage="branch lock";
+            bool started=false,managed=false;
+            CloseStaging? batch=null;
+            dayProcess.Completion=null;
+            dayProcess.Message=null;
             try
             {
                 _unitOfWork.BeginTransaction();
-                await _unitOfWork.MemberDepositPayment.LockAsync(dayProcess.BrCode!);
-
-                // A day with no Maker/Checker (staging) transactions must still close: ECS demand, recovery and
-                // migrated vouchers post without staging rows. Empty lists just skip steps 3-4 and 10-11.
-                #region Step 1: Get staging master list
-                var masterResult = await _stagingMasterHandler.GetStagingMasterListByDate(dayProcess.ProcessDate, dayProcess.BrCode!);
-                if (masterResult != null && masterResult.Any())
+                started=true;
+                await _unitOfWork.MemberDepositPayment.LockAsync(branch);
+                stage="completion lookup";
+                var done=await CompletedAsync(branch,DateOnly.FromDateTime(day));
+                if (done!=null)
                 {
-                    masterList = masterResult.ToList();
+                    if (done.Year!=dayProcess.YrId) throw new InvalidOperationException("The closing year differs.");
+                    _unitOfWork.RollBack();
+                    dayProcess.Completion=done;
+                    return true;
+                }
+                managed=await ManagedAsync(dayProcess);
+                if (managed)
+                {
+                    stage="confirmation";
+                    var facts=await FactsAsync(dayProcess);
+                    if (!Confirmations.Consume(dayProcess.Confirmation,facts,DateTime.UtcNow))
+                        throw new InvalidOperationException("Day End confirmation expired or changed. Preview again.");
+                    stage="pending transactions";
+                    batch=await CloseRepo.StagingAsync(branch,day);
+                    var blockers=Blockers(batch);
+                    if (blockers.Count>0) throw new InvalidOperationException(string.Join("\n",blockers));
+                    if (facts.MonthEnd) await CloseRepo.PeriodAsync(branch,day,true);
+                    masterList=batch.Masters;
+                    stagingDetailsList=batch.Details.Where(d=>d.Staging_Status=="V").ToList();
+                }
+                else
+                {
+                    if (dayProcess.Confirmation!=null)
+                        throw new InvalidOperationException("Branch cutover changed. Preview again.");
+                    masterList=(await _stagingMasterHandler.GetStagingMasterListByDate(day,branch))?.ToList() ?? [];
+                    stagingDetailsList=(await _stagingDetailsHandler.GetStagingDetailsByDate(day,branch))?.ToList() ?? [];
+                }
+                stage="interest";
+                DailyLoanTotals? loanTotals=null;
+                #region Step 5:  Calculate interest on fixed deposits
+                if (await _interest.IsEcs(dayProcess.BrCode!))
+                {
+                    try
+                    {
+                        await _interest.CloseAsync(dayProcess);
+                        if (managed && !string.IsNullOrWhiteSpace(dayProcess.Message))
+                            throw new InvalidOperationException(dayProcess.Message);
+                        if (managed) await _unitOfWork.CompleteAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        if (managed) throw;
+                        dayProcess.Message = "Deposit interest: " + ex.GetBaseException().Message;
+                        goto ErrorDayEndProcess;
+                    }
+                    try
+                    {
+                        stage="loan interest";
+                        loanTotals=await _loanInterest.CloseAsync(dayProcess);
+                        if (managed) await _unitOfWork.CompleteAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        if (managed) throw;
+                        dayProcess.Message = "Loan interest: " + ex.Message;
+                        goto ErrorDayEndProcess;
+                    }
+                }
+                else
+                {
+                    fdIdList = await _TermDepositTrnHandler.GetFDIdListForDayEndCalculation(dayProcess.ProcessDate.Day, dayProcess.BrCode!);
+                    if(fdIdList != null && fdIdList.Any())
+                    {
+                        fdList = await _TermDepositTrnHandler.GetFDPayableByTDIdsAsync(fdIdList.ToArray(), dayProcess.ProcessDate, 7, dayProcess.BrCode!);
+                        foreach (var fd in fdList)
+                        {
+                            TermDeposit_Trn tdTrn = new();
+                            tdTrn = Utility.GetModalObject.GetTermDepositTrn(0, dayProcess.ProcessDate, fd.FDId, 0, 0, 0, fd.FDIntCalculatedNow, fd.FDIntCalculatedDateNow, 0, 0, 0, null, 0, 0, 0, null, null, false, false, 0, dayProcess.Created_By, dayProcess.YrId, 0, 0, dayProcess.BrCode!);
+                            fdInterestCalculatedList.Add(tdTrn);
+                        }
+                        result = await _unitOfWork.TermDepositTrn.AddTermDepositTrnListAsync(fdInterestCalculatedList);
+                        if (result == false)
+                        {
+                            dayProcess.Message = "Calculation if interest payable for fixed deposit(s) failed";
+                            goto ErrorDayEndProcess;
+                        }
+                    }
+
                 }
                 #endregion
 
-                #region Step 2: Get staging_details list
-                var detailsResult = await _stagingDetailsHandler.GetStagingDetailsByDate(dayProcess.ProcessDate, dayProcess.BrCode!);
-                if(detailsResult != null && detailsResult.Any())
+                #region Step 6:  Calculate payable on Recurring Deposit
+                #endregion
+
+                #region Step 7:  Calculate demand on loans on due date
+                // Enabled ECS branches finalise under this same branch lock and transaction.
+                try
                 {
-                    stagingDetailsList = detailsResult.ToList();
+                    stage="demand and reconciliation";
+                    var demandMessage = await _ecsDemandHandler.CalculateForDayEndAsync(dayProcess.ProcessDate,
+                        dayProcess.Created_By, dayProcess.YrId, dayProcess.BrCode!);
+                    if (demandMessage != null) Console.WriteLine($"Day End {dayProcess.BrCode}: {demandMessage}");
+                }
+                catch (Exception demandEx)
+                {
+                    if (managed) throw;
+                    dayProcess.Message = "Demand calculation failed: " + demandEx.GetBaseException().Message;
+                    goto ErrorDayEndProcess;
                 }
                 #endregion
 
+                #region Step 8:  if year end calculate interest on provident fund
+                #endregion
+
+                #region Step 9:  Insert staging balance
+                stage="closing balances";
+                var resultAddStagingBalance = await _stagingBalanceHandler.AddStagingBalance(dayProcess.YrId, dayProcess.ProcessDate,  dayProcess.Created_By, dayProcess.BrCode!);
+                if (resultAddStagingBalance == false)
+                {
+                    dayProcess.Message = "Addition of staginb balance failed";
+                    goto ErrorDayEndProcess;
+                }
+                #endregion 
+
+                stage="verified staging history";
                 if (stagingDetailsList.Any())
                 {
                     #region  Step 3: Create new staging_history records with new IDs
@@ -134,73 +244,22 @@ namespace Infin8.Coapp.BusinessLogic
                     #endregion
                 }
 
-                #region Step 5:  Calculate interest on fixed deposits
-                if (await _interest.IsEcs(dayProcess.BrCode!))
+                if (managed)
                 {
-                    try
-                    {
-                        await _interest.CloseAsync(dayProcess);
-                    }
-                    catch (Exception ex)
-                    {
-                        dayProcess.Message = "Deposit interest: " + ex.GetBaseException().Message;
-                        goto ErrorDayEndProcess;
-                    }
+                    stage="closing calendar";
+                    await CloseRepo.FinishAsync(branch,day,dayProcess.YrId,batch!);
+                    var completion=await CompletedAsync(branch,DateOnly.FromDateTime(day))
+                        ?? throw new InvalidOperationException("Missing Day End completion.");
+                    if (completion.Year!=dayProcess.YrId || completion.Operator!=dayProcess.Created_By)
+                        throw new InvalidOperationException("Day End completion does not match the operator or year.");
+                    if (loanTotals==null || completion.ReceivableOrdinary!=loanTotals.Ordinary ||
+                        completion.ReceivablePenal!=loanTotals.Penal)
+                        throw new InvalidOperationException("Loan totals differ from the persisted interest breakdown.");
+                    stage="commit";
+                    _unitOfWork.CommitTransaction();
+                    dayProcess.Completion=completion;
+                    return true;
                 }
-                else
-                {
-                    fdIdList = await _TermDepositTrnHandler.GetFDIdListForDayEndCalculation(dayProcess.ProcessDate.Day, dayProcess.BrCode!);
-                    if(fdIdList != null && fdIdList.Any())
-                    {
-                        fdList = await _TermDepositTrnHandler.GetFDPayableByTDIdsAsync(fdIdList.ToArray(), dayProcess.ProcessDate, 7, dayProcess.BrCode!);
-                        foreach (var fd in fdList)
-                        {
-                            TermDeposit_Trn tdTrn = new();
-                            tdTrn = Utility.GetModalObject.GetTermDepositTrn(0, dayProcess.ProcessDate, fd.FDId, 0, 0, 0, fd.FDIntCalculatedNow, fd.FDIntCalculatedDateNow, 0, 0, 0, null, 0, 0, 0, null, null, false, false, 0, dayProcess.Created_By, dayProcess.YrId, 0, 0, dayProcess.BrCode!);
-                            fdInterestCalculatedList.Add(tdTrn);
-                        }
-                        result = await _unitOfWork.TermDepositTrn.AddTermDepositTrnListAsync(fdInterestCalculatedList);
-                        if (result == false)
-                        {
-                            dayProcess.Message = "Calculation if interest payable for fixed deposit(s) failed";
-                            goto ErrorDayEndProcess;
-                        }
-                    }
-
-                }
-                #endregion
-
-                #region Step 6:  Calculate payable on Recurring Deposit
-                #endregion
-
-                #region Step 7:  Calculate demand on loans on due date
-                // ECS only: on the last business day of the month, calculate (not post) next month's demand
-                // (spec 12). It skips itself for other societies and other days; a failure aborts Day End.
-                try
-                {
-                    var demandMessage = await _ecsDemandHandler.CalculateForDayEndAsync(dayProcess.ProcessDate,
-                        dayProcess.Created_By, dayProcess.YrId, dayProcess.BrCode!);
-                    if (demandMessage != null) Console.WriteLine($"Day End {dayProcess.BrCode}: {demandMessage}");
-                }
-                catch (Exception demandEx)
-                {
-                    dayProcess.Message = "Demand calculation failed: " + demandEx.GetBaseException().Message;
-                    goto ErrorDayEndProcess;
-                }
-                #endregion
-
-                #region Step 8:  if year end calculate interest on provident fund
-                #endregion
-
-                #region Step 9:  Insert staging balance
-                var resultAddStagingBalance = await _stagingBalanceHandler.AddStagingBalance(dayProcess.YrId, dayProcess.ProcessDate,  dayProcess.Created_By, dayProcess.BrCode!);
-                if (resultAddStagingBalance == false)
-                {
-                    dayProcess.Message = "Addition of staginb balance failed";
-                    goto ErrorDayEndProcess;
-                }
-                #endregion 
-
                 #region Step 10: delete staging_master and staging_details table and push to staging_history
                 var masterDeleteResult = await _stagingMasterHandler.DeleteStagingMaster(masterList);
                 if (masterDeleteResult == false)
@@ -227,22 +286,28 @@ namespace Infin8.Coapp.BusinessLogic
                     goto ErrorDayEndProcess;
                 }
                 #endregion
-            CompleteDayProcess:
                     _unitOfWork.CommitTransaction();
                     result = true;
                 return result;
             ErrorDayEndProcess:
                 _unitOfWork.RollBack();
-                result = false;
+                if (managed) dayProcess.Message=$"{day:dd-MM-yyyy} {stage} failed. Preview again.";
+                return false;
             }
             catch (Exception ex)
             {
-                Console.WriteLine(ex.ToString());
-                dayProcess.Message = "Day end failed: " + ex.GetBaseException().Message;
-                _unitOfWork.RollBack();
-                result = false;
+                if (started)
+                {
+                    try { _unitOfWork.RollBack(); }
+                    catch { stage="uncertain transaction outcome. Check the saved close before retrying"; }
+                }
+                var reason=ex is InvalidOperationException or EcsRecoveryException && ex.InnerException==null
+                    && !ex.Message.Contains("password",StringComparison.OrdinalIgnoreCase)
+                    ? ex.Message : "Check the affected accounts and retry from preview.";
+                dayProcess.Message=$"{day:dd-MM-yyyy} {stage} — {reason}";
+                return false;
             }
-            return result;
+            finally { Confirmations.Discard(dayProcess.Confirmation); }
         }
 
         public async Task<bool> CanBeginDay(string brCode)

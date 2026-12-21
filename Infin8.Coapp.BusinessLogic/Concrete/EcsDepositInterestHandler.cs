@@ -20,6 +20,7 @@ public sealed partial class EcsDepositInterestHandler(IUnitOfWork work)
     {
         public TermDeposit_Master Master { get; }
         public TermDeposit_Schemes Scheme { get; }
+        public bool Daily { get; }
         public decimal Calculated { get; }
         public decimal Paid { get; }
         public DateTime? Applied { get; }
@@ -29,19 +30,20 @@ public sealed partial class EcsDepositInterestHandler(IUnitOfWork work)
 
         public Account(DepositBook book, TermDeposit_Master m, TermDeposit_Schemes s, DateTime day)
         {
+            Daily = book.Cutover.HasValue;
             Master = m;
             Scheme = s;
             var rule = book.Rules.GetValueOrDefault(m.TD_Id);
             var history = book.Rows[m.TD_Id];
             Calculated = history.Sum(t => (decimal)t.InterestCalculatedAmount);
             Paid = history.Sum(t => (decimal)t.InterestPaidAmount);
-            var interest = history.Where(t => t.InterestCalculatedAmount != 0 &&
+            var interest = history.Where(t => t.InterestCalculatedAmount != 0 && !book.DailyIds.Contains(t.TDTrn_Id) &&
                 (rule?.ReconciledThroughId is not decimal marker || t.TDTrn_Id > marker)).ToList();
             Applied = interest.Max(x => x.InterestAppliedDate)?.Date ?? rule?.NextUncounted?.Date;
             Method = rule?.Method ?? (s.TDSchemeType != "R" && m.CompoundFrequency == 1 ? "unverified" : "contract");
             if (Method is "unverified" or "review" || Applied > day || Applied > m.MaturityDate ||
                 (s.TDSchemeType != "R" && (Calculated > (decimal)m.MaturityAmount - (decimal)m.DepositAmount ||
-                    (Calculated != 0 && Applied == null))) || Applied < m.ValueDate.Date ||
+                    (history.Any(t => t.InterestCalculatedAmount != 0 && !book.DailyIds.Contains(t.TDTrn_Id)) && Applied == null))) || Applied < m.ValueDate.Date ||
                 interest.Any(x => !x.InterestAppliedDate.HasValue) || m.MaturityDate <= m.ValueDate ||
                 m.DepositAmount <= 0 || m.RateOfInterest < 0)
                 throw new EcsRecoveryException($"Deposit {m.TD_No}: reconcile calculated {Calculated:N2}, paid {Paid:N2} and contract terms before processing.");
@@ -70,6 +72,11 @@ public sealed partial class EcsDepositInterestHandler(IUnitOfWork work)
         bool annual = closing && day.Month == 3;
         var cutoff = new DateTime(day.Year,4,1);
         var book = await Repository.ReadAsync(branch,day);
+        if (book.Cutover.HasValue)
+        {
+            await CloseDailyAsync(process,book,closing);
+            return;
+        }
         List<TermDeposit_Trn> rows = [];
         List<DepositInterestLine> lines = [];
         List<string> warnings = [];
@@ -106,21 +113,28 @@ public sealed partial class EcsDepositInterestHandler(IUnitOfWork work)
     public async Task<DepositSchedule> ScheduleAsync(string branch, DateTime day)
     {
         var stored = await Repository.SnapshotAsync(branch,day);
+        if (stored==null && day.Month==3 && day.Day==31)
+        {
+            var close=(await Repository.HistoryAsync(branch)).SingleOrDefault(d=>d.Year==day.Year && d.Month==3);
+            if (close!=default) stored=await Repository.SnapshotAsync(branch,close);
+        }
         if (stored != null) return JsonSerializer.Deserialize<DepositSchedule>(stored)!;
         var book = await Repository.ReadAsync(branch,day,historical:true);
+        if (book.Cutover.HasValue) return await DailyScheduleAsync(branch,day,day,book);
         List<DepositInterestLine> lines = [];
         foreach (var m in book.Accounts)
         {
             if (!book.Schemes.TryGetValue(m.TDScheme_Id,out var s) || s.TDSchemeType is not ("F" or "R" or "C")) continue;
             var history = book.Rows[m.TD_Id];
             if (!history.Any() || history.Sum(x => x.DepositReceiptAmount-x.DepositPaidAmount) <= 0) continue;
-            lines.Add(new Account(book,m,s,day).Line(day.AddDays(1),[]));
+            var account = new Account(book,m,s,day);
+            lines.Add(account.Line(day.AddDays(1),[]));
         }
         return new(day,day,0,false,lines);
     }
 
     public Task<List<LaterDepositPayment>> LaterPaymentsAsync(string branch, DepositSchedule schedule, DateTime through) =>
-        Repository.LaterPaymentsAsync(branch, schedule.BusinessDate, through,
+        Repository.LaterPaymentsAsync(branch, schedule.Through, through,
             schedule.Lines.Where(x => x.Unpaid > 0 || x.Recorded > 0).Select(x => x.Id).ToArray());
 
     public Task<List<DateTime>> HistoryAsync(string branch) => Repository.HistoryAsync(branch);

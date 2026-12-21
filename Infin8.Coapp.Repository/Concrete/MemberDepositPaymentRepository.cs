@@ -118,7 +118,7 @@ public sealed class MemberDepositPaymentRepository(CSISContext db) : IMemberDepo
         var depositTypes = await db.Deposit_Masters.AsNoTracking().Where(d => d.BrCode == branch).ToListAsync();
         var rates = await db.Deposit_Roi_Templates.AsNoTracking().Where(r => r.BrCode == branch && r.is_Active && r.Wef != null)
             .OrderBy(r => r.Wef).ThenBy(r => r.Roi_Id)
-            .Select(r => new Deposit_Roi_Templates { Deposit_Id = r.Deposit_Id, Wef = r.Wef, Interest_Rate = r.Interest_Rate })
+            .Select(r => new Deposit_Roi_Templates { Deposit_Id = r.Deposit_Id, Wef = r.Wef, Interest_Rate = r.Interest_Rate, is_Active = r.is_Active })
             .ToListAsync();
         var savingsSchemes = await db.SBCA_Schemes.AsNoTracking().Where(s => s.BrCode == branch && !s.SBCA_Delete).ToListAsync();
         var savingsRates = await db.Mem_Payable_Master.AsNoTracking().Where(p => p.BrCode == branch

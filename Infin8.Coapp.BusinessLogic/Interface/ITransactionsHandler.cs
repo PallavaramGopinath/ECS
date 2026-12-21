@@ -22,8 +22,8 @@ namespace Infin8.Coapp.BusinessLogic
         Task<string> GetViewComponentName(int accountId);
         Task<EcsRecoverySavePosting> BuildAccountEntriesAsync(List<DtoTransaction> transactions,
             decimal voucherId, decimal checker, decimal yearId, Map_General map, MemberVoucherNarration member);
-        Task<DtoVoucher> SaveTransaction(decimal stagingId,string vocMode,decimal Checked_By, decimal yrId); /// vocMode member transaction, staff transaction 
-        Task<DtoVoucher> SaveAccountTransaction(decimal stagingId, string vocMode, decimal Checked_By, decimal yrId);
+        Task<DtoVoucher> SaveTransaction(decimal stagingId,string vocMode,decimal Checked_By, decimal yrId, string? approvalBranch=null); /// vocMode member transaction, staff transaction
+        Task<DtoVoucher> SaveAccountTransaction(decimal stagingId, string vocMode, decimal Checked_By, decimal yrId, string? approvalBranch=null);
         Task<bool> RejectTransaction(decimal stagingId, decimal Checked_By);
         Task<List<DtoTransaction>> GetStagingDataByStagingId(decimal stagingId);
         DtoTransactionRptPmtNos GetReceiptAndPaymentNo(double cashReceipt, double cashPayment, double adjReceipt, double adjPayment, bool IsChequeOnly, decimal yrId);

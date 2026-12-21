@@ -8,6 +8,7 @@ namespace Infin8.Coapp.Models
         public decimal Id { get; set; }
         public decimal Demand_Id { get; set; }
         public decimal Office_Id { get; set; }
+        public long? Ecs41_Version { get; set; }
         public bool Is_Appropriated { get; set; } = false;
         public bool Is_Recovery_Saved { get; set; } = false;
         public bool is_Active { get; set; } = true;
