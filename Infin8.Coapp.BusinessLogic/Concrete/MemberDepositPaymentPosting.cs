@@ -240,7 +240,8 @@ public sealed partial class MemberDepositPaymentHandler
             {
                 MemberSettlementKind.ShareCapital or MemberSettlementKind.Creditor or MemberSettlementKind.Debtor
                     or MemberSettlementKind.Deposit or MemberSettlementKind.DepositInterest
-                    or MemberSettlementKind.DepositPenal or MemberSettlementKind.WelfareAllocation => particulars.Format(),
+                    or MemberSettlementKind.DepositPenal or MemberSettlementKind.WelfareAllocation
+                    or MemberSettlementKind.WelfareShareReceived or MemberSettlementKind.WelfareSharePaid => particulars.Format(),
                 _ => particulars.Format(line.Particulars)
             };
             var description = line.Kind == MemberSettlementKind.Dividend
@@ -281,17 +282,22 @@ public sealed partial class MemberDepositPaymentHandler
                 row.Trn_SlNo = allocator.NextMemTrnSlNo(member, row.Trn_Type, row.Led_Id);
                 posting.MemTrns.Add(row);
             }
-            if (line.Kind is MemberSettlementKind.Deposit or MemberSettlementKind.DepositInterest or MemberSettlementKind.DepositPenal)
+            // One deposit row records both sides of the member's family welfare interest share.
+            if (line.Kind is MemberSettlementKind.Deposit or MemberSettlementKind.DepositInterest or MemberSettlementKind.DepositPenal
+                or MemberSettlementKind.WelfareShareReceived)
             {
                 var depositId = (int)line.AccountId;
+                var welfareShare = line.Kind == MemberSettlementKind.WelfareShareReceived ? credit : 0;
                 posting.DepositTrns.Add(new Deposit_Trn
                 {
                     Trn_Id = allocator.NextDepositTrnId(), Trn_SlNo = allocator.NextDepositTrnSlNo(member, depositId),
                     Deposit_Id = depositId, Mem_Id = member, Trn_Date = date, Is_Active = true,
                     Voc_Id = voucherId, Usr_Id = user, Yr_Id = year, BrCode = branch,
                     Pble_Master_Id = (int)line.PeriodId,
-                    Status = line.Kind == MemberSettlementKind.DepositInterest ? "I" : line.Recoverable ? "R" : "P",
-                    Paid_Amount = line.Kind == MemberSettlementKind.Deposit ? debit : 0,
+                    Status = line.Kind == MemberSettlementKind.DepositInterest ? "I"
+                        : line.Kind == MemberSettlementKind.DepositPenal ? "R" : "P",
+                    Receipt_Amount = welfareShare,
+                    Paid_Amount = line.Kind == MemberSettlementKind.Deposit ? debit : welfareShare,
                     Interest_Calculated_Amount = line.Kind == MemberSettlementKind.DepositInterest ? (double)line.Fresh : 0,
                     Interest_Calculated_Date = line.Kind == MemberSettlementKind.DepositInterest && line.Fresh > 0 ? date : null,
                     Interest_Paid_Amount = line.Kind == MemberSettlementKind.DepositInterest ? debit : 0,

@@ -243,6 +243,16 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
                 : Math.Min(interest, Math.Round(interest * schemeRate / splitTotal, MidpointRounding.AwayFromZero));
             var allocation = SchemeShare(booked + fresh);
             var schemeBooked = SchemeShare(booked);
+            // Pass the member's share through the deposit: received from interest, then paid out.
+            var memberBooked = booked - schemeBooked;
+            var memberFresh = booked + fresh - allocation - memberBooked;
+            if (memberBooked + memberFresh > 0)
+            {
+                result.Lines.Add(new(MemberSettlementKind.WelfareShareReceived, group.Key, product.Led_Id,
+                    "FWD interest to deposit", true, memberBooked, memberFresh));
+                result.Lines.Add(new(MemberSettlementKind.WelfareSharePaid, group.Key, product.Led_Id,
+                    "FWD interest to member", false, memberBooked, memberFresh));
+            }
             if (allocation > 0)
                 result.Lines.Add(new(MemberSettlementKind.WelfareAllocation, group.Key, product.Other_Led_Id,
                     "Family welfare scheme", true, schemeBooked, allocation - schemeBooked));
