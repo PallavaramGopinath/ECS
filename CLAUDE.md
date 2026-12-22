@@ -358,23 +358,32 @@ Page `Pages/ECSLoan/ECSDemandCalculation.razor` (`/ecs-demand-calculation`, Admi
 
 - **Rules are in `BusinessLogic/Concrete/EcsDemandCalculator.cs`**, pure and DB-free like `EcsInterestCalculator`,
   which it calls for interest/penal current. Ledger sums count valid rows dated **before** the due date.
-- **Calculate** writes `mem_demand_master` / `mem_demand` / `mem_demand_status` only. **Post** writes `loan_trn` `D`,
-  `deposit_trn` and `termdeposit_trn` rows dated on the due date (zero voucher id, `IntCalc_Date` always stamped)
-  and first recalculates, refusing if any current figure changed since the calculation.
-- **Guards:** previous demand posted, one live demand per due date, token business day = open day, ECS branch.
+- **Preliminary demand** (the page's save, optional, due date in the next month) writes `mem_demand_master` / `mem_demand` /
+  `mem_demand_status`, plus salary-list copies on daily-interest branches. It posts no ledger rows and can be deleted.
+- **Posting happens only in month-end Day End.** `PostAsync`, `DeletePostedAsync` and the expired-member delete/revoke always
+  return `PostingRule` ("Month-end Day End posts demand…"). `CalendarHandler` step 7 calls `CalculateForDayEndAsync`, which posts
+  only on the last working day of the month (`IsLastBusinessDayOfMonthAsync`, holidays skipped). It runs inside Day End's
+  transaction and branch lock, so it must not open its own transaction. A failure rolls back the whole Day End.
+  - It retires the preliminary demand, recalculates, saves a new master / lines / office statuses, posts, and sets `IsDemandUpdated`.
+  - Rows are dated on the **due date**, in the due date's financial year, with the zero voucher id: `loan_trn` `D` (`IntCalc_Date`
+    always stamped), `deposit_trn` `D`, `termdeposit_trn`, and `mem_trn` `D` (sundry debtors, `Demand_Amt` only). Only current
+    amounts are posted, never arrears.
+  - **Sundry lines come only from the preliminary demand** (`carried`). With none saved, the final demand has no `S` lines and
+    `mem_trn` gets no rows.
+  - Two paths, chosen by `AutomaticAsync` (the branch's daily-interest cutover, spec 41a). Enabled: `FinaliseAsync` in
+    `EcsFinalDemand.cs`, where the `loan_trn` `D` row carries zero interest and penal because daily interest already recorded them.
+    Not enabled: the rest of `CalculateForDayEndAsync`, where the `D` row carries them; an already posted demand is skipped.
+- **Guards:** previous demand posted and its recovery saved for every office, one live demand per due date, token business
+  day = open day, ECS branch.
 - **Stop Demand** (`Pages/ECSLoan/ECSStopDemand.razor`, `/ecs-stop-demand`, Admin) maintains `mem_demand_stop` for a
   due date via `api/ecsdemand/StopList|Stop|Unstop/{id}`. The list is locked once that due date's demand is
   calculated. Legacy data has duplicate active rows per member and date; Unstop clears them all.
 - **Delete Demand for Expired Members** (`Pages/ECSLoan/ECSExpiredMemberDemand.razor`, `/ecs-expired-demand`, Admin)
-  ports TSIS `frmLoanDemandDeleteForExpiredMembers`: for a member marked expired, soft-delete a loan's `D` rows with no
-  money on them from the last row on or before `expireddate` onwards (`TrnTr_Delete` + `ExpiredDeletion`), or restore
-  them while the demand is still posted. API `api/ecsdemand/ExpiredMember|ExpiredLoanRows/{loanId}|ExpiredDelete/{trnId}|
-  ExpiredRevoke/{trnId}`.
+  ports TSIS `frmLoanDemandDeleteForExpiredMembers`. It is now **view-only**: it lists an expired member's loan rows, but
+  `api/ecsdemand/ExpiredDelete/{trnId}` and `ExpiredRevoke/{trnId}` always refuse.
 - **Menu:** unlike the other ECS pages these have nav entries — `specs/ecs-extension/12-ecs-demand-calculation.sql`
   points the "Demand Calculation", "Stop Demand" and "Delete Demand for Expired Members" placeholders under "Thrift
   Society Demand" (Admin) at the three pages. Per branch, ECS only, idempotent; run it on each database.
-- **Day End step 7** (`CalendarHandler`) calls `CalculateForDayEndAsync` on the last business day of the month,
-  inside Day End's transaction — the handler must not open its own transaction there.
 - The demand entities had wrong column names and `int` ids that overflow; they are fixed. `Deposit_Options.Voc_Id`
   has no column and `Deposit_Roi_Templates.Usr_Id/Yr_Id` overflow `int`: project those tables, don't load them whole.
 
@@ -390,8 +399,8 @@ already points at it), API `api/ecsrecovery/*` (`EcsRecoveryController`, ECS-gat
   `*2` columns; `Appropriate` splits in `mem_collection_priority` order and creates `A` (advance on a loan not in the
   demand) and `B` (excess, `creditor_*`) lines. The migrated data calls TSIS's `P` lines `A` — keep `A`.
 - `Mem_CollectionPriority` maps to `mem_collection_priority` (fixed `[Table]`; `priorityled_id` is a 12-digit id).
-- Spec 12 now refuses to calculate the next demand until every office's recovery is saved, and to delete a posted
-  demand once any office is appropriated.
+- Spec 12 refuses to calculate the next demand until every office's recovery is saved, so an unsaved office also fails the
+  month-end Day End. A posted demand cannot be deleted.
 - **Spec 13a** (`specs/ecs-extension/13a-ecs-recovery-appropriation-modifications.md`, §10 decisions): the Maker downloads
   a specimen sheet of the office's members (`api/ecsrecovery/Specimen/{demandId}/{officeId}?format=xlsx|csv`,
   `EcsRecoverySheetWriter`, no package), sends it to the pay office, uploads what comes back
