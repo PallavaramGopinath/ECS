@@ -1,10 +1,12 @@
 namespace Infin8.Coapp.Dto;
 
+// Staged settlements store the number. Add new kinds at the end only.
 public enum MemberSettlementKind
 {
     ShareCapital, Creditor, Debtor, Dividend, Deposit, DepositInterest, DepositPenal,
     Savings, SavingsInterest, WelfareAllocation, LoanPrincipal, LoanInterest, LoanPenal,
-    TermPrincipal, TermInterest, TermInterestRecovery, TermPenal
+    TermPrincipal, TermInterest, TermInterestRecovery, TermPenal,
+    WelfareShareReceived, WelfareSharePaid
 }
 
 public sealed record MemberSettlementLine(MemberSettlementKind Kind, decimal AccountId,
