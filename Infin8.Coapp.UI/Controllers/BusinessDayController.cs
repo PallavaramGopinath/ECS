@@ -108,6 +108,7 @@ namespace Infin8.Coapp.API.Controllers
                 ? "error in day end process" : dayProcess.Message });
         }
 
+        [Authorize(Roles = "Admin")]
         [HttpPut]
         [Route("UpdateDayBegin/{currentDate}/{brCode}")]
         public async Task<ActionResult<int>> UpdateDayBegin(DateTime currentDate, string brCode)
