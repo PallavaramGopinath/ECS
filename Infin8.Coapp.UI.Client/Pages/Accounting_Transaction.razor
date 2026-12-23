@@ -519,7 +519,7 @@ else
 
     private void ResetForm()
     {
-        transaction.Transaction_Date = DateTime.Today; 
+        // Transaction_Date stays as loaded: it is the business day, not the system date.
         transaction.Receipt_Payment = 0;
         transaction.Cash_Adjustment = 0;
         transaction.Ledger_Id = 0;
