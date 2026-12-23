@@ -48,6 +48,7 @@ namespace Infin8.Coapp.Repository
         ILoanSanctionRepository LoanSanction { get; }
         ILoanSanctionTrnRepository LoanSanctionTrn { get; }
         IEcsShareCapitalSetupRepository EcsShareCapitalSetup { get; }
+        IEcsSanctionDeductionsRepository EcsSanctionDeductions { get; }
         IEcsLoanSanctionRepository EcsLoanSanction { get; }
         IEcsLoanDisbursementRepository EcsLoanDisbursement { get; }
         IEcsLoanRecoveryRepository EcsLoanRecovery { get; }

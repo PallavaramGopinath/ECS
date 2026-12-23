@@ -1,0 +1,204 @@
+@page "/ecs-loan-sanction-deductions"
+@using System.Net.Http.Json
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.Utility
+@using Infin8.Coapp.Utility.Enums
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@rendermode InteractiveWebAssembly
+@attribute [Authorize(Roles = "Admin,Maker,Checker")]
+@inject HttpClient Http
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>ECS Loan Sanction Deductions</PageTitle>
+
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb mb-2">
+        <li class="breadcrumb-item"><a href="/">Home</a></li>
+        <li class="breadcrumb-item">Administration</li>
+        <li class="breadcrumb-item">Products</li>
+        <li class="breadcrumb-item active" aria-current="page">ECS Loan Sanction Deductions</li>
+    </ol>
+</nav>
+
+@if (!ready)
+{
+    <div class="d-flex align-items-center gap-2 text-muted" role="status">
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>Loading…
+    </div>
+}
+else if (institution != InstitutionType.ECS)
+{
+    <div class="alert alert-warning" role="alert">Sanction deductions are available only for ECS societies.</div>
+}
+else
+{
+    <h4 class="mb-1"><i class="bi bi-list-check me-2 text-primary" aria-hidden="true"></i>ECS Loan Sanction Deductions</h4>
+    <p class="text-muted">Ledgers that can be added by hand on the Recoverables tab of ECS Loan Sanction. Changes do not affect saved sanctions.</p>
+
+    @if (!string.IsNullOrEmpty(message))
+    {
+        <div class="alert @(success ? "alert-success" : "alert-danger")" role="alert">@message</div>
+    }
+
+    @if (setup != null)
+    {
+        @if (isAdmin)
+        {
+            <fieldset class="card border-0 shadow-sm mb-3" disabled="@busy">
+                <div class="card-body row g-3 align-items-end">
+                    <div class="col-md-5">
+                        <label class="form-label" for="deduction-ledger">Ledger</label>
+                        <select id="deduction-ledger" class="form-select" @bind="ledgerId">
+                            <option value="0">-- Select ledger --</option>
+                            @foreach (var l in setup.Ledgers) { <option value="@l.Value">@l.Text</option> }
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="deduction-from">Deduct from</label>
+                        <select id="deduction-from" class="form-select" @bind="deductFrom">
+                            <option value="@EcsSanctionDeductionVM.FromMember">Member</option>
+                            <option value="@EcsSanctionDeductionVM.FromSurety">Surety member</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4 d-flex gap-2">
+                        <button type="button" class="btn btn-primary" disabled="@(ledgerId == "0")" @onclick="SaveEntryAsync">@(editing == null ? "Add" : "Save change")</button>
+                        @if (editing != null) { <button type="button" class="btn btn-outline-secondary" @onclick="ClearEntry">Cancel</button> }
+                    </div>
+                </div>
+            </fieldset>
+        }
+        else
+        {
+            <div class="alert alert-info">You can view this list. An Admin must make changes.</div>
+        }
+
+        <div class="card border-0 shadow-sm">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light"><tr><th scope="col">Ledger</th><th scope="col">Deduct from</th><th scope="col">Active</th><th scope="col"></th></tr></thead>
+                    <tbody>
+                        @if (setup.Deductions.Count == 0)
+                        {
+                            <tr><td colspan="4" class="text-center text-muted py-4">No sanction deductions are set up.</td></tr>
+                        }
+                        @foreach (var d in setup.Deductions)
+                        {
+                            <tr @key="d.Id" class="@(d.IsActive ? "" : "text-muted")">
+                                <td>@(d.LedgerName ?? $"Ledger {d.LedgerId}")</td>
+                                <td>@d.DeductFromText</td>
+                                <td>@(d.IsActive ? "Yes" : "No")</td>
+                                <td class="text-end">
+                                    @if (isAdmin)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-primary me-1" disabled="@busy" @onclick="() => Edit(d)">Edit</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@busy" @onclick="() => ToggleAsync(d)">@(d.IsActive ? "Make inactive" : "Make active")</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private const string Api = "api/ecssanctiondeductions";
+    private bool ready, busy, isAdmin, success;
+    private string? message;
+    private InstitutionType institution;
+    private EcsSanctionDeductionSetupVM? setup;
+    private EcsSanctionDeductionVM? editing;
+    private string ledgerId = "0";
+    private string deductFrom = EcsSanctionDeductionVM.FromMember;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var user = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+            institution = user.SocietyType.ToInstitutionType();
+            isAdmin = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User.IsInRole("Admin");
+            if (institution == InstitutionType.ECS) await LoadAsync();
+        }
+        catch { message = "The list could not be loaded. Reload the page or log in again."; }
+        finally { ready = true; }
+    }
+
+    private async Task LoadAsync()
+    {
+        using var response = await Http.GetAsync(Api);
+        if (response.IsSuccessStatusCode) setup = await response.Content.ReadFromJsonAsync<EcsSanctionDeductionSetupVM>();
+        else
+        {
+            success = false;
+            message = await FailureAsync(response);
+        }
+    }
+
+    private void Edit(EcsSanctionDeductionVM d)
+    {
+        editing = d;
+        ledgerId = setup!.Ledgers.Any(l => l.Value == d.LedgerId.ToString()) ? d.LedgerId.ToString() : "0";
+        deductFrom = d.DeductFrom;
+        message = null;
+    }
+
+    private void ClearEntry()
+    {
+        editing = null;
+        ledgerId = "0";
+        deductFrom = EcsSanctionDeductionVM.FromMember;
+    }
+
+    private Task SaveEntryAsync() => SaveAsync(new EcsSanctionDeductionVM
+    {
+        Id = editing?.Id ?? 0, LedgerId = decimal.Parse(ledgerId), DeductFrom = deductFrom, IsActive = editing?.IsActive ?? true
+    });
+
+    private Task ToggleAsync(EcsSanctionDeductionVM d) => SaveAsync(new EcsSanctionDeductionVM
+    {
+        Id = d.Id, LedgerId = d.LedgerId, DeductFrom = d.DeductFrom, IsActive = !d.IsActive
+    });
+
+    private async Task SaveAsync(EcsSanctionDeductionVM vm)
+    {
+        if (busy) return;
+        busy = true;
+        message = null;
+        success = false;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync(Api, vm);
+            if (!response.IsSuccessStatusCode) { message = await FailureAsync(response); return; }
+            success = true;
+            message = "Deduction saved.";
+            ClearEntry();
+            await LoadAsync();
+        }
+        catch
+        {
+            success = false;
+            message = "Could not confirm the save. Reload the page to check the list.";
+        }
+        finally { busy = false; }
+    }
+
+    private static async Task<string> FailureAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            var result = await response.Content.ReadFromJsonAsync<EcsSanctionDeductionSaveResultVM>();
+            if (!string.IsNullOrWhiteSpace(result?.Message)) return result.Message;
+        }
+        catch { }
+        return response.StatusCode switch
+        {
+            System.Net.HttpStatusCode.Unauthorized => "Your session has expired. Log in again.",
+            System.Net.HttpStatusCode.Forbidden => "You do not have permission to change this list.",
+            _ => "The list could not be loaded or saved. Reload and try again."
+        };
+    }
+}

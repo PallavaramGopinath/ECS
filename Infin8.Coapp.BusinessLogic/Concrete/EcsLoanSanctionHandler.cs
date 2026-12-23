@@ -17,6 +17,8 @@ namespace Infin8.Coapp.BusinessLogic
         // Every ECS product (surety, education, draught, …) is Loan_Type 1, told apart by Scheme_Id (spec 07 §3.3).
         private static readonly int[] EcsSanctionLoanTypes = { (int)LoanCategory.ThriftCreditLoans };
         private const double Tolerance = 0.005;
+        private const int DormantMemberStatus = 2;
+        private const int ReceiptDescriptionLength = 60;
 
         readonly IUnitOfWork _unitOfWork;
         readonly ICreateReportsHandler _createReportsHandler;
@@ -44,11 +46,31 @@ namespace Infin8.Coapp.BusinessLogic
             return await _unitOfWork.EcsLoanSanction.GetSchemeItemsAsync(types, brCode);
         }
 
+        /// <summary>Null when the member may be sanctioned a loan; otherwise why not (spec 43 §1).</summary>
+        private static string? DormantMessage(SuretyLoanSanctionDataVM member) =>
+            member.Found && member.MemberStatus == DormantMemberStatus
+                ? $"Member {member.MemberNo} {member.MemberName} is non-operative (dormant). A loan cannot be sanctioned." : null;
+
+        private static SuretyLoanSanctionDataVM RefuseDormant(SuretyLoanSanctionDataVM member) =>
+            DormantMessage(member) is { } message ? new SuretyLoanSanctionDataVM { Found = false, Message = message } : member;
+
+        /// <summary>Null when the surety is free for this borrower; otherwise whom the surety stands for (spec 43 §3).</summary>
+        private async Task<string?> GetSuretyInUseMessageAsync(SuretyLoanSanctionDataVM member, string brCode)
+        {
+            if (member.SuretyMem_Id <= 0) return null;
+            var use = (await _unitOfWork.EcsLoanSanction.GetSuretyUsesAsync(member.Mem_Id, brCode))
+                .FirstOrDefault(u => u.SuretyId == member.SuretyMem_Id);
+            if (use == null) return null;
+            var where = use.SanctionId.HasValue ? $"sanction {use.SanctionId}" : $"loan {use.LoanNo}";
+            return $"Surety {member.SuretyMemberNo} {member.SuretyMemberName} already stands surety for member "
+                   + $"{use.BorrowerNo} {use.BorrowerName} ({where}). Choose another surety.";
+        }
+
         public async Task<SuretyLoanSanctionDataVM> GetMemberAsync(string memberNo, DateTime asOn, string brCode)
         {
             try
             {
-                return await _unitOfWork.EcsLoanSanction.GetMemberAsync(memberNo, asOn, brCode);
+                return RefuseDormant(await _unitOfWork.EcsLoanSanction.GetMemberAsync(memberNo, asOn, brCode));
             }
             catch (Exception ex)
             {
@@ -62,19 +84,42 @@ namespace Infin8.Coapp.BusinessLogic
         public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode, decimal? suretyFor = null)
             => _unitOfWork.EcsLoanSanction.SearchMembersAsync(term, brCode, suretyFor);
 
-        public Task<SuretyLoanSanctionDataVM> GetSelectedMemberAsync(decimal memId, DateTime asOn, string brCode)
-            => _unitOfWork.EcsLoanSanction.GetMemberByIdAsync(memId, asOn, brCode, openOnly: true);
+        public async Task<SuretyLoanSanctionDataVM> GetSelectedMemberAsync(decimal memId, DateTime asOn, string brCode)
+            => RefuseDormant(await _unitOfWork.EcsLoanSanction.GetMemberByIdAsync(memId, asOn, brCode, openOnly: true));
 
-        public async Task<SuretyLoanSanctionDataVM> AssignMissingSuretyAsync(decimal memId, decimal suretyId, DateTime asOn, string brCode)
+        public async Task<SuretyLoanSanctionDataVM> AssignSuretyAsync(decimal memId, decimal suretyId, DateTime asOn, string brCode)
         {
             var repo = _unitOfWork.EcsLoanSanction;
-            await repo.AssignMissingSuretyAsync(memId, suretyId, brCode);
-            var member = await repo.GetMemberByIdAsync(memId, asOn, brCode, openOnly: true);
-            if (member.Found && member.SuretyMem_Id != suretyId)
-                member.Message = member.SuretyMem_Id > 0
-                    ? "This member already has a registered surety. The current surety is shown."
-                    : "Select another open member of this branch as surety.";
-            return member;
+            _unitOfWork.BeginTransaction();
+            try
+            {
+                await repo.LockSuretyAssignmentAsync(brCode);
+                var member = await repo.GetMemberByIdAsync(memId, asOn, brCode, openOnly: true);
+                string? error = !member.Found ? member.Message : DormantMessage(member);
+                if (error == null)
+                {
+                    // A valid surety is replaced only when that surety already stands for someone else.
+                    bool replaceCurrent = await GetSuretyInUseMessageAsync(member, brCode) != null;
+                    if (member.SuretyMem_Id > 0 && !replaceCurrent)
+                        error = member.SuretyMem_Id == suretyId ? null
+                            : "This member already has a registered surety. The current surety is shown.";
+                    else if (!await repo.IsAssignableSuretyAsync(suretyId, memId, brCode))
+                        error = "Select another open member of this branch who is not already surety for another member.";
+                    else
+                    {
+                        await repo.AssignSuretyAsync(memId, suretyId, replaceCurrent, brCode);
+                        member = await repo.GetMemberByIdAsync(memId, asOn, brCode, openOnly: true);
+                    }
+                }
+                _unitOfWork.CommitTransaction();
+                member.Message = error;
+                return member;
+            }
+            catch
+            {
+                _unitOfWork.RollBack();
+                throw;
+            }
         }
 
         public async Task<SuretyLoanSanctionDataVM> UpdateMemberDobAsync(EcsMemberDobVM vm, DateTime asOn, string brCode)
@@ -143,7 +188,7 @@ namespace Infin8.Coapp.BusinessLogic
             d.MaxLoanLimit = map?.MaxLoanLimit ?? 0;
 
             var roi = await repo.GetRoiAsync(schemeId, asOn, brCode);
-            if (roi.HasValue)
+            if (roi is { roi: > 0, pi: > 0 })
             {
                 d.RoiTemplateFound = true;
                 d.RateOfInterest = roi.Value.roi;
@@ -154,8 +199,8 @@ namespace Infin8.Coapp.BusinessLogic
                 d.Warnings.Add(new SanctionWarningVM
                 {
                     Code = "ROI_NOT_FOUND",
-                    Blocking = false,
-                    Message = $"ROI template not found for scheme {scheme.Scheme_Name} as on {asOn:dd/MM/yyyy}. Enter ROI and penal rate."
+                    Blocking = true,
+                    Message = RatesMissingMessage(scheme, asOn)
                 });
             }
 
@@ -165,6 +210,9 @@ namespace Infin8.Coapp.BusinessLogic
 
                 // The loan cannot run past retirement: service in months is mandatory and caps the period.
                 var member = await repo.GetMemberByIdAsync(memId, asOn, brCode);
+                if (DormantMessage(member) is { } dormant)
+                    d.Warnings.Add(new SanctionWarningVM { Code = "DORMANT", Blocking = true, Message = dormant });
+                if (d.IsSuretyRequired) d.SuretyInUseMessage = await GetSuretyInUseMessageAsync(member, brCode);
                 if (member.ServiceInMonths == null)
                     d.Warnings.Add(new SanctionWarningVM
                     {
@@ -189,6 +237,10 @@ namespace Infin8.Coapp.BusinessLogic
             }
             return d;
         }
+
+        private static string RatesMissingMessage(Loan_Schemes scheme, DateTime asOn) =>
+            $"Interest and penal rates are not set for {scheme.Scheme_Name} as on {asOn:dd/MM/yyyy}. "
+            + "Ask an Admin to set them in the loan interest template.";
 
         private async Task<List<SanctionWarningVM>> GetSchemeWarningsAsync(decimal memId, long schemeId,
             decimal excludeSanctionId, DateTime asOn, int minInstalments, string brCode)
@@ -425,12 +477,20 @@ namespace Infin8.Coapp.BusinessLogic
             return EcsLoanInstalment.Calculate(amount, period, roi, instType);
         }
 
-        public async Task<DeductableLoanRowVM> ResolveDeductionAsync(decimal ledId, string brCode)
+        public async Task<DeductableLoanRowVM?> ResolveDeductionAsync(decimal deductionId, string brCode)
         {
-            var (status, dmId, ledName) = await _unitOfWork.EcsLoanSanction.ResolveDeductionStatusAsync(ledId, brCode);
+            var deduction = (await _unitOfWork.EcsSanctionDeductions.GetDeductionsAsync(brCode, activeOnly: true))
+                .FirstOrDefault(d => d.Id == deductionId);
+            if (deduction == null) return null;
+            bool fromSurety = deduction.DeductFrom == EcsSanctionDeductionVM.FromSurety;
+            var (status, dmId, ledName) = await _unitOfWork.EcsLoanSanction.ResolveDeductionStatusAsync(deduction.LedgerId, brCode);
+            const string suffix = " (Surety)";
+            if (fromSurety && ledName?.Length > ReceiptDescriptionLength - suffix.Length)
+                ledName = ledName[..(ReceiptDescriptionLength - suffix.Length)];
             return new DeductableLoanRowVM
             {
-                Status = status, DM_Id = dmId, Led_Id = ledId, Ledger_Name = ledName,
+                Deduction_Id = deductionId, DeductFrom = deduction.DeductFrom, Status = status == "MS" && fromSurety ? "SS" : status,
+                DM_Id = dmId, Led_Id = deduction.LedgerId, Ledger_Name = fromSurety ? ledName + suffix : ledName,
                 IsManual = true, RowType = "Manual"
             };
         }
@@ -459,6 +519,7 @@ namespace Infin8.Coapp.BusinessLogic
                 if (ex is EcsShareCapitalException) return Fail(ex.Message);
                 if (ex.GetBaseException() is PostgresException { SqlState: "55P03" or "40001" or "40P01" or "23505" })
                     return Fail("Another transaction is in progress. Nothing was saved. Refresh recoverables and try again.");
+                if (EcsSanctionDeductionsHandler.IsMissingTable(ex)) return Fail(EcsSanctionDeductionsHandler.MissingTableMessage);
                 if (ex.GetBaseException() is PostgresException { SqlState: "42P01" or "42703" })
                     return Fail("Share-capital schema is unavailable. Apply 38-sharecapital-on-ecs-loans.sql and reload.");
                 throw;
@@ -493,6 +554,7 @@ namespace Infin8.Coapp.BusinessLogic
             // --- Member, scheme, loan terms (§3.11) ---
             var member = await repo.GetMemberByIdAsync(vm.Mem_Id, date, brCode);
             if (!member.Found) return Fail("Member is not selected or not found.");
+            if (DormantMessage(member) is { } dormant) return Fail(dormant);
             if (member.ServiceErrors.Count > 0) return Fail(member.ServiceErrors);
             if (member.ServiceInMonths <= 0)
                 errors.Add("Member has no remaining service before retirement.");
@@ -503,11 +565,17 @@ namespace Infin8.Coapp.BusinessLogic
 
             var map = await _unitOfWork.MapGeneral.GetMapGeneralAsync(brCode);
 
+            // The rates always come from the template; the page only shows them (spec 43 §2).
+            if (await repo.GetRoiAsync(vm.Scheme_Id, date, brCode) is not { roi: > 0, pi: > 0 } rates)
+                return Fail(RatesMissingMessage(scheme, date));
+            if (Math.Abs(vm.RateOfInterest - rates.roi) > 1e-9 || Math.Abs(vm.PenalRate - rates.pi) > 1e-9)
+                return Fail("The interest rate has changed. Select the loan again.");
+            vm.RateOfInterest = rates.roi;
+            vm.PenalRate = rates.pi;
+
             if (vm.GrossPay <= 0) errors.Add("Enter the gross pay.");
             if (vm.LoanAmount <= 0) errors.Add("Loan amount must be greater than zero.");
             if (vm.PeriodOfLoan <= 0) errors.Add("Period of loan must be greater than zero.");
-            if (vm.RateOfInterest <= 0) errors.Add("Rate of interest must be greater than zero.");
-            if (vm.PenalRate <= 0) errors.Add("Penal rate must be greater than zero.");
             if (vm.InstalmentAmount <= 0) errors.Add("Instalment amount must be greater than zero.");
             if (vm.FirstDueDate == null || vm.FirstDueDate.Value.Day != 1 || vm.FirstDueDate.Value.Date < date)
                 errors.Add("First due date must be the 1st of a month, on or after the sanction date.");
@@ -515,6 +583,8 @@ namespace Infin8.Coapp.BusinessLogic
                 errors.Add("A surety is required for this loan scheme. Assign a surety to the member before saving.");
             else if (scheme.IssurityMemberRequired == 1 && vm.SuretyMem_Id != member.SuretyMem_Id)
                 errors.Add("The registered surety has changed. Reload the member and check the recoverables before saving.");
+            else if (scheme.IssurityMemberRequired == 1 && await GetSuretyInUseMessageAsync(member, brCode) is { } inUse)
+                errors.Add(inUse);
             if (scheme.MaximumLoanAmount > 0 && vm.LoanAmount > scheme.MaximumLoanAmount)
                 errors.Add($"Loan amount exceeds this loan's limit of {scheme.MaximumLoanAmount:0}.");
 
@@ -552,7 +622,7 @@ namespace Infin8.Coapp.BusinessLogic
             if (vm.InstalmentAmount < recov.InstalmentAmount)
                 errors.Add($"Instalment amount cannot be less than the calculated instalment of {recov.InstalmentAmount}.");
 
-            var rows = await ValidateRowsAsync(vm, recov, brCode, errors);
+            var rows = await ValidateRowsAsync(vm, recov, scheme.IssurityMemberRequired == 1 ? member.SuretyMem_Id : 0, brCode, errors);
             if (errors.Count > 0) return Fail(errors);
             // Only the principal rows that will actually post may reduce the capital base.
             var finalCapital = await EcsLoanShareCapital.CalculateAsync(_unitOfWork, vm.Mem_Id, vm.SuretyMem_Id,
@@ -626,8 +696,8 @@ namespace Infin8.Coapp.BusinessLogic
                 TotalIntOS = rows.Where(r => r.Status == "I" || r.Status == "PI").Sum(r => r.Outstanding),
                 ShareCapitalDue = rows.Where(r => r.Status == "MS").Sum(r => r.Outstanding),
                 ShareCapitalSurityDue = rows.Where(r => r.Status == "SS").Sum(r => r.Outstanding),
-                ThriftDepositDue = rows.Where(r => r.Status == "D" && r.DM_Id == (map?.ThriftDeposit_DMId ?? -1)).Sum(r => r.Outstanding),
-                OtherDues = rows.Where(r => r.Status is "DTo" or "DBy" or "G").Sum(r => r.Outstanding),
+                ThriftDepositDue = rows.Where(r => r.Status == "D" && r.Mem_Id == vm.Mem_Id && r.DM_Id == (map?.ThriftDeposit_DMId ?? -1)).Sum(r => r.Outstanding),
+                OtherDues = rows.Where(r => r.Status is "DTo" or "DBy" or "G" || (r.Status == "D" && r.Mem_Id != vm.Mem_Id)).Sum(r => r.Outstanding),
                 TwentyFiveTimesOfGP = elig.TwentyFiveTimesOfGross, FiftyPercentOnGP = elig.FiftyPercentOfGross,
                 TwentyFivePercentOnGP = elig.TwentyFivePercentOfGross, DemandAmt = elig.Demand, NetPayAfterDemand = elig.NetPay,
                 LoanAppliedAmt = vm.LoanAmount, PeriodOfLoan = vm.PeriodOfLoan,
@@ -694,10 +764,10 @@ namespace Infin8.Coapp.BusinessLogic
         /// <summary>
         /// Matches every client row to a server-computed source and takes ledger, loan and snapshot fields
         /// from the server. Only the recovered amount comes from the client, and it is capped at the source.
-        /// Manual rows get their status from the ledger (§3.8).
+        /// Manual rows take ledger, status and member from their sanction deduction (spec 43 §4).
         /// </summary>
         private async Task<List<DeductableLoanRowVM>> ValidateRowsAsync(SuretyLoanSanctionSaveVM vm, EcsRecoverablesVM recov,
-            string brCode, List<string> errors)
+            decimal suretyId, string brCode, List<string> errors)
         {
             var result = new List<DeductableLoanRowVM>();
             errors.AddRange(EcsShareCapitalCalculator.ValidateRows(recov.ShareCapitalCalculation!, vm.DeductionRows));
@@ -709,14 +779,24 @@ namespace Infin8.Coapp.BusinessLogic
 
                 if (r.IsManual)
                 {
-                    if (r.Led_Id <= 0) { errors.Add("A manual deduction has no ledger."); continue; }
-                    var resolved = await ResolveDeductionAsync(r.Led_Id, brCode);
+                    var resolved = await ResolveDeductionAsync(r.Deduction_Id, brCode);
+                    if (resolved == null)
+                    {
+                        errors.Add($"'{r.Ledger_Name}' is not an active sanction deduction. Remove it and choose from the list again.");
+                        continue;
+                    }
+                    bool fromSurety = resolved.DeductFrom == EcsSanctionDeductionVM.FromSurety;
+                    if (fromSurety && suretyId <= 0)
+                    {
+                        errors.Add($"'{resolved.Ledger_Name}' cannot be recovered: this loan has no surety.");
+                        continue;
+                    }
                     if (resolved.Status is "MS" or "SS")
                     {
                         errors.Add("Manual share-capital deductions are not allowed. Use the calculated MS/SS rows.");
                         continue;
                     }
-                    resolved.Mem_Id = vm.Mem_Id;
+                    resolved.Mem_Id = fromSurety ? suretyId : vm.Mem_Id;
                     resolved.Outstanding = amount;
                     result.Add(resolved);
                     continue;

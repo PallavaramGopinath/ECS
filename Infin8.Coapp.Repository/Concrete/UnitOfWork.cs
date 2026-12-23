@@ -61,6 +61,7 @@ namespace Infin8.Coapp.Repository
         private LoanSanctionRepository? _loanSanctionRepository;
         private LoanSanctionTrnRepository? _loanSanctionTrnRepository;
         private EcsShareCapitalSetupRepository? _ecsShareCapitalSetupRepository;
+        private EcsSanctionDeductionsRepository? _ecsSanctionDeductionsRepository;
         private EcsLoanSanctionRepository? _ecsLoanSanctionRepository;
         private EcsLoanDisbursementRepository? _ecsLoanDisbursementRepository;
         private EcsLoanRecoveryRepository? _ecsLoanRecoveryRepository;
@@ -243,6 +244,7 @@ namespace Infin8.Coapp.Repository
         public ILoanSanctionRepository LoanSanction => _loanSanctionRepository ??= new LoanSanctionRepository(_context);
         public ILoanSanctionTrnRepository LoanSanctionTrn => _loanSanctionTrnRepository ??= new LoanSanctionTrnRepository(_context);
         public IEcsShareCapitalSetupRepository EcsShareCapitalSetup => _ecsShareCapitalSetupRepository ??= new EcsShareCapitalSetupRepository(_context);
+        public IEcsSanctionDeductionsRepository EcsSanctionDeductions => _ecsSanctionDeductionsRepository ??= new EcsSanctionDeductionsRepository(_context);
         public IEcsLoanSanctionRepository EcsLoanSanction => _ecsLoanSanctionRepository ??= new EcsLoanSanctionRepository(_context);
         public IEcsLoanDisbursementRepository EcsLoanDisbursement => _ecsLoanDisbursementRepository ??= new EcsLoanDisbursementRepository(_context);
         public IEcsLoanRecoveryRepository EcsLoanRecovery => _ecsLoanRecoveryRepository ??= new EcsLoanRecoveryRepository(_context);

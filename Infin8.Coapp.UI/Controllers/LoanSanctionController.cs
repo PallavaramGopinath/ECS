@@ -27,19 +27,17 @@ namespace Infin8.Coapp.API.Controllers
         readonly IEcsLoanSanctionHandler _sanctionHandler;
         readonly IEcsLoanDisbursementHandler _disbursementHandler;
         readonly IEcsLoanRecoveryHandler _recoveryHandler;
-        readonly IFinLedgerHandler _finLedgerHandler;
         readonly IGeneralHandler _generalHandler;
         readonly IReportsHandler _reportsHandler;
         readonly IWebHostEnvironment _webHostEnvironment;
 
-        public LoanSanctionController(IEcsLoanSanctionHandler sanctionHandler, IFinLedgerHandler finLedgerHandler,
+        public LoanSanctionController(IEcsLoanSanctionHandler sanctionHandler,
             IGeneralHandler generalHandler, IReportsHandler reportsHandler, IWebHostEnvironment webHostEnvironment,
             IEcsLoanDisbursementHandler disbursementHandler, IEcsLoanRecoveryHandler recoveryHandler)
         {
             _sanctionHandler = sanctionHandler;
             _disbursementHandler = disbursementHandler;
             _recoveryHandler = recoveryHandler;
-            _finLedgerHandler = finLedgerHandler;
             _generalHandler = generalHandler;
             _reportsHandler = reportsHandler;
             _webHostEnvironment = webHostEnvironment;
@@ -234,7 +232,7 @@ namespace Infin8.Coapp.API.Controllers
             if (!await IsEcsAsync(ctx.BrCode)) return NotEcs();
             if (memId <= 0 || suretyId <= 0 || memId == suretyId)
                 return BadRequest(new SanctionSaveResultVM { Message = "Select a different member as surety." });
-            return Ok(await _sanctionHandler.AssignMissingSuretyAsync(memId, suretyId, ctx.CurrentDate, ctx.BrCode));
+            return Ok(await _sanctionHandler.AssignSuretyAsync(memId, suretyId, ctx.CurrentDate, ctx.BrCode));
         }
 
         /// <summary>Records a missing date of birth in mem_master; returns the member with service recomputed.</summary>
@@ -264,15 +262,6 @@ namespace Infin8.Coapp.API.Controllers
         public async Task<ActionResult<EcsSuretyDetailsVM>> GetSuretyDetails(long schemeId, decimal suretyMemId, string brCode)
             => Ok(await _sanctionHandler.GetSuretyDetailsAsync(schemeId, suretyMemId, BusinessDay(), brCode));
 
-        /// <summary>Ledger dropdown for manual deductions — excludes cash and bank ledgers.</summary>
-        [HttpGet]
-        [Route("GetLedgers/{brCode}")]
-        public async Task<ActionResult<List<DropdownItem>>> GetLedgers(string brCode)
-        {
-            var items = await _finLedgerHandler.GetLedgerItemsExceptBankLedgersAsyn(brCode);
-            return Ok(items ?? new List<DropdownItem>());
-        }
-
         [HttpPost]
         [Route("GetRecoverables")]
         public async Task<ActionResult<EcsRecoverablesVM>> GetRecoverables([FromBody] EcsRecoverablesRequestVM req)
@@ -282,10 +271,17 @@ namespace Infin8.Coapp.API.Controllers
             return Ok(await _sanctionHandler.GetRecoverablesAsync(req, ctx.CurrentDate, ctx.BrCode));
         }
 
-        [HttpGet]
-        [Route("ResolveDeductionStatus/{ledId:decimal}/{brCode}")]
-        public async Task<ActionResult<DeductableLoanRowVM>> ResolveDeductionStatus(decimal ledId, string brCode)
-            => Ok(await _sanctionHandler.ResolveDeductionAsync(ledId, brCode));
+        /// <summary>A new manual row for an active sanction deduction (spec 43 §4).</summary>
+        [HttpGet("ResolveDeduction/{deductionId:decimal}")]
+        public async Task<ActionResult<DeductableLoanRowVM>> ResolveDeduction(decimal deductionId)
+        {
+            var ctx = UserContext();
+            if (!await IsEcsAsync(ctx.BrCode)) return NotEcs();
+            var row = await _sanctionHandler.ResolveDeductionAsync(deductionId, ctx.BrCode);
+            return row == null
+                ? NotFound(new SanctionSaveResultVM { Message = "This deduction is no longer active. Reload the page." })
+                : Ok(row);
+        }
 
         [HttpPost]
         [Route("CalculateEligibility")]

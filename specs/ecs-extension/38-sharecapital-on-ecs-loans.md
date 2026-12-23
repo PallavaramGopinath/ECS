@@ -797,6 +797,7 @@ Authenticated browser verification remains pending. No schema/connection-setting
   the member's reviewed `MS` choice, with the limits of §17: a share-capital-applicable scheme,
   no more than the gross loan, and positive net proceeds. If an MS row is already listed, the
   user is directed to its Modify action. SS cannot be added this way.
+  (Spec 43 §4.4 changed this: SS can be added through the "Share Capital — Surety member" deduction in matching mode 1.)
 - The amount is the operator's. The calculation still does not include undisbursed sanctions.
 - Example: member 03674, surety 03685, gross loan 22000, required 43290, held 51000, so the
   calculated MS is 0. Adding 2000 gives MS 2000, net proceeds 20000 and shares of 53000 after

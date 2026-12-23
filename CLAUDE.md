@@ -421,6 +421,20 @@ already points at it), API `api/ecsrecovery/*` (`EcsRecoveryController`, ECS-gat
   moves part of a member's saved receipts to the excess ledger by editing the recovery voucher **in place** (spec 13 §16),
   so deleting the saved recovery reverses refunds too. Admin/Checker. Its menu row comes from `12-ecs-demand-calculation.sql`.
 
+### ECS loan sanction rules (spec 43)
+
+Spec: `specs/ecs-extension/43-ecs-loan-sanction-modifications.md`. Run its `.sql` on each ECS database before deploying the code.
+
+- **Dormant** (`memberstatus = 2`) borrowers are refused at member load, scheme selection and save. The check is not in
+  `GetMemberByIdAsync`, which also opens old sanctions. A dormant member may still be a surety.
+- **Rates** come only from `loan_roi_template`. `SaveCoreAsync` rereads them and refuses a difference; the page's boxes are display only.
+- **One surety, one member.** `GetSuretyUsesAsync` = live `loan_type 1` loans plus pending (`E`) sanctions of *other* members, for
+  schemes with `IssurityMemberRequired = 1`. Registration alone is not "in use". The blank id (branch code + `0000000`) is never a surety.
+- **Manual recoverables** come from `loan_sanction_deductions` (`M` borrower / `S` surety), maintained at
+  `/ecs-loan-sanction-deductions` (`api/ecssanctiondeductions`, Admin saves). On save the server takes the ledger and `Mem_Id` from
+  the `Deduction_Id`. Share capital still goes through the `MS` / `SS` choice, never a manual row.
+- **Checks:** `43-ecs-loan-sanction-checks.cs` writes to its database; use a disposable `*_test` copy.
+
 ### ECS onboarding (spec 37)
 
 The gate (§4, departures in §4.5) and steps 1–2 (Setup and Ledger openings, departures in §15.5) are built. Workbooks 3–6, the

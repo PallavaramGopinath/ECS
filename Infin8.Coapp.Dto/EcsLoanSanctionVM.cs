@@ -5,10 +5,14 @@ namespace Infin8.Coapp.Dto
         public const int ResultLimit = 50;
     }
 
+    /// <summary>Another member's live loan (LoanNo) or pending sanction (SanctionId) that a surety stands for (spec 43 §3).</summary>
+    public record EcsSuretyUseVM(decimal SuretyId, decimal BorrowerId, string? BorrowerNo, string? BorrowerName,
+        string? LoanNo, decimal? SanctionId);
+
     /// <summary>A scheme-selection warning (spec 06 §3.4 / §3.5).</summary>
     public class SanctionWarningVM
     {
-        /// <summary>DUPLICATE | ALREADY_SAVED | STIPULATED_PERIOD | ROI_NOT_FOUND | NOT_ECS | NO_SERVICE | PERIOD_REDUCED</summary>
+        /// <summary>DUPLICATE | ALREADY_SAVED | STIPULATED_PERIOD | ROI_NOT_FOUND | NOT_ECS | NO_SERVICE | PERIOD_REDUCED | DORMANT</summary>
         public string Code { get; set; } = "";
         public bool Blocking { get; set; }
         public string Message { get; set; } = "";

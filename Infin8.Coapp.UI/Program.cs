@@ -173,6 +173,7 @@ builder.Services.AddScoped<ILoanROIHandler, LoanROIHandler>();
 builder.Services.AddScoped<ILoanROITemplateHandler, LoanROITemplateHandler>();
 builder.Services.AddScoped<ILoanMemberHandler, LoanMemberHandler>();
 builder.Services.AddScoped<IEcsShareCapitalSetupHandler, EcsShareCapitalSetupHandler>();
+builder.Services.AddScoped<IEcsSanctionDeductionsHandler, EcsSanctionDeductionsHandler>();
 builder.Services.AddScoped<IEcsLoanSanctionHandler, EcsLoanSanctionHandler>();
 builder.Services.AddScoped<IEcsLoanDisbursementHandler, EcsLoanDisbursementHandler>();
 builder.Services.AddScoped<IEcsLoanRecoveryHandler, EcsLoanRecoveryHandler>();
