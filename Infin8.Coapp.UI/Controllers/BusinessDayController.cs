@@ -142,14 +142,15 @@ namespace Infin8.Coapp.API.Controllers
         [Route("day-begin/{brCode}")]
         public async Task<ActionResult<DateTime>> GetDayBeginDate(string brCode)
         {
-            DateTime currentDate = DateTime.Now;
-            var result = await _calendarHandler.DayBeginProcess(brCode);
-            currentDate= result.Date;
-            return Ok(currentDate);
-            //else
-            //{
-            //    return StatusCode(500, new { errorMessage = "error in fetcing current working date" });
-            //}
+            try
+            {
+                var result = await _calendarHandler.DayBeginProcess(brCode);
+                return Ok(result.Date);
+            }
+            catch (InvalidOperationException ex) when (ex.InnerException==null && !ex.Message.Contains("password",StringComparison.OrdinalIgnoreCase))
+            {
+                return Conflict(new { errorMessage=ex.Message });
+            }
         }
     }
 }
