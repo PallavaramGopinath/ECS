@@ -146,9 +146,8 @@ namespace Infin8.Coapp.BusinessLogic
                     transactions = await _unitOfWork.TransactionsRepository.GetStagingDataByStagingId(stagingId);
                     if (transactions.Count == 0)
                         throw new EcsRecoveryException("This transaction is no longer pending approval.");
-                    if (transactions.Any(line => line.Related_Account_Id != 29) &&
-                        await _unitOfWork.MemberDepositPayment.HasApprovedAsync(Transacted_Member_Id, brCode))
-                        throw new EcsRecoveryException("This member's settlement is complete. Use Member Dividend Payment for any later dividend.");
+                    // A cancelled member (memberstatus 2) can still transact, e.g. to be paid from member suspense creditor.
+                    // Only a second cancellation is refused (MemberDepositPaymentHandler).
                 }
                 MemberVoucherNarration member;
                 string cashNarration;
