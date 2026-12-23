@@ -113,8 +113,11 @@ namespace Infin8.Coapp.API.Controllers
         [Route("UpdateDayBegin/{currentDate}/{brCode}")]
         public async Task<ActionResult<int>> UpdateDayBegin(DateTime currentDate, string brCode)
         {
+            // The login decides the branch; a URL naming another one is refused.
+            var user = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode) || user.BrCode != brCode) return Forbid();
             int result = 0;
-            result = await _calendarHandler.UpdateCalendarStatus(currentDate, brCode, "B");
+            result = await _calendarHandler.UpdateCalendarStatus(currentDate, user.BrCode, "B");
             return Ok(result);
         }
 
@@ -144,9 +147,12 @@ namespace Infin8.Coapp.API.Controllers
         [Route("day-begin/{brCode}")]
         public async Task<ActionResult<DateTime>> GetDayBeginDate(string brCode)
         {
+            // The login decides the branch; a URL naming another one is refused.
+            var user = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode) || user.BrCode != brCode) return Forbid();
             try
             {
-                var result = await _calendarHandler.DayBeginProcess(brCode);
+                var result = await _calendarHandler.DayBeginProcess(user.BrCode);
                 return Ok(result.Date);
             }
             catch (InvalidOperationException ex) when (ex.InnerException==null && !ex.Message.Contains("password",StringComparison.OrdinalIgnoreCase))
