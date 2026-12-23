@@ -158,6 +158,12 @@
 
     private async Task ShowFailure(HttpResponseMessage response)
     {
+        if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+        {
+            _isError = true;
+            errorMessage = "Day Begin needs an Admin login. Sign in again as an Admin and retry.";
+            return;
+        }
         string? message = null;
         try
         {

@@ -138,6 +138,7 @@ namespace Infin8.Coapp.API.Controllers
             }
         }
 
+        [Authorize(Roles = "Admin")]
         [HttpGet]
         [Route("day-begin/{brCode}")]
         public async Task<ActionResult<DateTime>> GetDayBeginDate(string brCode)
