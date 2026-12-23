@@ -1,8 +1,11 @@
 ﻿@page "/transactions-dashboard"
 @using Infin8.Coapp.Dto
 @using Infin8.Coapp.UI.Client.Components.Voucher
+@using Infin8.Coapp.Utility
+@using Microsoft.AspNetCore.Components.Authorization
 @inject HttpClient _httpClient
-@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
 
 
 <div class="card mt-4">
@@ -14,7 +17,7 @@
             <div class="col-md-6">
                 <div class="form-group">
                     <label for="rptNo">Receipt No</label>
-                    <InputText class="form-control shadow-non" @bind-Value="rptNo" @onblur="() => handleRptNo(rptNo!)">
+                    <InputText class="form-control shadow-non" @bind-Value="rptNo" @onblur="HandleRptNo">
 
                     </InputText>
                 </div>
@@ -22,7 +25,7 @@
             <div class="col-md-6">
                 <div class="form-group">
                     <label for="rptNo">Payment No</label>
-                    <InputText class="form-control shadow-non" @bind-Value="pmtNo" @onblur="() => handlePmtNo(pmtNo!)">
+                    <InputText class="form-control shadow-non" @bind-Value="pmtNo" @onblur="HandlePmtNo">
 
                     </InputText>
                 </div>
@@ -36,6 +39,10 @@
 {
     <p><em>Loading voucher...</em></p>
 }
+else if (message != null)
+{
+    <div class="alert alert-warning mt-3" role="alert">@message</div>
+}
 else
 {
     <VoucherDisplay Voucher="voucherData" />
@@ -44,103 +51,56 @@ else
 
 @code {
 
-    [Parameter]
-    public long VoucherId { get; set; }
-
     private DtoVoucher? voucherData;
-    private bool isLoading = true;
-    decimal yrId = 110010000023;
-    string? rptNo = string.Empty;
-    string? pmtNo = string.Empty;
-    decimal vocId = 110010122511;
-    string brCode = "11001";
-    private bool isDisposed = false;
+    private bool isLoading;
+    private string? message;
+    private string? rptNo = string.Empty;
+    private string? pmtNo = string.Empty;
+    private decimal yrId;
+    private string brCode = string.Empty;
 
-    // protected override async Task OnInitializedAsync()
-    // {
-    //     // In a real application, you would await a call to your data service
-    //     // using the VoucherId to fetch the data from the database.
-    //     // voucherData = await VoucherService.GetVoucherByIdAsync(VoucherId);
-
-    //     // For demonstration, we will use sample data.
-    //     await LoadSampleData();
-    //     isLoading = false;
-    // }
-
-    private async Task LoadSampleData()
+    protected override async Task OnInitializedAsync()
     {
-        #region ai code
-        // This method simulates fetching data based on the provided SQL query logic
-        // voucherData = new DtoVoucher
-        // {
-        //     Voc_Id = this.VoucherId,
-        //     Voc_Rpt_No = "RPT-2024-08-15",
-        //     Voc_Pmt_No = "PMT-2024-08-123",
-        //     Voc_Date = new DateTime(2024, 8, 15),
-        //     Voc_Type = 5,
-        //     Voc_Narration = "Payment for monthly office supplies and utilities.",
-        //     Transactions = new List<DtoVoucherTrn>
-        //     {
-        //         new() {
-        //             Led_Id = 20201, Led_Name = "Office Supplies", Voc_Trn_Type = 1, Voc_Pmt = 350.50f, Voc_Narr = "Purchase of stationery"
-        //         },
-
-        //         new() {
-        //             Led_Id = 20202, Led_Name = "Utilities Expense", Voc_Trn_Type = 1, Voc_Pmt = 1200.00f, Voc_Narr = "Electricity bill for July"
-        //         },
-        //         new() {
-        //             Led_Id = 10101, Led_Name = "Main Bank Account", Voc_Trn_Type = 1, Voc_Rpt = 1550.50f, Voc_Narr = "Total amount paid"
-        //         }
-        //     }
-        // };
-        #endregion 
-        var result = await _httpClient.GetFromJsonAsync<DtoVoucher>($"api/AccountsDashboard/GetTransactionByVocId/{vocId}/{brCode}");
-        if (result != null) voucherData = result;
-
-        await Task.CompletedTask;
+        var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
+        brCode = userInfoDto.BrCode ?? string.Empty;
+        yrId = userInfoDto.YrId;
     }
 
-    private async Task handleRptNo(string rptNo)
+    private async Task HandleRptNo()
     {
-        if (string.IsNullOrWhiteSpace(rptNo))
-        {
-            return;
-        }
+        if (string.IsNullOrWhiteSpace(rptNo)) return;
+        pmtNo = string.Empty;
+        await LoadVoucher($"GetTransactionByRptNo?rptNo={Uri.EscapeDataString(rptNo.Trim())}", $"receipt no {rptNo.Trim()}");
+    }
+
+    private async Task HandlePmtNo()
+    {
+        if (string.IsNullOrWhiteSpace(pmtNo)) return;
+        rptNo = string.Empty;
+        await LoadVoucher($"GetTransactionByPmtNo?pmtNo={Uri.EscapeDataString(pmtNo.Trim())}", $"payment no {pmtNo.Trim()}");
+    }
+
+    private async Task LoadVoucher(string query, string description)
+    {
+        voucherData = null;
+        message = null;
+        isLoading = true;
         try
         {
-            var result = await _httpClient.GetFromJsonAsync<DtoVoucher>($"api/AccountsDashboard/GetTransactionByRptNo?rptNo={Uri.EscapeDataString(rptNo)}&yrId={yrId}");
-            if (!isDisposed)
-            {
-                voucherData = result;
-                isLoading = false;
-                StateHasChanged(); // Manually trigger a UI update
-            }
+            var result = await _httpClient.GetFromJsonAsync<DtoVoucher>(
+                $"api/AccountsDashboard/{query}&yrId={yrId}&brCode={Uri.EscapeDataString(brCode)}");
+            // The API answers an unknown number with an empty voucher, not a 404.
+            if (result is { Voc_Id: > 0 }) voucherData = result;
+            else message = $"No transaction found for {description} in this financial year.";
         }
         catch (Exception ex)
         {
-            // Log the exception. This can help diagnose if the issue is with the HTTP call itself.
             Console.WriteLine($"Error fetching transaction: {ex.Message}");
-
-            // You might want to handle the NotFound case from your API gracefully here
-            if (!isDisposed)
-            {
-                voucherData = null; // Clear previous data on error
-                StateHasChanged();
-            }
+            message = "The transaction could not be loaded. Please try again.";
         }
-    }
-
-    private async Task handlePmtNo(string pmtNo)
-    {
-        if (pmtNo.Length > 0)
+        finally
         {
-            rptNo = "";
-            var result = await _httpClient.GetFromJsonAsync<DtoVoucher>($"api/AccountsDashboard/GetTransactionByNo/{rptNo}/{pmtNo}/{yrId}/{brCode}");
+            isLoading = false;
         }
-    }
-
-    public void Dispose()
-    {
-        isDisposed = true;
     }
 }
