@@ -83,13 +83,14 @@ namespace Infin8.Coapp.Repository
             return items;
         }
 
-        public async Task<MemberDetailsVM> GetMemberDetailsByMemIdAsync(decimal memId)
+        public async Task<MemberDetailsVM> GetMemberDetailsByMemIdAsync(decimal memId, string? brCode = null)
         {
             MemberDetailsVM memberDetails = new();
             try
             {
                 var memDetails = await (from f in CSISContext.mem_master
                                   where f.mem_id == memId && f.memberdelete == false && f.isaccountclosed == false
+                                        && (brCode == null || f.brcode == brCode)
                                   select new MemberDetailsVM
                                   {
                                       Mem_Id = f.mem_id,

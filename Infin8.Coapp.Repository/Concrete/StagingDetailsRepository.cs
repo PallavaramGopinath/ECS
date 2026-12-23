@@ -282,6 +282,9 @@ namespace Infin8.Coapp.Repository
                                         CashAdjId = details.Cash_Or_Adjustment,
                                         AccountName = account.Acc_Name,
                                         Narration = details.Module_Name,
+                                        Detail_Id = details.Id,
+                                        Transaction_Type = master.Type,
+                                        Line_Narration = details.Narration,
                                         IsCancellationAdjustment = details.Related_Account_Id == MemberDepositPaymentVM.AccountId
                                             && EF.Functions.JsonContains(details.Related_Account_Data!, """{"Payment":{"Mode":"adjustment"}}"""),
                                         ChequeNo = details.Cheque_No,
@@ -367,6 +370,9 @@ namespace Infin8.Coapp.Repository
                                         CashAdjId = details.Cash_Or_Adjustment,
                                         AccountName = account.Acc_Name,
                                         Narration = details.Module_Name,
+                                        Detail_Id = details.Id,
+                                        Transaction_Type = master.Type,
+                                        Line_Narration = details.Narration,
                                         IsCancellationAdjustment = details.Related_Account_Id == MemberDepositPaymentVM.AccountId
                                             && EF.Functions.JsonContains(details.Related_Account_Data!, """{"Payment":{"Mode":"adjustment"}}"""),
                                         ChequeNo = details.Cheque_No,

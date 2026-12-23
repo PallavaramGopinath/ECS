@@ -13,6 +13,7 @@ namespace Infin8.Coapp.Dto
         public string?   Member_No { get; set; }
         public string? Member_Name { get; set; }
         public string? Father_Name { get; set; }
+        public int? Member_Type { get; set; }
         public DateTime? Dob { get; set; }
         public int? Age { get; set; }
         public string? Address { get; set; }

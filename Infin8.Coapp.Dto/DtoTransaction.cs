@@ -29,5 +29,7 @@ namespace Infin8.Coapp.Dto
         public double AdjustmentPayment_Amount { get; set; }
         public string? Type { get; set; }
         public int Security_Type { get; set; }
+        /// <summary>The Maker's own voucher narration; null or blank means the default (specs/ecs-extension/45).</summary>
+        public string? Narration { get; set; }
     }
 }

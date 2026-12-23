@@ -25,6 +25,11 @@
         public double AdjustmentReceipt { get; set; }
         public double AdjustmentPaymnet { get; set; }
         public string? Narration { get; set; }
+        // Narration above carries the ledger name (Module_Name). These are the voucher narration (specs/ecs-extension/45).
+        public decimal Detail_Id { get; set; }
+        public string? Transaction_Type { get; set; }
+        public string? Line_Narration { get; set; }
+        public string? Default_Narration { get; set; }
         //public int DMId { get; set; }
     }
 }

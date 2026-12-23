@@ -291,6 +291,7 @@ namespace Infin8.Coapp.Repository
                                        AdjustmentPayment_Amount = details.AdjustmentPayment_Amount,
                                        Type = master.Type,
                                        Security_Type = details.Security_Type,
+                                       Narration = details.Narration,
                                    }).ToListAsync();
                 if (query != null && query.Count > 0)
                 {

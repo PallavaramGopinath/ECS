@@ -3,6 +3,7 @@ using Infin8.Coapp.Utility.Enums;
 using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using System.Net;
@@ -53,6 +54,26 @@ namespace API.Controllers
                 return NotFound();
             else
                 return Ok(items);
+        }
+
+        // Member Transaction search (specs/ecs-extension/45 §1). The branch comes from the claims.
+        [HttpGet("Search")]
+        [Authorize(Roles = "Admin,Maker,Checker")]
+        public async Task<ActionResult<List<SanctionMemberMatch>>> SearchMembers([FromQuery] string term)
+        {
+            var branch = this.GetUserInfoDto().BrCode;
+            if (string.IsNullOrWhiteSpace(term) || string.IsNullOrWhiteSpace(branch)) return BadRequest();
+            return Ok(await _memberHandler.SearchMembersAsync(term.Trim(), branch));
+        }
+
+        [HttpGet("Selected/{memId:decimal}")]
+        [Authorize(Roles = "Admin,Maker,Checker")]
+        public async Task<ActionResult<MemberDetailsVM>> GetSelectedMember(decimal memId)
+        {
+            var branch = this.GetUserInfoDto().BrCode;
+            if (string.IsNullOrWhiteSpace(branch)) return BadRequest();
+            var member = await _memberHandler.GetMemberDetailsByMemIdAsync(memId, branch);
+            return member.Mem_Id > 0 ? Ok(member) : NotFound();
         }
 
         [HttpGet]

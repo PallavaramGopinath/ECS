@@ -37,6 +37,7 @@ public sealed partial class MemberDepositPaymentHandler
                 if (addition.Member_Id != master.Member_Id || addition.Created_Date.Date != master.Created_Date.Date
                     || addition.Cash_Or_Adjustment != 2)
                     throw new EcsRecoveryException("Reload the member and check the adjustment date.");
+                await StagingDetailsHandler.ApplySocietyBankAsync(work, addition, branch);
                 var row = new Staging_Details
                 {
                     Staging_Id = stagingId, Member_Id = master.Member_Id, BrCode = branch, Staging_Status = "I",
@@ -124,7 +125,8 @@ public sealed partial class MemberDepositPaymentHandler
             Related_Account_Id = row.Related_Account_Id, Related_Account_Data = row.Related_Account_Data,
             Security_Type = row.Security_Type, Cash_Or_Adjustment = 2,
             Receipt_Amount = row.Receipt_Amount, AdjustmentReceipt_Amount = row.Receipt_Amount,
-            Payment_Amount = row.Payment_Amount, AdjustmentPayment_Amount = row.Payment_Amount
+            Payment_Amount = row.Payment_Amount, AdjustmentPayment_Amount = row.Payment_Amount,
+            Narration = row.Narration
         };
         var entries = await transactions.BuildAccountEntriesAsync([transaction], voucherId, user, settlement.YearId,
             map, new MemberVoucherNarration(holder));
@@ -174,7 +176,7 @@ public sealed partial class MemberDepositPaymentHandler
         MemberVoucherNarration particulars)
     {
         posting.VoucherTrns.Add(Utility.GetModalObject.GetFinVoucherTrObject(voucherId, row.Ledger_Id,
-            row.Receipt_Amount, row.Payment_Amount, 2, particulars.Format(row.Cheque_No),
+            row.Receipt_Amount, row.Payment_Amount, 2, particulars.Format(row.Cheque_No, row.Narration),
             false, user, settlement.YearId, account.Status, FitVoucherText(row.Module_Name ?? "", VoucherDescriptionLength),
             settlement.MemberId, branch, 0, 0, 0));
         if (account.MemberTransactionType > 0)
