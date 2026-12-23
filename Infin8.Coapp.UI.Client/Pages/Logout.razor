@@ -1,19 +1,38 @@
 ﻿@page "/logout"
-@rendermode @(new InteractiveServerRenderMode(prerender: false))
-@using Infin8.Coapp.UI.Client.Providers
-@using Infin8.Coapp.Utility
-@using Microsoft.AspNetCore.Components.Authorization
-@using Microsoft.AspNetCore.Components.WebAssembly.Http
+@* Must run in the browser: the session cookies are HttpOnly, so only a response the browser itself receives can clear them. *@
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
 @inject NavigationManager Navigation
 @inject HttpClient _httpClient
 
-<h3>Logging out…</h3>
+@if (failed)
+{
+    <h3>Could not log out</h3>
+    <p>The server could not be reached, so you are still signed in.</p>
+    <button type="button" class="btn btn-primary btn-sm" @onclick="LogoutAsync">Try again</button>
+}
+else
+{
+    <h3>Logging out…</h3>
+}
 
 @code {
+    private bool failed;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LogoutAsync();
+
+    private async Task LogoutAsync()
     {
-        await _httpClient.PostAsync("api/Auth/logout", null);
-        Navigation.NavigateTo("/login", forceLoad: true);
+        failed = false;
+        try
+        {
+            using var response = await _httpClient.PostAsync("api/Auth/logout", null);
+            failed = !response.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException)
+        {
+            failed = true;
+        }
+
+        if (!failed) Navigation.NavigateTo("/login", forceLoad: true);
     }
 }
