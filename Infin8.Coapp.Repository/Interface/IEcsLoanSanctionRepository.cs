@@ -12,7 +12,17 @@ namespace Infin8.Coapp.Repository
         Task<SuretyLoanSanctionDataVM> GetMemberByIdAsync(decimal memId, DateTime asOn, string brCode, bool openOnly = false);
         /// <summary>Sets mem_master.dob only when it is empty. False when not found or already set.</summary>
         Task<bool> SetMemberDobAsync(decimal memId, DateTime dob, string brCode);
-        Task AssignMissingSuretyAsync(decimal memId, decimal suretyId, string brCode);
+        /// <summary>Serialises surety assignments of a branch. Call inside a transaction.</summary>
+        Task LockSuretyAssignmentAsync(string brCode);
+        /// <summary>True when this member may be given to the borrower: valid, not in use and not registered to another active member.</summary>
+        Task<bool> IsAssignableSuretyAsync(decimal suretyId, decimal borrowerId, string brCode);
+        /// <summary>Sets the registered surety when it is missing or invalid; replaceCurrent also replaces a valid one.</summary>
+        Task AssignSuretyAsync(decimal memId, decimal suretyId, bool replaceCurrent, string brCode);
+        /// <summary>
+        /// Sureties standing for members other than the borrower, on live ECS loans or sanctions awaiting disbursement of
+        /// schemes that require a surety (spec 43 §3).
+        /// </summary>
+        Task<List<EcsSuretyUseVM>> GetSuretyUsesAsync(decimal borrowerId, string brCode);
         Task<EcsPayDetailsVM> GetPayDetailsAsync(decimal memId, string brCode);
         Task<Loan_Schemes?> GetSchemeAsync(long schemeId, string brCode);
         /// <summary>Latest ROI / PI from Loan_Roi_Template (agency "S", Wef ≤ asOn). Null when none.</summary>

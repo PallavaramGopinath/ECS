@@ -48,13 +48,13 @@ namespace Infin8.Coapp.Repository
             return await BuildMemberDataAsync(member, map, asOn, brCode);
         }
 
-        public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode, decimal? suretyFor = null, bool includeClosed = false)
+        public async Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode, decimal? suretyFor = null, bool includeClosed = false)
         {
             // Treat LIKE wildcards in a typed number or name as literal characters.
             var pattern = "%" + term.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
-            var members = suretyFor.HasValue ? SuretyCandidates(suretyFor.Value, brCode)
+            var members = suretyFor.HasValue ? await AssignableSuretiesAsync(suretyFor.Value, brCode)
                 : CSISContext.mem_master.Where(m => m.brcode == brCode && !m.memberdelete && (includeClosed || !m.isaccountclosed));
-            return (from m in members
+            return await (from m in members
                     where (EF.Functions.ILike(m.memberno!, pattern, @"\") || EF.Functions.ILike(m.perno!, pattern, @"\")
                            || EF.Functions.ILike(m.membername!, pattern, @"\") || EF.Functions.ILike(m.fathername!, pattern, @"\"))
                     orderby (m.memberno == term || m.perno == term) descending, m.membername, m.memberno, m.mem_id
@@ -62,18 +62,81 @@ namespace Infin8.Coapp.Repository
                    .Take(SanctionMemberMatch.ResultLimit).ToListAsync();
         }
 
-        private IQueryable<mem_master> SuretyCandidates(decimal borrowerId, string brCode) =>
-            CSISContext.mem_master.Where(m => m.brcode == brCode && m.mem_id > 0 && m.mem_id != borrowerId
-                                              && !m.memberdelete && !m.isaccountclosed && !m.ismemexpired);
+        /// <summary>
+        /// Members who can be a surety at all. Migrated members without a surety point at branch code + 0000000, which in
+        /// some branches is a real but blank mem_master row; it is never a surety.
+        /// </summary>
+        private IQueryable<mem_master> SuretyCandidates(decimal borrowerId, string brCode)
+        {
+            var blankId = BranchScopedId.Floor(brCode);
+            return CSISContext.mem_master.Where(m => m.brcode == brCode && m.mem_id > 0 && m.mem_id != blankId && m.mem_id != borrowerId
+                                                     && !m.memberdelete && !m.isaccountclosed && !m.ismemexpired);
+        }
 
-        public async Task AssignMissingSuretyAsync(decimal memId, decimal suretyId, string brCode)
+        /// <summary>Candidates who are free: not in use, and not registered to another active member.</summary>
+        private async Task<IQueryable<mem_master>> AssignableSuretiesAsync(decimal borrowerId, string brCode)
+        {
+            var taken = (await GetSuretyUsesAsync(borrowerId, brCode)).Select(u => u.SuretyId).ToList();
+            taken.AddRange(await (from m in CSISContext.mem_master
+                                  where m.brcode == brCode && m.mem_id != borrowerId && m.suretymem_id > 0 && m.memberstatus == 1
+                                        && !m.memberdelete && !m.isaccountclosed && !m.ismemexpired
+                                  select m.suretymem_id).ToListAsync());
+            taken = taken.Distinct().ToList();
+            return SuretyCandidates(borrowerId, brCode).Where(m => !taken.Contains(m.mem_id));
+        }
+
+        public async Task<bool> IsAssignableSuretyAsync(decimal suretyId, decimal borrowerId, string brCode) =>
+            await (await AssignableSuretiesAsync(borrowerId, brCode)).AnyAsync(m => m.mem_id == suretyId);
+
+        public async Task<List<EcsSuretyUseVM>> GetSuretyUsesAsync(decimal borrowerId, string brCode)
+        {
+            // Principal comes from loan_trn, never San_Amt; fractions below the balance precision are ignored.
+            var loans = await (from l in CSISContext.Loan_Master
+                               join t in CSISContext.Loan_Trn on l.Loan_Id equals t.Loan_Id
+                               join c in CSISContext.Loan_Schemes on l.Scheme_Id equals c.Scheme_Id
+                               join m in CSISContext.mem_master on l.Mem_Id equals m.mem_id
+                               where l.BrCode == brCode && t.BrCode == brCode && c.BrCode == brCode && m.brcode == brCode
+                                     && l.Mem_Id != borrowerId && l.Loan_Type == 1 && c.IssurityMemberRequired == 1
+                                     && !l.Loan_Delete && l.Voc_Status == "V" && !t.TrnTr_Delete && t.Voc_Status == "V"
+                               group t by new { l.Loan_Id, l.Loan_No, l.Mem_Id, m.memberno, m.membername, m.suretymem_id } into g
+                               where g.Sum(x => x.Disb_Amt) - g.Sum(x => x.PrlColl_Amt) > 0.005
+                               select g.Key).ToListAsync();
+            var loanIds = loans.Select(l => l.Loan_Id).ToList();
+            var recorded = (await (from s in CSISContext.Loan_Sanction
+                                   where loanIds.Contains(s.Loan_Id) && !s.LoanSanction_Delete && s.BrCode == brCode
+                                   orderby s.LoanSanction_Id
+                                   select new { s.Loan_Id, s.SuretyMem_Id }).ToListAsync())
+                .GroupBy(s => s.Loan_Id).ToDictionary(g => g.Key, g => g.Last().SuretyMem_Id);
+
+            // A migrated loan without a sanction row falls back to the borrower's registered surety.
+            var uses = loans.Select(l => new EcsSuretyUseVM(recorded.GetValueOrDefault(l.Loan_Id, l.suretymem_id),
+                l.Mem_Id, l.memberno, l.membername, l.Loan_No, null)).ToList();
+            uses.AddRange(await (from s in CSISContext.Loan_Sanction
+                                 join c in CSISContext.Loan_Schemes on s.Scheme_Id equals c.Scheme_Id
+                                 join m in CSISContext.mem_master on s.Mem_Id equals m.mem_id
+                                 where s.BrCode == brCode && c.BrCode == brCode && m.brcode == brCode
+                                       && s.LoanSanction_Status == "E" && !s.LoanSanction_Delete
+                                       && s.Mem_Id != borrowerId && c.IssurityMemberRequired == 1
+                                 select new EcsSuretyUseVM(s.SuretyMem_Id, s.Mem_Id, m.memberno, m.membername, null, s.LoanSanction_Id))
+                                .ToListAsync());
+            var blankId = BranchScopedId.Floor(brCode);
+            return uses.Where(u => u.SuretyId > 0 && u.SuretyId != blankId).ToList();
+        }
+
+        public async Task LockSuretyAssignmentAsync(string brCode)
+        {
+            await CSISContext.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '5s'");
+            await CSISContext.Database.ExecuteSqlRawAsync(
+                "SELECT pg_advisory_xact_lock(hashtext('ecs_surety_assignment'), hashtext({0}))", brCode);
+        }
+
+        public async Task AssignSuretyAsync(decimal memId, decimal suretyId, bool replaceCurrent, string brCode)
         {
             var candidates = SuretyCandidates(memId, brCode);
             // A single conditional update also protects a valid assignment made by another clerk.
             await CSISContext.mem_master
                 .Where(m => m.mem_id == memId && m.brcode == brCode && !m.memberdelete && !m.isaccountclosed
-                            && candidates.Any(s => s.mem_id == suretyId)
-                            && !candidates.Any(s => s.mem_id == m.suretymem_id))
+                            && (replaceCurrent || !candidates.Any(s => s.mem_id == m.suretymem_id)))
                 .ExecuteUpdateAsync(update => update.SetProperty(m => m.suretymem_id, suretyId));
         }
 
@@ -111,6 +174,7 @@ namespace Infin8.Coapp.Repository
             data.MemberNo = member.memberno;
             data.PerNo = member.perno;
             data.MemberName = member.membername;
+            data.MemberStatus = member.memberstatus;
             data.DateOfBirth = member.dob;
 
             // Retirement date and service months (§3.6).

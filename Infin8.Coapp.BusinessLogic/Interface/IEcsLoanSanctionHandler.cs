@@ -9,7 +9,8 @@ namespace Infin8.Coapp.BusinessLogic
         Task<SuretyLoanSanctionDataVM> GetMemberAsync(string memberNo, DateTime asOn, string brCode);
         Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode, decimal? suretyFor = null);
         Task<SuretyLoanSanctionDataVM> GetSelectedMemberAsync(decimal memId, DateTime asOn, string brCode);
-        Task<SuretyLoanSanctionDataVM> AssignMissingSuretyAsync(decimal memId, decimal suretyId, DateTime asOn, string brCode);
+        /// <summary>Registers a free member as surety when there is none, or the current one stands for another member.</summary>
+        Task<SuretyLoanSanctionDataVM> AssignSuretyAsync(decimal memId, decimal suretyId, DateTime asOn, string brCode);
         Task<EcsPayDetailsVM> GetPayDetailsAsync(decimal memId, string brCode);
 
         /// <summary>
@@ -27,8 +28,8 @@ namespace Infin8.Coapp.BusinessLogic
         /// <summary>Surety's share capital and loans in overdue, for the Surety Details panel.</summary>
         Task<EcsSuretyDetailsVM> GetSuretyDetailsAsync(long schemeId, decimal suretyMemId, DateTime asOn, string brCode);
 
-        /// <summary>Status / DM_Id / ledger name for a manual deduction row (§3.8).</summary>
-        Task<DeductableLoanRowVM> ResolveDeductionAsync(decimal ledId, string brCode);
+        /// <summary>Status / DM_Id / ledger for a manual row of an active sanction deduction (spec 43 §4); null when not active.</summary>
+        Task<DeductableLoanRowVM?> ResolveDeductionAsync(decimal deductionId, string brCode);
 
         Task<LoanEligibilityResultVM> CalculateEligibilityAsync(LoanEligibilityInputVM input);
 

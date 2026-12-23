@@ -15,6 +15,8 @@ namespace Infin8.Coapp.Dto
         public string? MemberNo { get; set; }
         public string? PerNo { get; set; }
         public string? MemberName { get; set; }
+        /// <summary>mem_master.memberstatus; 2 = non-operative (dormant).</summary>
+        public int MemberStatus { get; set; }
 
         // Surety (mem_master.suretymem_id)
         public decimal SuretyMem_Id { get; set; }
@@ -80,6 +82,8 @@ namespace Infin8.Coapp.Dto
         public int MatchShareCapital { get; set; }   // 1 member+surety, 2 member only, 3 none
         public bool AdoptLoanLimit { get; set; }
         public bool IsSuretyRequired { get; set; }
+        /// <summary>Set when the registered surety already stands for another member (spec 43 §3).</summary>
+        public string? SuretyInUseMessage { get; set; }
         public DateTime FirstDueDate { get; set; }
 
         public List<SchemeDetailRowVM> SchemeDetails { get; set; } = new();
@@ -114,6 +118,10 @@ namespace Infin8.Coapp.Dto
         public bool MatchSC { get; set; }
         /// <summary>True for rows added by hand (ledger + amount). Only these, and zero rows, can be removed.</summary>
         public bool IsManual { get; set; }
+        /// <summary>loan_sanction_deductions.id of a manual row; the server takes its ledger and member from it.</summary>
+        public decimal Deduction_Id { get; set; }
+        /// <summary>"M" or "S" for a manual row (see <see cref="EcsSanctionDeductionVM"/>).</summary>
+        public string? DeductFrom { get; set; }
         /// <summary>"Deductable" | "NonDeductable" | "Pending" | "ShareCapital" | "DueTo" | "Manual".</summary>
         public string? RowType { get; set; }
     }

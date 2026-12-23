@@ -99,8 +99,11 @@ else
     @if (CanAddSurety)
     {
         <fieldset class="alert alert-warning" disabled="@busy">
-            <legend class="float-none w-auto fs-6 fw-semibold mb-1">@(MissingRequiredSurety ? "Surety required" : "Add Surety")</legend>
-            <p class="mb-2">This member has no registered surety. Find and save a surety to update the member's record.</p>
+            <legend class="float-none w-auto fs-6 fw-semibold mb-1">@(SuretyInUse ? "Change Surety" : MissingRequiredSurety ? "Surety required" : "Add Surety")</legend>
+            <p class="mb-2">
+                @(SuretyInUse ? defaults!.SuretyInUseMessage : "This member has no registered surety.")
+                Find and save a surety to update the member's record.
+            </p>
             @if (searchingForSurety)
             {
                 <MemberSearchComponent SuretyFor="@member.Mem_Id" OnMemberSelected="SelectSurety" />
@@ -241,11 +244,11 @@ else
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">Rate of Interest</label>
-                            <input type="number" step="0.01" class="form-control text-end" @bind="rateOfInterest" @bind:after="MarkStale" />
+                            <input type="number" step="0.01" class="form-control text-end" value="@rateOfInterest" disabled title="From the loan interest template" />
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">Penal Rate</label>
-                            <input type="number" step="0.01" class="form-control text-end" @bind="penalRate" />
+                            <input type="number" step="0.01" class="form-control text-end" value="@penalRate" disabled title="From the loan interest template" />
                         </div>
                         <div class="col-md-2">
                             <label class="form-label">Instalment Amt</label>
@@ -411,12 +414,12 @@ else
                     <div class="table-responsive">
                         <table class="table table-sm table-hover align-middle">
                             <thead class="table-light">
-                                <tr><th>Loan No</th><th>Status</th><th>Ledger</th><th class="text-end">Outstanding</th><th class="text-end">Calc Amt</th><th class="text-end">OD Amt</th><th></th></tr>
+                                <tr><th>Loan No</th><th>Status</th><th>Ledger</th><th>From</th><th class="text-end">Outstanding</th><th class="text-end">Calc Amt</th><th class="text-end">OD Amt</th><th></th></tr>
                             </thead>
                             <tbody>
                                 @if (rows.Count == 0)
                                 {
-                                    <tr><td colspan="7" class="text-muted">No recoverables.</td></tr>
+                                    <tr><td colspan="8" class="text-muted">No recoverables.</td></tr>
                                 }
                                 @foreach (var r in rows)
                                 {
@@ -424,6 +427,7 @@ else
                                         <td>@r.Loan_No</td>
                                         <td><span class="badge bg-light text-dark border">@r.Status</span></td>
                                         <td>@r.Ledger_Name</td>
+                                        <td>@(r.Mem_Id > 0 && r.Mem_Id != member.Mem_Id ? "Surety" : "Member")</td>
                                         <td class="text-end" style="width:9rem">
                                             <input type="number" step="0.01" min="0" class="form-control form-control-sm text-end" @bind="r.Outstanding" @bind:after="() => OnRecoveryAmountChangedAsync(r)" readonly="@(r.Status is "MS" or "SS")" />
                                         </td>
@@ -448,17 +452,18 @@ else
                     <div class="row g-2 align-items-end mb-3">
                         <div class="col-md-5">
                             <label class="form-label small">Ledger</label>
-                            <select class="form-select form-select-sm" @bind="manualLedId">
+                            <select class="form-select form-select-sm" @bind="manualDeductionId">
                                 <option value="0">-- Select ledger --</option>
-                                @foreach (var l in ledgers) { <option value="@l.Value">@l.Text</option> }
+                                @foreach (var d in deductions) { <option value="@d.Id">@d.LedgerName — @d.DeductFromText</option> }
                             </select>
+                            @if (deductions.Count == 0) { <div class="form-text text-warning">@deductionsMessage</div> }
                         </div>
                         <div class="col-md-2">
                             <label class="form-label small">Amount</label>
                             <input type="number" class="form-control form-control-sm text-end" @bind="manualAmount" />
                         </div>
                         <div class="col-md-2">
-                            <button class="btn btn-sm btn-outline-primary" @onclick="AddManualRow" disabled="@(manualLedId == "0" || manualAmount <= 0 || busy)"><i class="bi bi-plus-lg me-1"></i>Add</button>
+                            <button class="btn btn-sm btn-outline-primary" @onclick="AddManualRow" disabled="@(manualDeductionId == "0" || manualAmount <= 0 || busy)"><i class="bi bi-plus-lg me-1"></i>Add</button>
                         </div>
                     </div>
                     <div class="row">
@@ -636,6 +641,7 @@ else
     private int periodOfLoan, calculatedInstalment;
     private double? instalmentLoanBasis;
     private int instalmentPeriodBasis;
+    private double instalmentRateBasis;
     private List<EcsShareCapitalRecoveryChoiceVM> shareCapitalChoices = new();
     private DeductableLoanRowVM? editingShareCapital;
     private double shareCapitalEditAmount;
@@ -652,8 +658,9 @@ else
     private HashSet<decimal> selectedNonDed = new();
     private HashSet<int> movedDmIds = new();
     private HashSet<int> selectedPending = new();
-    private List<DropdownItem> ledgers = new();
-    private string manualLedId = "0";
+    private List<EcsSanctionDeductionVM> deductions = new();
+    private string deductionsMessage = "No sanction deductions are set up. Ask an Admin to add them.";
+    private string manualDeductionId = "0";
     private double manualAmount;
 
     // Surety details — loaded on scheme selection and refreshed by Get Recoverables; independent of recov
@@ -682,10 +689,12 @@ else
     private double LoanBalance => loanAmount - TotalRecoverable;
     private double ExistingDemand => nonDeductable.Where(n => !movedLoanIds.Contains(n.LoanId)).Sum(n => n.DemandAmount);
     private bool HasService => member.Found && member.ServiceInMonths > 0;
-    private bool CanAddSurety => member.Found && member.SuretyMem_Id <= 0 && !savedThisEntry;
+    private bool CanAddSurety => member.Found && (member.SuretyMem_Id <= 0 || SuretyInUse) && !savedThisEntry;
+    /// <summary>The registered surety already stands for another member (spec 43 §3).</summary>
+    private bool SuretyInUse => member.SuretyMem_Id > 0 && defaults?.SuretyInUseMessage != null;
     private bool MissingRequiredSurety => defaults?.IsSuretyRequired == true && member.SuretyMem_Id <= 0;
     private bool CanSave => !busy && !savedThisEntry && HasService && schemeId > 0 && !recoverablesStale && recov != null
-                            && eligibility?.IsEligible == true && LoanBalance > 0 && !MissingRequiredSurety && !SuretyHasBlockingOverdue;
+                            && eligibility?.IsEligible == true && LoanBalance > 0 && !MissingRequiredSurety && !SuretyInUse && !SuretyHasBlockingOverdue;
     /// <summary>The surety has an overdue in an ECS (Loan_Type 1) loan — the sanction cannot be saved.</summary>
     private bool SuretyHasBlockingOverdue => suretyOverdues.Any(o => o.BlocksSanction);
     private string SuretyOverdueMessage =>
@@ -732,7 +741,7 @@ else
             if (institution == InstitutionType.ECS)
             {
                 schemes = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/loansanction/GetEcsLoanSchemes/{brCode}") ?? new();
-                ledgers = await _httpClient.GetFromJsonAsync<List<DropdownItem>>($"api/loansanction/GetLedgers/{brCode}") ?? new();
+                await LoadDeductionsAsync();
 
                 // Opened from the list page's Modify (spec 09 §3.3): /ecs-loan-sanction?id={sanctionId}
                 if (Id is > 0) await LoadSanction(Id.Value);
@@ -746,6 +755,16 @@ else
         {
             isReady = true;
         }
+    }
+
+    /// <summary>Ledgers for manual rows. A failure is shown under the list and does not stop the page.</summary>
+    private async Task LoadDeductionsAsync()
+    {
+        using var response = await _httpClient.GetAsync("api/ecssanctiondeductions/Active");
+        if (response.IsSuccessStatusCode)
+            deductions = await response.Content.ReadFromJsonAsync<List<EcsSanctionDeductionVM>>() ?? new();
+        else
+            deductionsMessage = await DescribeFailureAsync(response, "Could not load the sanction deductions");
     }
 
     // =====================================================================
@@ -814,6 +833,8 @@ else
             }
 
             member = result;
+            // The server keeps a valid surety who is free, and otherwise saves only a free one.
+            if (defaults != null) defaults.SuretyInUseMessage = null;
             shareCapitalChoices.Clear();
             editingShareCapital = null;
             selectedSurety = null;
@@ -895,11 +916,12 @@ else
 
     private void RecalculateInstalment()
     {
-        if (instalmentLoanBasis == loanAmount && instalmentPeriodBasis == periodOfLoan) return;
+        if (instalmentLoanBasis == loanAmount && instalmentPeriodBasis == periodOfLoan && instalmentRateBasis == rateOfInterest) return;
         calculatedInstalment = EcsLoanInstalment.Calculate(loanAmount, periodOfLoan, rateOfInterest, defaults?.InstType ?? 1);
         instalmentAmount = calculatedInstalment;
         instalmentLoanBasis = loanAmount;
         instalmentPeriodBasis = periodOfLoan;
+        instalmentRateBasis = rateOfInterest;
     }
 
     // =====================================================================
@@ -1041,13 +1063,40 @@ else
             RefreshShareCapitalRows(result);
         else
         {
-            rows = result.Recoverables;
+            // Rows the clerk added by hand have no source to be fetched from again (spec 43 §4.3).
+            var manual = rows.Where(r => r.IsManual).ToList();
+            foreach (var r in manual)
+                r.Mem_Id = r.DeductFrom == EcsSanctionDeductionVM.FromSurety ? member.SuretyMem_Id : member.Mem_Id;
+            rows = result.Recoverables.Concat(manual).ToList();
             movedLoanIds.Clear();
             movedDmIds.Clear();
         }
         recoverablesStale = false;
         if (LoanBalance <= 0) ShowAlert(false, "Member does not have adequate loan balance.");
         await RefreshEligibilityAsync();
+    }
+
+    /// <summary>
+    /// Saved lines do not record their deduction. Finds the lines added by hand (those without a calculated or pending
+    /// source) and matches them to the active deductions; an unmatched one keeps id 0 and the save asks to replace it.
+    /// </summary>
+    private void MarkManualRows(EcsRecoverablesVM sources)
+    {
+        var sourced = new HashSet<(string?, decimal)>();
+        foreach (var r in rows.Where(r => r.Status is "G" or "DBy" or "DTo" or "D"))
+        {
+            bool ownRow = r.Mem_Id == member.Mem_Id;
+            r.IsManual = !(ownRow && r.Status switch
+            {
+                "DTo" => sources.Recoverables.Any(s => s.Status == "DTo" && s.Led_Id == r.Led_Id) && sourced.Add(("DTo", r.Led_Id)),
+                "D" => sources.PendingDeposits.Any(d => d.DMId == r.DM_Id) && sourced.Add(("D", r.DM_Id)),
+                _ => false
+            });
+            if (!r.IsManual) continue;
+            r.RowType = "Manual";
+            r.DeductFrom = ownRow ? EcsSanctionDeductionVM.FromMember : EcsSanctionDeductionVM.FromSurety;
+            r.Deduction_Id = deductions.FirstOrDefault(d => d.LedgerId == r.Led_Id && d.DeductFrom == r.DeductFrom)?.Id ?? 0;
+        }
     }
 
     private void RefreshShareCapitalRows(EcsRecoverablesVM result)
@@ -1089,11 +1138,12 @@ else
         selectedNonDed.Clear();
         selectedPending.Clear();
         // A repeated fetch must preserve the operator's chosen instalment.
-        if (instalmentLoanBasis != loanAmount || instalmentPeriodBasis != periodOfLoan)
+        if (instalmentLoanBasis != loanAmount || instalmentPeriodBasis != periodOfLoan || instalmentRateBasis != rateOfInterest)
         {
             instalmentAmount = result.InstalmentAmount;
             instalmentLoanBasis = loanAmount;
             instalmentPeriodBasis = periodOfLoan;
+            instalmentRateBasis = rateOfInterest;
         }
         calculatedInstalment = result.InstalmentAmount;
         return result;
@@ -1180,59 +1230,78 @@ else
     }
 
     /// <summary>
-    /// Adds a member share recovery when none was calculated, e.g. to match the shares needed as surety for
-    /// another member's loan (spec 38 §20). It is saved as the reviewed MS choice, never as a manual row.
+    /// Adds a member (MS) or surety (SS) share recovery when none was calculated (spec 38 §20, spec 43 §4.4). It is
+    /// saved as the reviewed share-capital choice, never as a manual row.
     /// </summary>
-    private async Task AddMemberShareCapitalAsync()
+    private async Task AddShareCapitalAsync(string status)
     {
-        if (recoverablesStale)
+        var who = status == "MS" ? "member" : "surety";
+        if (recov?.ShareCapitalCalculation == null || recoverablesStale)
         {
             ShowAlert(false, "Get recoverables first, then add the share capital.");
             return;
         }
-        if (rows.Any(r => r.Status == "MS"))
+        if (rows.Any(r => r.Status == status))
         {
-            ShowAlert(false, "The member's share capital is already listed. Use Modify on that row to change the amount.");
+            ShowAlert(false, $"The {who}'s share capital is already listed. Use Modify on that row to change the amount.");
             return;
         }
-        if (recov!.ShareCapitalCalculation!.NoMatchingReason is { } reason)
+        if (recov.ShareCapitalCalculation.NoMatchingReason is { } reason)
         {
             ShowAlert(false, reason + " Share capital cannot be added.");
             return;
         }
-        if (!double.IsFinite(manualAmount) || manualAmount > ShareCapitalRecoveryLimit("MS"))
+        if (status == "SS" && recov.ShareCapitalCalculation.MatchShareCapital != 1)
+        {
+            ShowAlert(false, "This loan does not match the surety's share capital. It cannot be added.");
+            return;
+        }
+        if (!double.IsFinite(manualAmount) || manualAmount > ShareCapitalRecoveryLimit(status))
         {
             ShowAlert(false, "Share-capital recovery cannot exceed the gross loan amount.");
             return;
         }
-        await SetShareCapitalChoiceAsync("MS", manualAmount);
+        await SetShareCapitalChoiceAsync(status, manualAmount);
         if (recoverablesStale) return;
-        manualLedId = "0";
+        manualDeductionId = "0";
         manualAmount = 0;
     }
 
     private async Task AddManualRow()
     {
-        if (!decimal.TryParse(manualLedId, out var ledId) || ledId <= 0 || manualAmount <= 0) return;
-        if (ledId == recov?.ShareCapitalCalculation?.ShareCapitalLedgerId)
+        if (!decimal.TryParse(manualDeductionId, out var deductionId) || deductionId <= 0 || manualAmount <= 0) return;
+        DeductableLoanRowVM? row;
+        try
         {
-            await AddMemberShareCapitalAsync();
+            using var response = await _httpClient.GetAsync($"api/loansanction/ResolveDeduction/{deductionId}");
+            if (!response.IsSuccessStatusCode)
+            {
+                ShowAlert(false, await DescribeFailureAsync(response, "Could not add the deduction"));
+                return;
+            }
+            row = await response.Content.ReadFromJsonAsync<DeductableLoanRowVM>();
+        }
+        catch (HttpRequestException)
+        {
+            ShowAlert(false, "Could not add the deduction. Please try again.");
             return;
         }
-        var row = await _httpClient.GetFromJsonAsync<DeductableLoanRowVM>($"api/loansanction/ResolveDeductionStatus/{ledId}/{brCode}");
         if (row == null) return;
+        bool fromSurety = row.DeductFrom == EcsSanctionDeductionVM.FromSurety;
+        if (fromSurety && (defaults?.IsSuretyRequired != true || member.SuretyMem_Id <= 0))
+        {
+            ShowAlert(false, "This loan has no surety. The deduction cannot be added.");
+            return;
+        }
         if (row.Status is "MS" or "SS")
         {
-            ShowAlert(false, "Get recoverables first, then add the share capital.");
+            await AddShareCapitalAsync(row.Status);
             return;
         }
-        row.Mem_Id = member.Mem_Id;
+        row.Mem_Id = fromSurety ? member.SuretyMem_Id : member.Mem_Id;
         row.Outstanding = manualAmount;
-        row.IsManual = true;
-        row.RowType = "Manual";
-        if (string.IsNullOrEmpty(row.Ledger_Name)) row.Ledger_Name = ledgers.FirstOrDefault(l => l.Value == manualLedId)?.Text;
         rows.Add(row);
-        manualLedId = "0";
+        manualDeductionId = "0";
         manualAmount = 0;
     }
 
@@ -1518,11 +1587,14 @@ else
             if (!await LoadSchemeDefaultsAsync()) return;
 
             // Saved terms override the scheme defaults.
-            loanAmount = s.LoanAmount; periodOfLoan = s.PeriodOfLoan; rateOfInterest = s.RateOfInterest;
-            penalRate = s.PenalRate; instalmentAmount = s.InstalmentAmount;
+            // The rates do not: a modified sanction is re-dated to today and takes today's template (spec 43 §2).
+            var rateChanges = new List<string>();
+            if (s.RateOfInterest != rateOfInterest) rateChanges.Add($"interest {s.RateOfInterest:0.##}% to {rateOfInterest:0.##}%");
+            if (s.PenalRate != penalRate) rateChanges.Add($"penal {s.PenalRate:0.##}% to {penalRate:0.##}%");
+            loanAmount = s.LoanAmount; periodOfLoan = s.PeriodOfLoan;
             firstDueDate = s.FirstDueDate ?? Utilities.FirstOfNextMonth(currentDate);
             OnPeriodChanged(); // a saved period longer than the remaining service is capped
-            if (periodOfLoan == s.PeriodOfLoan) instalmentAmount = s.InstalmentAmount;
+            if (periodOfLoan == s.PeriodOfLoan && s.RateOfInterest == rateOfInterest) instalmentAmount = s.InstalmentAmount;
             shareCapitalChoices = detail.ShareCapitalCalculation?.RecoveryChoices
                 .Select(c => new EcsShareCapitalRecoveryChoiceVM { Status = c.Status, Amount = c.Amount }).ToList() ?? new();
 
@@ -1530,21 +1602,25 @@ else
             if (await FetchRecoverablesAsync() is { } sources)
             {
                 rows = detail.Recoverables;
+                MarkManualRows(sources);
                 RefreshShareCapitalRows(sources);
                 foreach (var r in rows.Where(r => r.Loan_Id > 0 && nonDeductable.Any(n => n.LoanId == r.Loan_Id)))
                 {
                     r.RowType = "NonDeductable";
                     movedLoanIds.Add(r.Loan_Id);
                 }
-                foreach (var r in rows.Where(r => r.Status == "D" && pendingDeposits.Any(p => p.DMId == r.DM_Id)))
+                foreach (var r in rows.Where(r => r.Status == "D" && !r.IsManual && pendingDeposits.Any(p => p.DMId == r.DM_Id)))
                     movedDmIds.Add(r.DM_Id);
                 // Existing loan rows must also be reviewed against current principal/accrual.
-                // Get Recoverables replaces their old snapshots before modification can be saved.
+                // Get Recoverables replaces their old snapshots (not the hand-added rows) before modification can be saved.
                 recoverablesStale = true;
                 await RefreshEligibilityAsync();
             }
             activeTab = "pay";
-            ShowAlert(true, $"Loaded sanction {id}. Change the details and choose Modify Sanction.");
+            var loaded = new List<string> { $"Loaded sanction {id}. Change the details and choose Modify Sanction." };
+            if (rateChanges.Count > 0)
+                loaded.Add($"The rates have changed since this sanction: {string.Join(", ", rateChanges)}.");
+            ShowAlert(true, loaded);
         }
         catch (Exception ex)
         {
@@ -1613,14 +1689,14 @@ else
         eligibility = null;
         showEligibility = false;
         showDemand = false;
-        manualLedId = "0";
+        manualDeductionId = "0";
         manualAmount = 0;
     }
 
     private bool TabComplete(string key) => key switch
     {
         "pay" => HasService && grossPay > 0,
-        "loan" => !recoverablesStale && eligibility?.IsEligible == true && !MissingRequiredSurety && !SuretyHasBlockingOverdue,
+        "loan" => !recoverablesStale && eligibility?.IsEligible == true && !MissingRequiredSurety && !SuretyInUse && !SuretyHasBlockingOverdue,
         "recov" => !recoverablesStale && recov != null && LoanBalance > 0,
         _ => false
     };
