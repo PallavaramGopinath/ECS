@@ -354,5 +354,5 @@ Run each scenario on an ECS branch, Maker then Checker:
 6. **Per-loan pending lock.** `staging_details` rows for acc 58 in status I/M (master and detail) are
    deserialised and their `Loan_Id`s are locked; the staging being approved is excluded.
 7. **`pi_application = 0`** (present on live schemes) is treated as 1: no penal and no `PICalc_Date` stamp.
-8. **Business day.** `RecoveryLoans` and approval both compare against the first `N` business day by
-   `Calendar_Id` (the same rule login uses for `CurrentDate`), so a stale token or a next-day approval is refused.
+8. **Business day.** `RecoveryLoans` and approval both compare against the open business day (the `B` row, else the first `N`) by
+   date (the same rule login uses for `CurrentDate`), so a stale token or a next-day approval is refused.
