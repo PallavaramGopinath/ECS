@@ -7,6 +7,11 @@
 > [RD opening](15-rd-new-account.md), [RD refund](16-rd-refund.md) and
 > [member cancellation](39-member-cancellation.md).
 
+> **Changed 23-12-2026.** Ordinary and month-end Day Ends no longer record deposit interest. Payment,
+> refund and renewal calculate interest due since the last recorded date. The financial year-end close
+> still records outstanding dues and saves the annual schedule. This overrides the daily steps below
+> for branches without daily interest (41a). Day End still checks the calendar through month-end.
+
 ## 1. Purpose
 
 **Calculate accrued FD and RD interest once a year at financial year-end Day End, through

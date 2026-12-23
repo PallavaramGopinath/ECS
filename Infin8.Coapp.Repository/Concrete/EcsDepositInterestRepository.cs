@@ -50,10 +50,10 @@ public sealed partial class EcsDepositInterestRepository(CSISContext context) : 
         db.TermDeposit_Members.AnyAsync(x => x.BrCode == branch && x.TD_Id == id &&
             !x.TDMem_Delete && x.Voc_Status == "V" && x.Mem_Id == member);
 
-    public Task<int> CalendarDaysAsync(string branch, DateTime day, decimal year) =>
-        db.Business_Day.Where(x => x.BrCode == branch && x.Yr_Id == year && !x.Calendar_Delete &&
-            x.Calendar_Date >= day && x.Calendar_Date < day.AddDays(1-day.Day).AddMonths(1))
-            .Select(x => x.Calendar_Date).Distinct().CountAsync();
+    /// Active calendar rows, holidays included, from the day through its month-end.
+    public Task<List<Business_Day>> CalendarThroughMonthEndAsync(string branch, DateTime day) =>
+        db.Business_Day.AsNoTracking().Where(x => x.BrCode == branch && !x.Calendar_Delete &&
+            x.Calendar_Date >= day && x.Calendar_Date < day.AddDays(1-day.Day).AddMonths(1)).ToListAsync();
 
     public Task<string?> SnapshotAsync(string branch, DateTime day) =>
         db.Set<AnnualDepositSchedule>().Where(x => x.BrCode == branch && x.BusinessDate == day)
