@@ -74,25 +74,25 @@
                             </div>
                             <div class="col-md-3">
                                 <label class="form-label">OB Amount:</label>
-                                <div class="form-control-plaintext">@modal.Balance_Amount</div>
+                                <div class="form-control-plaintext">@modal.Balance_Amount.ToString("F2")</div>
                             </div>
                             @if (details.Receipt_Amount > 0)
                             {
                                 <div class="col-md-3">
                                     <label class="form-label">Receipt Amount:</label>
-                                    <div class="form-control-plaintext">@details.Receipt_Amount</div>
+                                    <div class="form-control-plaintext">@details.Receipt_Amount.ToString("F2")</div>
                                 </div>
                             }
                             @if (details.Payment_Amount > 0)
                             {
                                 <div class="col-md-3">
                                     <label class="form-label">Payment Amount:</label>
-                                    <div class="form-control-plaintext">@details.Payment_Amount</div>
+                                    <div class="form-control-plaintext">@details.Payment_Amount.ToString("F2")</div>
                                 </div>
                             }
                             <div class="col-md-3">
                                 <label class="form-label">CB Amount:</label>
-                                <div class="form-control-plaintext">@CB</div>
+                                <div class="form-control-plaintext">@CB.ToString("F2")</div>
                             </div>
                         </div>
                     </div>
@@ -122,24 +122,8 @@
                 if (details != null)
                 {
                     modal = Utility.JsonbObject.ConvertFromJsonForOtherRelatedData(details.Related_Account_Data!);
-                    switch (modal.Fin_Id)
-                    {
-                        case 1:
-                        case 4:
-                            if (details.Ledger_Id == modal.Cash_Led_Id)
-                            {
-                                CB += details.Receipt_Amount - details.Payment_Amount; /// rptAmt - pmtAmt;
-                            }
-                            else
-                            {
-                                CB += details.Payment_Amount - details.Receipt_Amount; // CB += pmtAmt - rptAmt;
-                            }
-                            break;
-                        case 2:
-                        case 3:
-                            CB += details.Receipt_Amount - details.Payment_Amount; /// CB += rptAmt - pmtAmt;
-                            break;
-                    }
+                    double net = details.Payment_Amount - details.Receipt_Amount;
+                    CB = modal.Balance_Amount + (ReceiptIncreasesBalance() ? -net : net);
                     // @switch (details!.Related_Account_Id)
                     // {
                     //     case 3: /// member suspense creditor receipt/payment
@@ -176,6 +160,26 @@
         catch (HttpRequestException)
         {
             details = new Staging_Details();
+        }
+    }
+
+    /// The opening balance is positive on the ledger's normal side: closing = opening - receipt + payment for
+    /// bank, debtor and other asset/expense ledgers; opening + receipt - payment for the ledgers below.
+    private bool ReceiptIncreasesBalance()
+    {
+        switch (details.Related_Account_Id)
+        {
+            /// Fin_Id is not set for member and staff accounts, so go by the account itself
+            case 3:  /// member suspense creditor
+            case 5:  /// member share capital
+            case 22: /// staff suspense creditor
+                return true;
+            case 4:  /// member suspense debtor
+            case 23: /// staff suspense debtor
+                return false;
+            default:
+                return modal.Fin_Id == 2 || modal.Fin_Id == 3
+                    || (modal.Cash_Led_Id > 0 && details.Ledger_Id == modal.Cash_Led_Id);
         }
     }
 }
