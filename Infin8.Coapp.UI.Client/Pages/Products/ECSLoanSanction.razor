@@ -1179,14 +1179,51 @@ else
         else await RefreshEligibilityAsync();
     }
 
+    /// <summary>
+    /// Adds a member share recovery when none was calculated, e.g. to match the shares needed as surety for
+    /// another member's loan (spec 38 §20). It is saved as the reviewed MS choice, never as a manual row.
+    /// </summary>
+    private async Task AddMemberShareCapitalAsync()
+    {
+        if (recoverablesStale)
+        {
+            ShowAlert(false, "Get recoverables first, then add the share capital.");
+            return;
+        }
+        if (rows.Any(r => r.Status == "MS"))
+        {
+            ShowAlert(false, "The member's share capital is already listed. Use Modify on that row to change the amount.");
+            return;
+        }
+        if (recov!.ShareCapitalCalculation!.NoMatchingReason is { } reason)
+        {
+            ShowAlert(false, reason + " Share capital cannot be added.");
+            return;
+        }
+        if (!double.IsFinite(manualAmount) || manualAmount > ShareCapitalRecoveryLimit("MS"))
+        {
+            ShowAlert(false, "Share-capital recovery cannot exceed the gross loan amount.");
+            return;
+        }
+        await SetShareCapitalChoiceAsync("MS", manualAmount);
+        if (recoverablesStale) return;
+        manualLedId = "0";
+        manualAmount = 0;
+    }
+
     private async Task AddManualRow()
     {
         if (!decimal.TryParse(manualLedId, out var ledId) || ledId <= 0 || manualAmount <= 0) return;
+        if (ledId == recov?.ShareCapitalCalculation?.ShareCapitalLedgerId)
+        {
+            await AddMemberShareCapitalAsync();
+            return;
+        }
         var row = await _httpClient.GetFromJsonAsync<DeductableLoanRowVM>($"api/loansanction/ResolveDeductionStatus/{ledId}/{brCode}");
         if (row == null) return;
-        if (row.Status is "MS" or "SS" || ledId == recov?.ShareCapitalCalculation?.ShareCapitalLedgerId)
+        if (row.Status is "MS" or "SS")
         {
-            ShowAlert(false, "Share capital is calculated automatically. Manual share-capital deductions are not allowed.");
+            ShowAlert(false, "Get recoverables first, then add the share capital.");
             return;
         }
         row.Mem_Id = member.Mem_Id;

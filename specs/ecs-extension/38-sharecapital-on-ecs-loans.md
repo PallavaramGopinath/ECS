@@ -786,3 +786,18 @@ Authenticated browser verification remains pending. No schema/connection-setting
   amounts and later transactions, valid ledgers, positive net proceeds and voucher balance.
   Final posting locks the loan and accounting tables before allocating IDs and writes the full
   batch in one transaction.
+
+## 20. Owner clarification — add member share capital when no shortfall is calculated
+
+- A member and their surety may be sanctioned loans on the same day. The other member's
+  undisbursed sanction is not in the posted principal, so the calculated MS can be zero even
+  though more shares are needed to match that exposure. With no MS row there was nothing to
+  Modify (§17), and Add refused the share-capital ledger.
+- On the Recoverables tab, Add with the mapped share-capital ledger now records the amount as
+  the member's reviewed `MS` choice, with the limits of §17: a share-capital-applicable scheme,
+  no more than the gross loan, and positive net proceeds. If an MS row is already listed, the
+  user is directed to its Modify action. SS cannot be added this way.
+- The amount is the operator's. The calculation still does not include undisbursed sanctions.
+- Example: member 03674, surety 03685, gross loan 22000, required 43290, held 51000, so the
+  calculated MS is 0. Adding 2000 gives MS 2000, net proceeds 20000 and shares of 53000 after
+  disbursement.
