@@ -116,8 +116,12 @@ namespace Infin8.Coapp.BusinessLogic
                 #region Step 5:  Calculate interest on fixed deposits
                 if (await _interest.IsEcs(dayProcess.BrCode!))
                 {
+                    stage="calendar check";
+                    await _interest.CheckCalendarAsync(dayProcess);
+                    stage="interest";
                     try
                     {
+                        // Ordinary days skip deposit interest unless the branch has daily interest enabled.
                         await _interest.CloseAsync(dayProcess);
                         if (managed && !string.IsNullOrWhiteSpace(dayProcess.Message))
                             throw new InvalidOperationException(dayProcess.Message);

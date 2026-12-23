@@ -61,18 +61,44 @@ public sealed partial class EcsDepositInterestHandler(IUnitOfWork work)
                 Calculated + fresh.Sum(x => x.Amount), Paid, Calculator.Earned(cutoff), Warning);
     }
 
+    /// Month-end demand reads the same calendar. A missing later date would make an ordinary
+    /// day look like the last working day and post the demand early.
+    public async Task CheckCalendarAsync(DtoDayProcess process)
+    {
+        var branch = process.BrCode!;
+        var day = process.ProcessDate.Date;
+        var open = await work.MemberDepositPayment.GetBusinessDayAsync(branch);
+        if (open?.Calendar_Date != day)
+            throw new EcsRecoveryException(open == null
+                ? $"No day is open for branch {branch}. Run Day Begin."
+                : $"The open day is {open.Calendar_Date:dd-MM-yyyy}. Log in again and retry.");
+        var problem = CalendarProblem(day,process.YrId,await Repository.CalendarThroughMonthEndAsync(branch,day));
+        if (problem != null) throw new EcsRecoveryException(problem);
+    }
+
+    public static string? CalendarProblem(DateTime day, decimal year, List<Business_Day> calendar)
+    {
+        static string List(IEnumerable<DateTime> dates) => string.Join(", ",dates.Select(d => d.ToString("dd-MM-yyyy")));
+        var dates = Enumerable.Range(0,DateTime.DaysInMonth(day.Year,day.Month)-day.Day+1).Select(i => day.AddDays(i)).ToList();
+        var missing = dates.Where(d => calendar.All(c => c.Calendar_Date.Date != d)).ToList();
+        if (missing.Count > 0) return $"The branch calendar has no entry for {List(missing)}.";
+        var wrong = dates.Where(d => !calendar.Any(c => c.Calendar_Date.Date == d && c.Yr_Id == year)).ToList();
+        return wrong.Count > 0 ? $"The branch calendar has a different financial year for {List(wrong)}." : null;
+    }
+
+    /// Deposit interest is not calculated at an ordinary Day End. Payment, refund and renewal calculate
+    /// what is due since the last recorded date. Only the financial year-end close records dues and saves
+    /// the annual schedule. Branches enabled for daily interest (spec 41a) are unaffected.
     public async Task CloseAsync(DtoDayProcess process)
     {
         var branch = process.BrCode!;
         var day = process.ProcessDate.Date;
-        if ((await work.MemberDepositPayment.GetBusinessDayAsync(branch))?.Calendar_Date != day ||
-            await Repository.CalendarDaysAsync(branch,day,process.YrId) != DateTime.DaysInMonth(day.Year,day.Month)-day.Day+1)
-            throw new EcsRecoveryException("Check the open day, year and branch calendar through month-end.");
         bool closing = await work.EcsDemand.IsLastBusinessDayOfMonthAsync(day,branch);
-        bool annual = closing && day.Month == 3;
+        bool daily = await Repository.CutoverAsync(branch,DateOnly.FromDateTime(day)) != null;
+        if (!daily && !(closing && day.Month == 3)) return;
         var cutoff = new DateTime(day.Year,4,1);
         var book = await Repository.ReadAsync(branch,day);
-        if (book.Cutover.HasValue)
+        if (daily)
         {
             await CloseDailyAsync(process,book,closing);
             return;
@@ -93,20 +119,17 @@ public sealed partial class EcsDepositInterestHandler(IUnitOfWork work)
             var fresh = a.Calculator.Due(day);
             foreach (var p in fresh)
                 rows.Add(new() { TD_Id=m.TD_Id, InterestCalculatedAmount=(double)p.Amount, InterestAppliedDate=p.Due });
-            if (annual) lines.Add(a.Line(cutoff,fresh));
+            lines.Add(a.Line(cutoff,fresh));
         }
         if (warnings.Count > 0)
         {
             process.Message = string.Join(" ",warnings);
-            if (closing) throw new EcsRecoveryException(process.Message);
+            throw new EcsRecoveryException(process.Message);
         }
         await Repository.RecordAsync(branch,day,process.Created_By,process.YrId,rows);
-        if (annual)
-        {
-            var snapshot = new DepositSchedule(day,cutoff.AddDays(-1),process.YrId,true,lines);
-            Repository.Save(new AnnualDepositSchedule { BrCode=branch, Yr_Id=process.YrId, Usr_Id=process.Created_By,
-                BusinessDate=day, Payload=JsonSerializer.Serialize(snapshot) });
-        }
+        var snapshot = new DepositSchedule(day,cutoff.AddDays(-1),process.YrId,true,lines);
+        Repository.Save(new AnnualDepositSchedule { BrCode=branch, Yr_Id=process.YrId, Usr_Id=process.Created_By,
+            BusinessDate=day, Payload=JsonSerializer.Serialize(snapshot) });
         await work.CompleteAsync();
     }
 
