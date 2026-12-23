@@ -162,11 +162,12 @@ namespace Infin8.Coapp.Repository
                  member.memberno, member.perno, member.membername, loan.Loan_No, scheme.Scheme_Name,
                  s.LoanAmount, s.TotalReceiptAmount, bank!.Fvb_Bank_Mode, bank.Fvb_Cheque_No)).ToListAsync();
 
+        /// <summary>The begun day (B), else the next day not begun (N): the same day login puts in the token.</summary>
         public async Task<DateTime?> GetOpenBusinessDayAsync(string brCode)
         {
             return await (from c in CSISContext.Business_Day
-                          where c.Calendar_Status == "N" && !c.Calendar_Delete && c.BrCode == brCode
-                          orderby c.Calendar_Id
+                          where (c.Calendar_Status == "B" || c.Calendar_Status == "N") && !c.Calendar_Delete && c.BrCode == brCode
+                          orderby c.Calendar_Status == "B" ? 0 : 1, c.Calendar_Date
                           select (DateTime?)c.Calendar_Date).FirstOrDefaultAsync();
         }
 

@@ -236,8 +236,8 @@ Spec: `specs/ecs-extension/11-ecs-loan-recovey-component.md` (sic — "recovey" 
   `Checkerboard.razor`'s `GetViewComponentName`. A view component receives only `stagingId` and
   `relatedAccountId` and fetches its own JSON via `api/Staging/GetStagingDetailsById`.
 - **Flow.** `GET api/loansanction/RecoveryLoans/{memId}` → `EcsLoanRecoveryHandler.GetRecoveryLoansAsync`
-  (BrCode and date from claims; refuses when the token's `CurrentDate` is no longer the branch's first `N`
-  business day). Initiate posts one `staging_details` row with the serialised `DtoEcsLoanRecovery` in
+  (BrCode and date from claims; refuses when the token's `CurrentDate` is no longer the branch's open
+  business day: the `B` row, else the first `N`). Initiate posts one `staging_details` row with the serialised `DtoEcsLoanRecovery` in
   `Related_Account_Data`. Approval: `TransactionsHandler.SaveTransaction` `case 58` →
   `EcsLoanRecoveryHandler.BuildPostingAsync`, which recomputes everything and adds rows to
   `SaveTransaction`'s own `loanTrnList` / `finVoucherTrns` (no separate allocator: `AddLoanTrnListAsync`
