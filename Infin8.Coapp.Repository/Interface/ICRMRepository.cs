@@ -9,7 +9,7 @@ namespace Infin8.Coapp.Repository
         Task<decimal> AddMemberMaster(mem_master member);
         Task<mem_master> GetMemberById(decimal mem_id);
         Task<List<DropdownItem>> GetAllMembers(int memType, int memStatus, bool isMemNo,string brCode);
-        Task<MemberDetailsVM> GetMemberDetailsByMemIdAsync(decimal memId);
+        Task<MemberDetailsVM> GetMemberDetailsByMemIdAsync(decimal memId, string? brCode = null);
         Task<MemberDetailsVM> GetMemberDetailsByMemNoAsync(string memNo,string brCode);
 
     }

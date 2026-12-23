@@ -171,6 +171,7 @@ else
                                         <th>Account Name</th>
                                         <th>Receipt Amount</th>
                                         <th>Payment Amount</th>
+                                        <th>Narration</th>
                                         <th>Actions</th>
                                     </tr>
                                 </thead>
@@ -181,6 +182,7 @@ else
                                             <td>@account.AccountName</td>
                                             <td>@account.ReceiptAmount.ToString("C2", new CultureInfo("hi-IN"))</td>
                                             <td>@account.PaymentAmount.ToString("C2", new CultureInfo("hi-IN"))</td>
+                                            <td class="text-break">@(account.Line_Narration ?? account.Default_Narration)</td>
                                             <td>
                                                 @if (account.LedId > 0 && transactionAccountsList.Any(a => a.IsCancellationAdjustment))
                                                 {
@@ -206,6 +208,7 @@ else
                                         <th>Total</th>
                                         <th>@transactionAccountsList.Sum(a => a.ReceiptAmount).ToString("C2", new CultureInfo("hi-IN"))</th>
                                         <th>@transactionAccountsList.Sum(a => a.PaymentAmount).ToString("C2", new CultureInfo("hi-IN"))</th>
+                                        <th></th>
                                         <th></th>
                                     </tr>
                                 </tfoot>

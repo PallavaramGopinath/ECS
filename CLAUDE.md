@@ -227,6 +227,19 @@ allocates ids with its own in-memory MAX+1 allocator (`EcsLoanDisbursementReposi
 add-methods collide when one transaction adds several rows to a table — see spec 10 §13.2. Nav-menu gating is deliberately deferred (no menu rows added), so ECS pages are reachable only
 by URL. `specs/ecs-extension/03`–`05` (the three ECS products, all schemes under `Loan_Type 1`) are still stubs.
 
+### Member Transaction: search, Issue Bank, narration (spec 45)
+
+Spec: `specs/ecs-extension/45-member-transaction-modifications.md`. Run its `.sql` on **every** database, PCARDB included, before
+deploying: `staging_details` / `staging_history` map the new `narration` column, so every staging query fails without it.
+
+- **Receipt side of a bank ledger = the society pays by its own cheque**; payment side = an outside cheque is deposited. So for
+  ECS `acc_id` 11 receipts `StagingDetailsHandler.ApplySocietyBankAsync` stores the ledger name as issue bank, in the column *and* in
+  `related_account_data`: normal approval reads the JSON, a member cancellation reads the column.
+- **Narration.** `staging_details.narration` null = default. `MemberVoucherNarration.Format(reference, edited)` is the one rule: the
+  Maker's text plus the line's reference. The cash line and the acc 27 line keep their own. Saved by `PUT api/Staging/Narration`.
+- `AccountTransactionVM.Narration` is the **ledger name** (`Module_Name`); the voucher narration is `Line_Narration` / `Default_Narration`.
+- **Checks:** `45-member-transaction-checks.cs` writes to its database; use a disposable `*_test` copy.
+
 ### ECS loan recovery (acc 58, "Loan Receipt")
 
 Not a page: a component on Member Transaction (`/member-transactions`) for `account_transactions.acc_id = 58`.

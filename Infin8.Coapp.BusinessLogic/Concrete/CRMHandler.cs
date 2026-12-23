@@ -102,10 +102,13 @@ namespace Infin8.Coapp.BusinessLogic
             return member;
         }
 
-        public async Task<MemberDetailsVM> GetMemberDetailsByMemIdAsync(decimal memId)
+        public async Task<MemberDetailsVM> GetMemberDetailsByMemIdAsync(decimal memId, string? brCode = null)
         {
-            return await _unitOfWork.Members.GetMemberDetailsByMemIdAsync(memId);
+            return await _unitOfWork.Members.GetMemberDetailsByMemIdAsync(memId, brCode);
         }
+
+        public Task<List<SanctionMemberMatch>> SearchMembersAsync(string term, string brCode) =>
+            _unitOfWork.EcsLoanSanction.SearchMembersAsync(term, brCode);
 
         public async Task<MemberDetailsVM> GetMemberDetailsByMemNoAsync(string memNo, string brCode)
         {

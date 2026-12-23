@@ -23,8 +23,30 @@ namespace Infin8.Coapp.BusinessLogic
             _settlements = settlements;
         }
 
+        private const int BankAccountId = 11;
+
+        /// <summary>
+        /// A bank receipt credits the society's own bank account, so its issue bank is that ledger's name whatever the page
+        /// sent (specs/ecs-extension/45 §3). Approval reads the JSON and a member cancellation reads the column: set both.
+        /// </summary>
+        internal static async Task ApplySocietyBankAsync(IUnitOfWork work, DtoStaging_Details line, string branch)
+        {
+            if (line.Related_Account_Id != BankAccountId || line.Receipt_Amount <= 0) return;
+            var ledger = (await work.TransactionsRepository.GetBankLedgerItems(branch))
+                .FirstOrDefault(l => l.Value == line.Ledger_Id.ToString())
+                ?? throw new EcsRecoveryException("Choose a bank ledger of this branch.");
+            line.Issue_Bank_Name = ledger.Text?.Trim();
+            if (string.IsNullOrWhiteSpace(line.Related_Account_Data)) return;
+            var data = JsonbObject.ConvertFromJsonForOtherRelatedData(line.Related_Account_Data);
+            data.Issue_Bank_Name = line.Issue_Bank_Name;
+            line.Related_Account_Data = System.Text.Json.JsonSerializer.Serialize(data);
+        }
+
         public async Task<bool> AddStagingDetails(DtoStaging_Details dtostagingDetails, UserInfoDto user)
         {
+            if (dtostagingDetails.Related_Account_Id == BankAccountId && dtostagingDetails.Transaction_Type?.Trim() == MemberTransaction
+                && !string.IsNullOrWhiteSpace(user.BrCode) && await _interest.IsEcs(user.BrCode))
+                await ApplySocietyBankAsync(_unitOfWork, dtostagingDetails, user.BrCode);
             if (dtostagingDetails.Related_Account_Id is 7 or 8 or 9)
             {
                 if (string.IsNullOrWhiteSpace(user.BrCode) || user.BrCode != dtostagingDetails.BrCode)
@@ -196,11 +218,57 @@ namespace Infin8.Coapp.BusinessLogic
         }
         public async Task<List<AccountTransactionVM>> GetAccountTransactions( DateTime createdDate, decimal memId, string stagingStatus, string brCode)
         {
-            return await _unitOfWork.StagingDetails.GetAccountTransactions( createdDate,memId, stagingStatus, brCode);
+            return WithDefaultNarrations(await _unitOfWork.StagingDetails.GetAccountTransactions( createdDate,memId, stagingStatus, brCode));
         }
         public async Task<List<AccountTransactionVM>> GetChekerDashboardById(decimal stagingId)
         {
-            return await _unitOfWork.StagingDetails.GetChekerDashboardById(stagingId);
+            return WithDefaultNarrations(await _unitOfWork.StagingDetails.GetChekerDashboardById(stagingId));
+        }
+
+        private const string MemberTransaction = "Member Transaction";
+
+        // What approval will write when the Maker changes nothing. Loan, RD and FD numbers are added at approval.
+        private static List<AccountTransactionVM> WithDefaultNarrations(List<AccountTransactionVM> lines)
+        {
+            foreach (var line in lines.Where(l => l.Transaction_Type?.Trim() == MemberTransaction
+                                                  && l.AccountId != MemberDepositPaymentVM.AccountId))
+            {
+                // Entries added to a member cancellation carry the bare cheque number.
+                var inCancellation = lines.Any(l => l.Staging_Id == line.Staging_Id && l.AccountId == MemberDepositPaymentVM.AccountId);
+                var cheque = string.IsNullOrWhiteSpace(line.ChequeNo) ? null
+                    : inCancellation ? line.ChequeNo : "Cheque No " + line.ChequeNo.Trim();
+                line.Default_Narration = new MemberVoucherNarration(line.Member_No, line.PerNo, line.Member_Name).Format(cheque);
+            }
+            return lines;
+        }
+
+        public async Task SaveNarrationAsync(StagingNarrationVM line, UserInfoDto user)
+        {
+            if (string.IsNullOrWhiteSpace(user.BrCode)) throw new EcsRecoveryException("Invalid branch.");
+            var text = string.Join(' ', (line.Narration ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (text.EnumerateRunes().Count() > StagingNarrationVM.MaxLength)
+                throw new EcsRecoveryException($"Enter a narration of at most {StagingNarrationVM.MaxLength} characters.");
+            _unitOfWork.BeginTransaction();
+            try
+            {
+                await _unitOfWork.FinalDemand.LockStagingAsync(line.Staging_Id, "I", user.BrCode);
+                var (master, rows) = await _unitOfWork.StagingDetails.GetDraftAsync(line.Staging_Id, user.BrCode);
+                var row = rows.SingleOrDefault(r => r.Id == line.Detail_Id);
+                if (master?.Type?.Trim() != MemberTransaction || row == null)
+                    throw new EcsRecoveryException("This transaction can no longer be changed. Reload the member.");
+                if (master.Created_By != user.UserId && !user.Roles.Contains("Admin"))
+                    throw new EcsRecoveryException("Only the user who initiated this transaction can change its narration.");
+                if (row.Related_Account_Id == MemberDepositPaymentVM.AccountId)
+                    throw new EcsRecoveryException("The cancellation line has its own narration for each ledger.");
+                row.Narration = text.Length == 0 ? null : text;
+                await _unitOfWork.CompleteAsync();
+                _unitOfWork.CommitTransaction();
+            }
+            catch
+            {
+                _unitOfWork.RollBack();
+                throw;
+            }
         }
         public async Task<List<DtoCheckerDashboard>> GetCheckerDashboard(DateTime createdDate,  string stagingStatus, string brCode)
         {

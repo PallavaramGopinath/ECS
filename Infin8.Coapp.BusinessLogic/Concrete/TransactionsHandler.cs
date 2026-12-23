@@ -1987,7 +1987,7 @@ namespace Infin8.Coapp.BusinessLogic
                             var holderId = line.Mem_Id > 0 ? line.Mem_Id : Transacted_Member_Id;
                             if (!members.TryGetValue(holderId, out var holder))
                                 members[holderId] = holder = await GetMemberNarrationAsync(holderId, brCode);
-                            line.Voc_Narr = holder.Format(chequeReference ?? line.Description);
+                            line.Voc_Narr = holder.Format(chequeReference ?? line.Description, trns.Narration);
                         }
                     }
                 }

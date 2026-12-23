@@ -234,6 +234,7 @@ namespace Infin8.Coapp.BusinessLogic
                         AdjustmentReceipt_Amount = sd.AdjustmentReceipt_Amount,
                         AdjustmentPayment_Amount = sd.AdjustmentPayment_Amount,
                         Security_Type = sd.Security_Type,
+                        Narration = sd.Narration,
                     }).ToList();
 
                     #endregion

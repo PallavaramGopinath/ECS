@@ -50,6 +50,20 @@ namespace Infin8.Coapp.UI.Controllers
             }
             catch (EcsRecoveryException error) { return BadRequest(error.Message); }
         }
+
+        [HttpPut("Narration")]
+        [Authorize(Roles = "Admin,Maker,Checker")]
+        public async Task<ActionResult> SaveNarration([FromBody] StagingNarrationVM line)
+        {
+            try
+            {
+                await _stagingDetailsHandler.SaveNarrationAsync(line, this.GetUserInfoDto());
+                return Ok();
+            }
+            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+            catch (InvalidOperationException) { return BadRequest("This transaction can no longer be changed. Reload the member."); }
+        }
+
         [HttpPost]
         [Route("AddStagingForAccounting")]
         public async Task<ActionResult> AddStagingDetailForAccounting([FromBody] List<Staging_Details> stagingDetails)

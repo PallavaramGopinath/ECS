@@ -27,6 +27,15 @@
 
 <div class="container-fluid">
     <h3 class="mb-4">Member Transactions</h3>
+    @if (showMemberSearch)
+    {
+        @* Outside the EditForm: the search panel has its own form, and forms cannot be nested. *@
+        <div class="card mb-3">
+            <div class="card-body pt-0">
+                <MemberSearchComponent SearchEndpoint="api/Member/Search" InitialTerm="@(transaction.Member_No ?? "")" OnMemberSelected="SelectSearchedMember" />
+            </div>
+        </div>
+    }
     <EditForm Model="@transaction" method="post" OnValidSubmit="@HandleValidSubmit" FormName="member-transaction">
         <DataAnnotationsValidator />
 
@@ -51,16 +60,17 @@
                             </div>
                             <div class="col-md-2">
                                 <div class="form-group">
-                                    <label>Member No</label>
+                                    <label for="member-no">Member No</label>
                                     <div class="input-group">
                                         <ErrorBoundary>
                                             <ChildContent>
-                                                <InputText class="form-control shadow-none" disabled="@isMemberNoDisable" @bind-Value="transaction.Member_No"
-                                                           @onblur="() => handleMemNo(transaction)" />
-                                                <ValidationMessage For="@(() => transaction.Member_No)" />
-                                                @* <button class="btn btn-outline-secondary" type="button" @onclick="OpenMemberSearchModal">
-                                            <i class="oi oi-magnifying-glass"></i>
-                                        </button> *@
+                                                <input id="member-no" class="form-control shadow-none" disabled="@(isMemberNoDisable || showMemberSearch)"
+                                                       @bind="transaction.Member_No" @bind:event="oninput" @onblur="() => handleMemNo(transaction)" />
+                                                <button class="btn btn-outline-secondary" type="button" disabled="@(isMemberNoDisable || !_isDataLoaded)"
+                                                        @onmousedown:preventDefault @onclick="() => showMemberSearch = !showMemberSearch"
+                                                        aria-expanded="@(showMemberSearch ? "true" : "false")">
+                                                    @(showMemberSearch ? "Close" : "Search")
+                                                </button>
                                             </ChildContent>
                                         </ErrorBoundary>
                                     </div>
@@ -75,12 +85,19 @@
                             </div>
                             <div class="col-md-2">
                                 <div class="form-group">
+                                    <label for="member-type">Member Type</label>
+                                    <input id="member-type" class="form-control shadow-none" disabled readonly
+                                           value="@(transaction.Member_Type is { } type ? MemberTypeNames.GetDisplayName(type) : "")" />
+                                </div>
+                            </div>
+                            <div class="col-md-2">
+                                <div class="form-group">
                                     <label>Father's Name</label>
                                     <InputText class="form-control shadow-none" disabled="true" @bind-Value="transaction.Father_Name" readonly />
                                 </div>
                             </div>
 
-                            <div class="col-md-4 form-group mb-3">
+                            <div class="col-md-2 form-group mb-3">
                                 <label>Address</label>
                                 <textarea class="form-control shadow-none" disabled @bind="transaction.Address" readonly rows="2"></textarea>
                             </div>
@@ -185,7 +202,7 @@
                         <div class="col-md-3">
                             <div class="form-group">
                                 <label for="issueBank">Issue Bank:</label>
-                                <InputText id="issueBank" class="form-control" @bind-Value="transaction.Issue_Bank" />
+                                <InputText id="issueBank" class="form-control" readonly="@IsSocietyBank" maxlength="100" @bind-Value="transaction.Issue_Bank" />
                             </div>
                         </div>
 
@@ -249,6 +266,7 @@
                                         <th>Account Name</th>
                                         <th>Receipt Amount</th>
                                         <th>Payment Amount</th>
+                                        <th style="min-width: 22rem">Narration</th>
                                         <th>Actions</th>
                                     </tr>
                                 </thead>
@@ -259,6 +277,18 @@
                                             <td>@account.AccountName</td>
                                             <td>@account.ReceiptAmount</td>
                                             <td>@account.PaymentAmount</td>
+                                            <td>
+                                                @if (account.AccountId == MemberDepositPaymentVM.AccountId)
+                                                {
+                                                    <span class="text-muted">Each ledger has its own narration</span>
+                                                }
+                                                else
+                                                {
+                                                    <input class="form-control form-control-sm" maxlength="@StagingNarrationVM.MaxLength"
+                                                           aria-label="@($"Narration for {account.AccountName}")" disabled="@(account.Detail_Id == 0)"
+                                                           @bind:get="NarrationOf(account)" @bind:set="text => ChangeNarration(account, text)" />
+                                                }
+                                            </td>
                                             <td>
                                                 @if (account.LedId > 0 && AdjustmentCancellation != null)
                                                 {
@@ -289,11 +319,12 @@
                                         <th>@ReceiptTotal.ToString("N2")</th>
                                         <th>@PaymentTotal.ToString("N2")</th>
                                         <th></th>
+                                        <th></th>
                                     </tr>
                                     @if (AdjustmentCancellation != null)
                                     {
                                         var difference = PaymentTotal - ReceiptTotal;
-                                        <tr><td colspan="4" role="status">
+                                        <tr><td colspan="5" role="status">
                                             @(difference == 0 ? "Receipts and payments tally."
                                                 : $"Add ₹{Math.Abs(difference):N2} in {(difference > 0 ? "receipts" : "payments")} to balance this adjustment.")
                                         </td></tr>
@@ -430,6 +461,48 @@
 
     private bool _isDataLoaded = false;
     private bool isEcsMemberTransactions;
+    private bool showMemberSearch;
+    private Task<bool> narrationSave = Task.FromResult(true);
+
+    // A bank receipt is paid from the society's own account; a bank payment deposits a cheque from outside (spec 45 §3).
+    private bool IsSocietyBank => isEcsMemberTransactions && transaction.Account_Id == 11 && transaction.Receipt_Payment == 1;
+
+    private void FillSocietyBank()
+    {
+        if (IsSocietyBank)
+            transaction.Issue_Bank = ledgerNameItems.FirstOrDefault(l => l.Value == transaction.Ledger_Id.ToString())?.Text?.Trim() ?? "";
+    }
+
+    private static string? NarrationOf(AccountTransactionVM account) => account.Line_Narration ?? account.Default_Narration;
+
+    private async Task ChangeNarration(AccountTransactionVM account, string? text)
+    {
+        var previous = account.Line_Narration;
+        text = text?.Trim();
+        // The default is not stored, so an unchanged line posts exactly as before.
+        account.Line_Narration = string.IsNullOrEmpty(text) || text == account.Default_Narration ? null : text;
+        if (account.Line_Narration == previous) return;
+        // One save at a time, in order; Make Transaction waits for the last one.
+        narrationSave = SaveNarrationAsync(narrationSave, account, account.Line_Narration, previous);
+        await narrationSave;
+    }
+
+    private async Task<bool> SaveNarrationAsync(Task<bool> earlier, AccountTransactionVM account, string? text, string? previous)
+    {
+        await earlier;
+        var message = "Unable to save the narration. Try again.";
+        try
+        {
+            using var response = await _httpClient.PutAsJsonAsync("api/Staging/Narration",
+                new StagingNarrationVM { Staging_Id = account.Staging_Id, Detail_Id = account.Detail_Id, Narration = text });
+            if (response.IsSuccessStatusCode) return true;
+            if (response.StatusCode == HttpStatusCode.BadRequest) message = await response.Content.ReadAsStringAsync();
+        }
+        catch (HttpRequestException) { }
+        if (account.Line_Narration == text) account.Line_Narration = previous;
+        await JSRuntime.InvokeVoidAsync("alert", message);
+        return false;
+    }
     // protected override async Task OnInitializedAsync()
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -517,19 +590,13 @@
     {
         try
         {
-            if (!string.IsNullOrWhiteSpace(transaction.Member_No))
+            // Opening the search moves the focus out of this box; that is not a lookup.
+            if (!showMemberSearch && !isMemberNoDisable && !string.IsNullOrWhiteSpace(transaction.Member_No))
             {
                 var mem = await _httpClient.GetFromJsonAsync<MemberDetailsVM>($"api/Member/GetMemberDetails/{transaction.Member_No}/{brCode}");
                 if (mem != null && mem.Mem_Id > 0)
                 {
-                    transaction.Member_Id = mem.Mem_Id;
-                    transaction.Member_Name = mem.MemberName;
-                    transaction.Father_Name = mem.FatherName;
-                    transaction.Address = mem.Address;
-                    transaction.Dob = mem.Dob;
-                    transaction.Age = mem.Age;
-                    isMemberNoDisable = true;
-
+                    await LoadMember(mem);
                 }
                 else
                 {
@@ -538,32 +605,60 @@
                     transaction.Member_No = string.Empty;
                     return;
                 }
-
-                /// if already make for this member for the same date then do not allow for transaction
-                await UpdateJLRecoveryTransactionFromStaging("M");
-                if (transactionAccountsList.Count > 0)
-                {
-                    await JSRuntime.InvokeVoidAsync("alert", "Already transaction(s) for this member for this date already made");
-                    transactionAccountsList.Clear();
-                    isMemberNoDisable = false;
-                    return;
-                }
-
-                // await UpdateJLRecoveryTransactionFromStaging("I");
-                await UpdateTransactionsFromStaging("I", brCode);
-
-                if (transactionAccountsList.Count > 0)
-                {
-                    transaction.Cash_Adjustment = transactionAccountsList.Select(x => x.CashAdjId).First();
-                    isDdlCashAdjustmentDisable = true;
-                }
-                StateHasChanged();
             }
         }
         catch (Exception ex)
         {
             Console.WriteLine(ex.Message);
         }
+    }
+
+    // The searched member is loaded by id, never by typing the number back in (spec 45 §1).
+    private async Task SelectSearchedMember(SanctionMemberMatch match)
+    {
+        try
+        {
+            var mem = await _httpClient.GetFromJsonAsync<MemberDetailsVM>($"api/Member/Selected/{match.MemId}");
+            if (mem is not { Mem_Id: > 0 }) return;
+            showMemberSearch = false;
+            await LoadMember(mem);
+        }
+        catch (HttpRequestException)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", "Member details not available");
+        }
+    }
+
+    private async Task LoadMember(MemberDetailsVM mem)
+    {
+        transaction.Member_Id = mem.Mem_Id;
+        transaction.Member_No = mem.MemberNo;
+        transaction.Member_Name = mem.MemberName;
+        transaction.Member_Type = mem.MemberType;
+        transaction.Father_Name = mem.FatherName;
+        transaction.Address = mem.Address;
+        transaction.Dob = mem.Dob;
+        transaction.Age = mem.Age;
+        isMemberNoDisable = true;
+
+        /// if already make for this member for the same date then do not allow for transaction
+        await UpdateJLRecoveryTransactionFromStaging("M");
+        if (transactionAccountsList.Count > 0)
+        {
+            await JSRuntime.InvokeVoidAsync("alert", "Already transaction(s) for this member for this date already made");
+            transactionAccountsList.Clear();
+            isMemberNoDisable = false;
+            return;
+        }
+
+        await UpdateTransactionsFromStaging("I", brCode);
+
+        if (transactionAccountsList.Count > 0)
+        {
+            transaction.Cash_Adjustment = transactionAccountsList.Select(x => x.CashAdjId).First();
+            isDdlCashAdjustmentDisable = true;
+        }
+        StateHasChanged();
     }
 
     private void ValidateLedgerEntry()
@@ -638,7 +733,8 @@
     private async Task handlerSelectAccount2()
     {
         isComponentLoaded = false;
-        if (AdjustmentCancellation != null) ClearAdjustmentEntry();
+        // An account, ledger or bank name chosen for one side must not be saved on the other.
+        ClearAccountEntry();
         accountItems.Clear();
         if (transaction.Cash_Adjustment == 0)
         {
@@ -697,7 +793,7 @@
         if (transaction.Account_Id == 58 && transactionAccountsList.FirstOrDefault(a =>
             a.Member_Id == transaction.Member_Id && a.AccountId == MemberDepositPaymentVM.AccountId) is { } settlement)
         {
-            ClearAdjustmentEntry();
+            ClearAccountEntry();
             ShowMemberSettlement(settlement, loanRecoveryOnly: true);
             return;
         }
@@ -706,7 +802,7 @@
             isDdlLedger = isLedgerSection = isBankAccount = false;
             if (transaction.Account_Id == MemberDepositPaymentVM.AccountId)
             {
-                ClearAdjustmentEntry();
+                ClearAccountEntry();
                 await ViewAccount(cancellation);
                 return;
             }
@@ -883,11 +979,12 @@
                 var message = transaction.Account_Id == 3
                     ? "No member creditor ledger is mapped. To keep the balance in a sundry creditor ledger, choose Receipt and Ledger Entry."
                     : "No ledgers are configured for this account in this branch.";
-                ClearAdjustmentEntry();
+                ClearAccountEntry();
                 await JSRuntime.InvokeVoidAsync("alert", message);
                 return;
             }
         }
+        FillSocietyBank();
         await GetComponentName(transaction.Account_Id);
         isDdlLedger = false;
         // StateHasChanged();
@@ -1092,7 +1189,7 @@
     }
     #endregion
 
-    private void ClearAdjustmentEntry()
+    private void ClearAccountEntry()
     {
         transaction.Account_Id = 0;
         transaction.Ledger_Id = 0;
@@ -1213,7 +1310,7 @@
         }
         if (adjustment != null)
         {
-            ClearAdjustmentEntry();
+            ClearAccountEntry();
             await UpdateTransactionsFromStaging("I", brCode);
             return;
         }
@@ -2300,6 +2397,7 @@
 
     private async Task GetLedgerBalance()
     {
+        FillSocietyBank();
         await Task.Yield(); // <-- add this line
         string accountName = accountItems.FirstOrDefault(a => a.Value == transaction.Account_Id.ToString())?.Text ?? string.Empty;
         if (transaction.Account_Id != 3 && transaction.Account_Id != 4 && transaction.Account_Id != 11 && transaction.Account_Id != 21)
@@ -2518,7 +2616,7 @@
         if (account.IsCancellationAdjustment && transactionAccountsList.Count > 1
             && !await JSRuntime.InvokeAsync<bool>("confirm", "Remove this cancellation and all its adjustment entries?")) return;
         await DeleteTransactedAccount(account.Staging_Id, account.AccountId, account.LedId, brCode);
-        if (AdjustmentCancellation != null) ClearAdjustmentEntry();
+        if (AdjustmentCancellation != null) ClearAccountEntry();
         await UpdateJLRecoveryTransactionFromStaging("I");
     }
 
@@ -2748,6 +2846,9 @@
         transaction.Member_Id = 0;
         transaction.Member_No = "";
         transaction.Member_Name = "";
+        transaction.Member_Type = null;
+        showMemberSearch = false;
+        narrationSave = Task.FromResult(true);
         transaction.Father_Name = "";
         transaction.Address = "";
         transaction.Receipt_Payment = 0;
@@ -2768,6 +2869,12 @@
     private async Task HandleValidSubmit()
     {
         // Validation
+        // Leaving a narration box by clicking this button starts its save; a failed one has already shown its message.
+        if (!await narrationSave)
+        {
+            narrationSave = Task.FromResult(true);
+            return;
+        }
 
         if (string.IsNullOrEmpty(transaction.Member_No))
         {
@@ -3047,7 +3154,7 @@
         transaction.Cash_Adjustment = row.CashAdjId;
         if (row.IsCancellationAdjustment)
         {
-            ClearAdjustmentEntry();
+            ClearAccountEntry();
             transaction.Receipt_Payment = 0;
             accountItems.Clear();
         }
