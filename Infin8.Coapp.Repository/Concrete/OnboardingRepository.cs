@@ -67,7 +67,7 @@ namespace Infin8.Coapp.Repository
 
         public async Task<Onb_Session> AddSessionAsync(string brCode, decimal yrId, DateTime cutover, decimal usrId, DateTime now)
         {
-            var max = await CSISContext.Onb_Session.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Onb_Id);
+            var max = await CSISContext.Onb_Session.LastIdInRangeAsync(brCode, x => x.Onb_Id);
             var session = new Onb_Session
             {
                 Onb_Id = BranchScopedId.Next(brCode, max),
@@ -120,7 +120,7 @@ namespace Infin8.Coapp.Repository
                 await CSISContext.Onb_Upload.Where(x => x.BrCode == brCode && previous.Contains(x.Upload_Id))
                     .ExecuteUpdateAsync(u => u.SetProperty(x => x.Is_Current, false));
             }
-            var max = await CSISContext.Onb_Upload.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Upload_Id);
+            var max = await CSISContext.Onb_Upload.LastIdInRangeAsync(brCode, x => x.Upload_Id);
             upload.Upload_Id = BranchScopedId.Next(brCode, max);
             upload.Is_Current = true;
             CSISContext.Onb_Upload.Add(upload);
@@ -151,7 +151,7 @@ namespace Infin8.Coapp.Repository
         public async Task AddAuditAsync(string brCode, decimal onbId, string evt, string? detail, decimal? usrId, DateTime now)
         {
             // Several audit rows can be added before one save; count the ones still in the change tracker.
-            var max = await CSISContext.Onb_Audit.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Audit_Id);
+            var max = await CSISContext.Onb_Audit.LastIdInRangeAsync(brCode, x => x.Audit_Id);
             var pending = CSISContext.ChangeTracker.Entries<Onb_Audit>()
                 .Where(e => e.State == EntityState.Added && e.Entity.BrCode == brCode).Select(e => (decimal?)e.Entity.Audit_Id).Max();
             CSISContext.Onb_Audit.Add(new Onb_Audit

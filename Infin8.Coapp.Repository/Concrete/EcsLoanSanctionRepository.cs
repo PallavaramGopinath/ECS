@@ -635,13 +635,11 @@ namespace Infin8.Coapp.Repository
             eligibility.LoanElig_Id = eligMax + 1;
 
             string brCode = sanction.BrCode ?? throw new InvalidOperationException("Sanction BrCode is required.");
-            decimal sancMax = await CSISContext.Loan_Sanction
-                .Where(s => s.BrCode == brCode).MaxAsync(s => (decimal?)s.LoanSanction_Id) ?? 0;
+            decimal sancMax = await CSISContext.Loan_Sanction.LastIdInRangeAsync(brCode, s => s.LoanSanction_Id) ?? 0;
             sanction.LoanSanction_Id = BranchScopedId.Next(brCode, sancMax);
             sanction.LoanElig_Id = eligibility.LoanElig_Id;
 
-            decimal trnMax = await CSISContext.Loan_Sanction_Trn
-                .Where(t => t.BrCode == brCode).MaxAsync(t => (decimal?)t.LoanSanctionTr_Id) ?? 0;
+            decimal trnMax = await CSISContext.Loan_Sanction_Trn.LastIdInRangeAsync(brCode, t => t.LoanSanctionTr_Id) ?? 0;
             foreach (var t in trnList)
             {
                 t.LoanSanctionTr_Id = trnMax = BranchScopedId.Next(brCode, trnMax);

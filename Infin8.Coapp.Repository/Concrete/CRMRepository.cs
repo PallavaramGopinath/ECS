@@ -16,8 +16,7 @@ namespace Infin8.Coapp.Repository
         public async Task<bool> AddMember(mem_master member)
         {
             string brCode = member.brcode ?? throw new InvalidOperationException("Member BrCode is required.");
-            decimal maxId = await CSISContext.mem_master
-                .Where(x => x.brcode == brCode).MaxAsync(x => (decimal?)x.mem_id) ?? 0;
+            decimal maxId = await CSISContext.mem_master.LastIdInRangeAsync(brCode, x => x.mem_id) ?? 0;
             member.mem_id = BranchScopedId.Next(brCode, maxId);
             Add(member);
             return true;
@@ -25,8 +24,7 @@ namespace Infin8.Coapp.Repository
         public async Task<decimal> AddMemberMaster(mem_master member)
         {
             string brCode = member.brcode ?? throw new InvalidOperationException("Member BrCode is required.");
-            decimal maxId = await CSISContext.mem_master
-                .Where(x => x.brcode == brCode).MaxAsync(x => (decimal?)x.mem_id) ?? 0;
+            decimal maxId = await CSISContext.mem_master.LastIdInRangeAsync(brCode, x => x.mem_id) ?? 0;
             member.mem_id = maxId = BranchScopedId.Next(brCode, maxId);
             await AddAsync  (member);
             CSISContext.SaveChanges();

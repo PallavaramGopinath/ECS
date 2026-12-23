@@ -51,8 +51,7 @@ public sealed partial class EcsDepositInterestRepository
         if (rows.Count == 0) return;
         var floor = BranchScopedId.Floor(branch);
         var all = db.Deposit_Trn.Where(x => x.BrCode == branch);
-        var last = await all.Where(t => t.Trn_Id >= floor && t.Trn_Id <= floor + BranchScopedId.MaxRunningNumber)
-            .MaxAsync(t => (decimal?)t.Trn_Id);
+        var last = await db.Deposit_Trn.LastIdInRangeAsync(branch, t => t.Trn_Id);
         var serials = (await all.GroupBy(t => new {t.Mem_Id,t.Deposit_Id})
             .Select(g => new {g.Key.Mem_Id,g.Key.Deposit_Id,Last=g.Max(t => t.Trn_SlNo)}).ToListAsync())
             .ToDictionary(g => (g.Mem_Id,g.Deposit_Id),g => g.Last);

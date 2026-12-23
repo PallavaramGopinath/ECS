@@ -126,18 +126,18 @@ namespace Infin8.Coapp.Repository
 
         public async Task<EcsRdLoanIdAllocator> CreateIdAllocatorAsync(string brCode)
         {
-            // Ids are branch-prefixed (brcode + 7-digit serial), so MAX is taken within the branch and never below the
-            // branch's zero id (brcode + 0000000) — as EcsLoanDisbursementRepository.CreateIdAllocatorAsync does.
+            // Ids are branch-prefixed (brcode + 7-digit serial), so MAX is taken within the branch's number range and never
+            // below its zero id (brcode + 0000000) — as EcsLoanDisbursementRepository.CreateIdAllocatorAsync does.
             decimal zero = BranchScopedId.Floor(brCode);
             decimal Floor(decimal? v) => Math.Max(v ?? 0, zero);
 
             return new EcsRdLoanIdAllocator(CSISContext, brCode)
             {
-                LoanId = Floor(await CSISContext.Loan_Master.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Loan_Id)),
-                DisbId = Floor(await CSISContext.Loan_Disb.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Disb_Id)),
-                RoiId = Floor(await CSISContext.Loan_Roi.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Roi_Id)),
-                LienId = Floor(await CSISContext.Lien.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Lien_Id)),
-                LienTrId = Floor(await CSISContext.Lien_Trn.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.LienTr_Id)),
+                LoanId = Floor(await CSISContext.Loan_Master.LastIdInRangeAsync(brCode, x => x.Loan_Id)),
+                DisbId = Floor(await CSISContext.Loan_Disb.LastIdInRangeAsync(brCode, x => x.Disb_Id)),
+                RoiId = Floor(await CSISContext.Loan_Roi.LastIdInRangeAsync(brCode, x => x.Roi_Id)),
+                LienId = Floor(await CSISContext.Lien.LastIdInRangeAsync(brCode, x => x.Lien_Id)),
+                LienTrId = Floor(await CSISContext.Lien_Trn.LastIdInRangeAsync(brCode, x => x.LienTr_Id)),
             };
         }
 

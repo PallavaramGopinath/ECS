@@ -25,8 +25,7 @@ namespace Infin8.Coapp.Repository
             try
             {
                 string brCode = loanMaster.BrCode ?? throw new InvalidOperationException("Loan BrCode is required.");
-                decimal maxId = await CSISContext.Loan_Master
-                    .Where(sh => sh.BrCode == brCode).MaxAsync(sh => (decimal?)sh.Loan_Id) ?? 0;
+                decimal maxId = await CSISContext.Loan_Master.LastIdInRangeAsync(brCode, x => x.Loan_Id) ?? 0;
                 var maxLoanNo = await GetNewLoanNo(loanMaster.Scheme_Id);
                 maxId = BranchScopedId.Next(brCode, maxId);
                 loanMaster.Loan_Id = maxId;

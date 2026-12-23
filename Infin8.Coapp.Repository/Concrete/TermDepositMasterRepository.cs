@@ -26,8 +26,7 @@ namespace Infin8.Coapp.Repository
             try
             {
                 string brCode = termDepositMaster.BrCode ?? throw new InvalidOperationException("Term-deposit BrCode is required.");
-                decimal maxId = await CSISContext.TermDeposit_Master.Where(x => x.BrCode == brCode)
-                    .MaxAsync(x => (decimal?)x.TD_Id) ?? 0;
+                decimal maxId = await CSISContext.TermDeposit_Master.LastIdInRangeAsync(brCode, x => x.TD_Id) ?? 0;
                 maxId = BranchScopedId.Next(brCode, maxId);
                 //var newTDNo = await GetNewTDNo(termDepositMaster.TDScheme_Id);
                 //if(newTDNo!= null) {tdNo = newTDNo;}

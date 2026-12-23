@@ -217,7 +217,7 @@ public sealed class MemberDepositPaymentRepository(CSISContext db) : IMemberDepo
 
     public async Task AddDetailsAsync(Staging_Details detail)
     {
-        var last = await db.Staging_Details.Where(d => d.BrCode == detail.BrCode).MaxAsync(d => (decimal?)d.Id) ?? 0;
+        var last = await db.Staging_Details.LastIdInRangeAsync(detail.BrCode!, d => d.Id);
         detail.Id = BranchScopedId.Next(detail.BrCode!, last);
         db.Staging_Details.Add(detail);
     }

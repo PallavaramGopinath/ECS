@@ -24,8 +24,7 @@ namespace Infin8.Coapp.Repository
             try
             {
                 string brCode = termDepositScheme.BrCode ?? throw new InvalidOperationException("Scheme BrCode is required.");
-                long maxId = await CSISContext.TermDeposit_Schemes.Where(x => x.BrCode == brCode)
-                    .MaxAsync(x => (long?)x.TDScheme_Id) ?? 0;
+                decimal? maxId = await CSISContext.TermDeposit_Schemes.LastIdInRangeAsync(brCode, x => x.TDScheme_Id);
                 termDepositScheme.TDScheme_Id = decimal.ToInt64(BranchScopedId.Next(brCode, maxId));
                 await AddAsync(termDepositScheme);
                 await CSISContext.SaveChangesAsync();

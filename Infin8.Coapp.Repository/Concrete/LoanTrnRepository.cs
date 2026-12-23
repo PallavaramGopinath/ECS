@@ -24,6 +24,21 @@ namespace Infin8.Coapp.Repository
         }
 
         #region CURD
+        /// <summary>
+        /// Next Trn_Id: within the branch's own number range for an ECS branch, table-wide MAX+1 for the others.
+        /// A table-wide id given to an ECS branch falls in another branch's range and blocks its later postings.
+        /// </summary>
+        private async Task<decimal> NextTrnIdAsync(string? brCode)
+        {
+            bool ecs = await CSISContext.Gen_Bank_Name.AnyAsync(x => x.BrCode == brCode && x.Bank_Type == 3);
+            if (!ecs) return (await CSISContext.Loan_Trn.MaxAsync(x => (decimal?)x.Trn_Id) ?? 0) + 1;
+
+            decimal floor = BranchScopedId.Floor(brCode!);
+            decimal limit = floor + BranchScopedId.MaxRunningNumber;
+            return BranchScopedId.Next(brCode!, await CSISContext.Loan_Trn
+                .Where(x => x.Trn_Id >= floor && x.Trn_Id <= limit).MaxAsync(x => (decimal?)x.Trn_Id));
+        }
+
         public async Task<bool> AddLoanTrnListAsync(List<Loan_Trn> loanTrnList)
         {
             bool result = false;
@@ -33,8 +48,7 @@ namespace Infin8.Coapp.Repository
             {
                 foreach (var loan in loanTrnList)
                 {
-                    maxId = await CSISContext.Loan_Trn.MaxAsync(x => (decimal?)x.Trn_Id) ?? 0;
-                    maxId++;
+                    maxId = await NextTrnIdAsync(loan.BrCode);
                     maxSlNo = Get_MaxLoanSlNo(loan.Loan_Id);
                     loan.Trn_Id = maxId;
                     loan.Trn_SlNo = maxSlNo;
@@ -56,8 +70,7 @@ namespace Infin8.Coapp.Repository
             decimal maxId = 0;
             try
             {
-                maxId = await CSISContext.Loan_Trn.MaxAsync(x => x.Trn_Id);
-                maxId++;
+                maxId = await NextTrnIdAsync(loanTrn.BrCode);
                 loanTrn.Trn_Id = maxId;
                 await AddAsync(loanTrn);
                 result = true;
