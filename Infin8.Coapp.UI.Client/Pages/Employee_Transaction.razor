@@ -1397,9 +1397,14 @@ else
 
     private void ResetForm()
     {
+        // Keep the session values loaded with the page: the business day (not the system date), year, user and branch.
         transaction = new Transaction_Employee
         {
-            Transaction_Date = DateTime.Today,
+            Transaction_Date = transaction.Transaction_Date,
+            Cheque_Date = transaction.Transaction_Date,
+            Yr_Id = transaction.Yr_Id,
+            Created_By = transaction.Created_By,
+            BrCode = transaction.BrCode,
             Receipt_Payment = 1,
             Cash_Adjustment = 1
         };
