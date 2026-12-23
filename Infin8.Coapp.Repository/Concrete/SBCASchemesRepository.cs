@@ -22,9 +22,7 @@ namespace Infin8.Coapp.Repository
             try
             {
                 //var  maxId = await CSISContext.SBCA_Schemes.Where(x=> x.BrCode == brCode).MaxAsync(x => x.Scheme_Id);
-                var maxId = await CSISContext.SBCA_Schemes
-                    .Where(x => x.BrCode == brCode)
-                    .MaxAsync(x => (long?)x.Scheme_Id) ?? 0;
+                var maxId = await CSISContext.SBCA_Schemes.LastIdInRangeAsync(brCode, x => x.Scheme_Id);
                 sbcaSchemes.Scheme_Id = decimal.ToInt64(BranchScopedId.Next(brCode, maxId));
                 await AddAsync(sbcaSchemes);
                 var response = await CSISContext.SBCA_Schemes.Where(x => x.BrCode == brCode).ToListAsync();

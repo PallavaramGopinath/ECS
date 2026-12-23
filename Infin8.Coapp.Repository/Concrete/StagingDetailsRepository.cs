@@ -28,9 +28,7 @@ namespace Infin8.Coapp.Repository
                 ? await CSISContext.Database.BeginTransactionAsync() : null;
             try
             {
-                decimal maxId = await CSISContext.Staging_Details
-                .Where(x => x.BrCode == stagingDetails.BrCode)
-                .MaxAsync(x => (decimal?)x.Id) ?? 0;
+                decimal maxId = await CSISContext.Staging_Details.LastIdInRangeAsync(stagingDetails.BrCode!, x => x.Id) ?? 0;
                 maxId = BranchScopedId.Next(stagingDetails.BrCode!, maxId);
                 stagingDetails.Id = maxId;
                 stagingDetails.Staging_Id = stagingId;
@@ -65,9 +63,7 @@ namespace Infin8.Coapp.Repository
                 ? await CSISContext.Database.BeginTransactionAsync() : null;
             try
             {
-                decimal maxId = await CSISContext.Staging_Details
-                .Where(x => x.BrCode == brCode)
-                .MaxAsync(x => (decimal?)x.Id) ?? 0;
+                decimal maxId = await CSISContext.Staging_Details.LastIdInRangeAsync(brCode, x => x.Id) ?? 0;
                 foreach (var stagingDetail in stagingDetails)
                 {
                     if (stagingDetail.BrCode != brCode)

@@ -135,9 +135,7 @@ public sealed partial class EcsFinalDemandRepository(CSISContext context) : EcsI
             if(mappings.Count(x=>x.Led_Id==id)!=1 || !mappings.Any(x=>x.Led_Id==id && x.Sus_Type==1))
                 throw new InvalidOperationException($"Check debtor mapping {branch}/{id}.");
         var all=db.Mem_Trn.Where(t=>t.BrCode==branch);
-        var floor=BranchScopedId.Floor(branch);
-        var last=await all.Where(t=>t.Mem_Trn_Id>=floor && t.Mem_Trn_Id<=floor+BranchScopedId.MaxRunningNumber)
-            .MaxAsync(t=>(decimal?)t.Mem_Trn_Id);
+        var last=await db.Mem_Trn.LastIdInRangeAsync(branch,t=>t.Mem_Trn_Id);
         var serials=(await all.Where(t=>t.Trn_Type==1 && members.Contains(t.Mem_Id) && ledgers.Contains(t.Led_Id))
             .GroupBy(t=>new {t.Mem_Id,t.Led_Id}).Select(g=>new {g.Key.Mem_Id,g.Key.Led_Id,N=g.Max(t=>t.Trn_SlNo)})
             .ToListAsync()).ToDictionary(x=>(x.Mem_Id,x.Led_Id),x=>x.N);

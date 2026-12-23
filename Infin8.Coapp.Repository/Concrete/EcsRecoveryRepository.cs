@@ -310,7 +310,7 @@ namespace Infin8.Coapp.Repository
 
             return new EcsRecoveryIdAllocator(CSISContext, brCode)
             {
-                LineId = Floor(await CSISContext.Mem_Demand.Where(x => x.BrCode == brCode).MaxAsync(x => (decimal?)x.Id)),
+                LineId = Floor(await CSISContext.Mem_Demand.Where(x => x.Id >= zero && x.Id <= limit).MaxAsync(x => (decimal?)x.Id)),
                 VocId = Floor(await CSISContext.Fin_Voucher.Where(x => x.Voc_Id >= zero && x.Voc_Id <= limit).MaxAsync(x => (decimal?)x.Voc_Id)),
                 VocTrnId = Floor(await CSISContext.Fin_Voucher_Trn.Where(x => x.Voc_Trn_Id >= zero && x.Voc_Trn_Id <= limit).MaxAsync(x => (decimal?)x.Voc_Trn_Id)),
                 FvbId = Floor(await CSISContext.Fin_Voucher_Bank.Where(x => x.Fvb_Id >= zero && x.Fvb_Id <= limit).MaxAsync(x => (decimal?)x.Fvb_Id)),

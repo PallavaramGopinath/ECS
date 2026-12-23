@@ -131,6 +131,10 @@ Money is `double`, not `decimal`. IDs are `decimal`.
 
 **IDs are generated application-side via MAX+1**, not by DB sequences — see `Repository/Concrete/MaxId.cs`
 and `LoanTrnRepository.cs`. New transactional entities must follow this to match existing data.
+A branch-scoped id is the branch code plus a 7-digit number: take the last id with
+`table.LastIdInRangeAsync(brCode, x => x.Id)` (`Repository/Concrete/BranchIdRange.cs`), then `BranchScopedId.Next`. Never
+take the maximum over `x.BrCode == brCode`: branches own rows numbered outside their range, and one such row makes the
+range look exhausted ("The seven-digit ID sequence for society … is exhausted").
 
 **`BrCode` filtering is manual and unenforced.** There are zero `HasQueryFilter` calls in the
 solution, so nothing stops a query reading across branches. Write the `BrCode` predicate by hand on

@@ -16,8 +16,9 @@ namespace Infin8.Coapp.Repository
         public bool AddLoanScheme(Loan_Schemes loanScheme)
         {
             string brCode = loanScheme.BrCode ?? throw new InvalidOperationException("Scheme BrCode is required.");
-            long maxId = CSISContext.Loan_Schemes.Where(x => x.BrCode == brCode)
-                .Select(x => (long?)x.Scheme_Id).Max() ?? 0;
+            decimal floor = BranchScopedId.Floor(brCode), limit = floor + BranchScopedId.MaxRunningNumber;
+            long? maxId = CSISContext.Loan_Schemes.Where(x => x.Scheme_Id >= floor && x.Scheme_Id <= limit)
+                .Select(x => (long?)x.Scheme_Id).Max();
             loanScheme.Scheme_Id = decimal.ToInt64(BranchScopedId.Next(brCode, maxId));
             Add(loanScheme);
             return true;
@@ -29,8 +30,7 @@ namespace Infin8.Coapp.Repository
             try
             {
                 string brCode = loanScheme.BrCode ?? throw new InvalidOperationException("Scheme BrCode is required.");
-                long maxId = await CSISContext.Loan_Schemes.Where(x => x.BrCode == brCode)
-                    .MaxAsync(x => (long?)x.Scheme_Id) ?? 0;
+                decimal? maxId = await CSISContext.Loan_Schemes.LastIdInRangeAsync(brCode, x => x.Scheme_Id);
                 loanScheme.Scheme_Id = decimal.ToInt64(BranchScopedId.Next(brCode, maxId));
                 await AddAsync(loanScheme);
                 result = true;

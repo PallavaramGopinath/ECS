@@ -26,8 +26,7 @@ namespace Infin8.Coapp.Repository
             try
             {
                 string brCode = sbcaMaster.BrCode ?? throw new InvalidOperationException("Savings account BrCode is required.");
-                decimal maxId = await CSISContext.SBCA_Master.Where(x => x.BrCode == brCode)
-                    .MaxAsync(x => (decimal?)x.Acc_Id) ?? 0;
+                decimal maxId = await CSISContext.SBCA_Master.LastIdInRangeAsync(brCode, x => x.Acc_Id) ?? 0;
                 var maxAccountNo = await GetNewSBAccountNo(sbcaMaster.BrCode!);
                 maxId = BranchScopedId.Next(brCode, maxId);
                 sbcaMaster.Acc_Id = maxId;
@@ -51,8 +50,7 @@ namespace Infin8.Coapp.Repository
             try
             {
                 string brCode = sbAccount.BrCode ?? throw new InvalidOperationException("Savings account BrCode is required.");
-                decimal maxId = await CSISContext.SBCA_Master.Where(x => x.BrCode == brCode)
-                    .MaxAsync(x => (decimal?)x.Acc_Id) ?? 0;
+                decimal maxId = await CSISContext.SBCA_Master.LastIdInRangeAsync(brCode, x => x.Acc_Id) ?? 0;
                 var maxAccountNo = await GetNewSBAccountNo(sbAccount.BrCode!);
                 maxId = BranchScopedId.Next(brCode, maxId);
                 sbAccount.Acc_Id = maxId;

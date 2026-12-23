@@ -95,9 +95,7 @@ internal class MemCollectionPriorityRepository : Repository<Mem_CollectionPriori
     {
         foreach (var p in existing.Where(p => p.PriorityNo >= position))
             p.PriorityNo = checked(p.PriorityNo + rows.Count);
-        var max = await (from p in CSISContext.Mem_CollectionPriority
-                         where p.BrCode == brCode
-                         select (decimal?)p.Priority_Id).MaxAsync();
+        var max = await CSISContext.Mem_CollectionPriority.LastIdInRangeAsync(brCode, p => p.Priority_Id);
         foreach (var row in rows)
         {
             max = BranchScopedId.Next(brCode, max);

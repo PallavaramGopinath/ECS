@@ -113,7 +113,10 @@ public sealed class EcsDailyLoanInterestRepository(CSISContext context) : EcsInt
     public async Task<(decimal? LastId, Dictionary<decimal, int> Serials)> SerialsAsync(string branch)
     {
         var all = db.Loan_Trn.Where(t => t.BrCode == branch);
-        return (await all.MaxAsync(t => (decimal?)t.Trn_Id),
+        // The branch may own rows numbered outside its range, so take the last id from the range itself.
+        var floor = Infin8.Coapp.Utility.BranchScopedId.Floor(branch);
+        var limit = floor + Infin8.Coapp.Utility.BranchScopedId.MaxRunningNumber;
+        return (await db.Loan_Trn.Where(t => t.Trn_Id >= floor && t.Trn_Id <= limit).MaxAsync(t => (decimal?)t.Trn_Id),
             await all.GroupBy(t => t.Loan_Id).Select(g => new { Id = g.Key, Last = g.Max(t => t.Trn_SlNo) })
                 .ToDictionaryAsync(t => t.Id, t => t.Last));
     }

@@ -24,10 +24,7 @@ namespace Infin8.Coapp.Repository
             try
             {
                 //decimal maxId = await CSISContext.Mem_Trn.Where(x => x.BrCode == memTrn.BrCode).MaxAsync(x => x.Mem_Trn_Id);
-                decimal maxId = await CSISContext.Mem_Trn
-                    .Where(x => x.BrCode == memTrn.BrCode)
-                    .Select(x => (decimal?)x.Mem_Trn_Id)
-                    .MaxAsync() ?? 0;
+                decimal maxId = await CSISContext.Mem_Trn.LastIdInRangeAsync(memTrn.BrCode!, x => x.Mem_Trn_Id) ?? 0;
 
                 //int maxTrnId = await CSISContext.Mem_Trn.Where(x=> x.Mem_Id == memTrn.Mem_Id && x.Trn_Type == memTrn.Trn_Type && x.Led_Id == memTrn.Led_Id && x.BrCode == memTrn.BrCode).MaxAsync(x => x.Trn_SlNo);
                 int maxTrnId = await CSISContext.Mem_Trn
@@ -63,9 +60,7 @@ namespace Infin8.Coapp.Repository
             string brCode = memTrnList.Select(x => x.BrCode).FirstOrDefault()!;
             try
             {
-                maxId = await CSISContext.Mem_Trn
-                    .Where(x => x.BrCode == brCode)
-                    .MaxAsync(x => (decimal?)x.Mem_Trn_Id) ?? 0;
+                maxId = await CSISContext.Mem_Trn.LastIdInRangeAsync(brCode, x => x.Mem_Trn_Id) ?? 0;
                 maxSlNo = await CSISContext.Mem_Trn
                 .Where(x => x.Mem_Id == memId &&
                             x.Trn_Type == memType &&

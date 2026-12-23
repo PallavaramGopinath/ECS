@@ -108,15 +108,14 @@ namespace Infin8.Coapp.Repository
         public async Task<decimal> AddRdAsync(TermDeposit_Master master, List<TermDeposit_Members> members)
         {
             string brCode = master.BrCode ?? throw new InvalidOperationException("RD BrCode is required.");
-            decimal tdId = await CSISContext.TermDeposit_Master
-                .Where(x => x.BrCode == brCode).Select(x => (decimal?)x.TD_Id).MaxAsync() ?? 0;
-            var localMasters = CSISContext.TermDeposit_Master.Local.Where(x => x.BrCode == brCode);
+            decimal floor = BranchScopedId.Floor(brCode), limit = floor + BranchScopedId.MaxRunningNumber;
+            decimal tdId = await CSISContext.TermDeposit_Master.LastIdInRangeAsync(brCode, x => x.TD_Id) ?? 0;
+            var localMasters = CSISContext.TermDeposit_Master.Local.Where(x => x.TD_Id >= floor && x.TD_Id <= limit);
             if (localMasters.Any()) tdId = Math.Max(tdId, localMasters.Max(x => x.TD_Id));
             master.TD_Id = BranchScopedId.Next(brCode, tdId);
 
-            decimal memIdMax = await CSISContext.TermDeposit_Members
-                .Where(x => x.BrCode == brCode).Select(x => (decimal?)x.TDMem_Id).MaxAsync() ?? 0;
-            var localMembers = CSISContext.TermDeposit_Members.Local.Where(x => x.BrCode == brCode);
+            decimal memIdMax = await CSISContext.TermDeposit_Members.LastIdInRangeAsync(brCode, x => x.TDMem_Id) ?? 0;
+            var localMembers = CSISContext.TermDeposit_Members.Local.Where(x => x.TDMem_Id >= floor && x.TDMem_Id <= limit);
             if (localMembers.Any()) memIdMax = Math.Max(memIdMax, localMembers.Max(x => x.TDMem_Id));
             foreach (var m in members)
             {

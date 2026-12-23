@@ -77,9 +77,8 @@ public sealed partial class EcsDepositInterestRepository(CSISContext context) : 
         if (await db.TermDeposit_IntCalc_Calender.AnyAsync(x => x.BrCode == branch && x.TDCalc_Date == day && !x.TDCalc_Delete))
             throw new InvalidOperationException("Deposit interest has already run for this business date.");
         var run = BranchScopedId.Next(branch, await db.TermDeposit_IntCalc_Calender
-            .Where(x => x.BrCode == branch).MaxAsync(x => (decimal?)x.TDCalc_Id));
-        var last = await db.TermDeposit_Trn.Where(x => x.BrCode == branch && x.TDTrn_Id >= floor &&
-            x.TDTrn_Id <= floor + BranchScopedId.MaxRunningNumber).MaxAsync(x => (decimal?)x.TDTrn_Id);
+            .LastIdInRangeAsync(branch, x => x.TDCalc_Id));
+        var last = await db.TermDeposit_Trn.LastIdInRangeAsync(branch, x => x.TDTrn_Id);
         var ids = rows.Select(x => x.TD_Id).Distinct().ToArray();
         var serial = await db.TermDeposit_Trn.Where(x => x.BrCode == branch && ids.Contains(x.TD_Id))
             .GroupBy(x => x.TD_Id).Select(g => new { Id = g.Key, N = g.Max(x => x.Trn_SlNo) })
