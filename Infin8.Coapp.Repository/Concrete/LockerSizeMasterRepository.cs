@@ -59,16 +59,8 @@ namespace Infin8.Coapp.Repository
                     select s.Id).AnyAsync();
         }
 
-        public async Task<decimal> NextSizeIdAsync(string brCode)
-        {
-            var branchMax = await (from s in CSISContext.Locker_Size_Master
-                                   where s.BrCode == brCode
-                                   select (decimal?)s.Id).MaxAsync();
-            var id = BranchSequence.Next(branchMax, brCode);
-            if (await (from s in CSISContext.Locker_Size_Master where s.Id == id select s.Id).AnyAsync())
-                throw new ArgumentException("The next size number is already used by another branch.");
-            return id;
-        }
+        public Task<decimal> NextSizeIdAsync(string brCode) =>
+            BranchSequence.NextAsync(from s in CSISContext.Locker_Size_Master select s.Id, brCode);
 
         public async Task<int> NextDisplayOrderAsync(string brCode) =>
             (await (from s in CSISContext.Locker_Size_Master

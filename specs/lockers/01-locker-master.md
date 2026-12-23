@@ -50,11 +50,12 @@ it to another status.
 ## Ids and concurrency
 
 Ids follow the seeded data: `brCode` + a 7-digit running number per branch (`110050000001`, `14290000001`). This is
-MAX + 1 within the branch, seeded at `brCode0000000` (`Repository/Concrete/BranchSequence.cs`). It refuses:
+MAX + 1 over the ids inside the branch's number range, whichever branch the row is tagged with, seeded at `brCode0000000` (`Repository/Concrete/BranchSequence.cs`). It refuses:
 
 - a non-numeric branch code;
-- a running number past 9999999, or past `numeric(12)`;
-- an id already taken by another branch.
+- a running number past 9999999, or past `numeric(12)`.
+
+A branch's row numbered outside its range is ignored, and an id in the range used by another branch is skipped.
 
 Each write is one unit-of-work transaction. It takes `LOCK TABLE lockers` (or `locker_size_master`) `IN SHARE ROW
 EXCLUSIVE MODE` before the checks, the id and the save, as Reference Master does.

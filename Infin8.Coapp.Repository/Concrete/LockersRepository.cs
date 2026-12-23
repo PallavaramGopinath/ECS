@@ -71,16 +71,8 @@ namespace Infin8.Coapp.Repository
                     select l.Id).AnyAsync();
         }
 
-        public async Task<decimal> NextLockerIdAsync(string brCode)
-        {
-            var branchMax = await (from l in CSISContext.Lockers
-                                   where l.BrCode == brCode
-                                   select (decimal?)l.Id).MaxAsync();
-            var id = BranchSequence.Next(branchMax, brCode);
-            if (await (from l in CSISContext.Lockers where l.Id == id select l.Id).AnyAsync())
-                throw new ArgumentException("The next locker number is already used by another branch.");
-            return id;
-        }
+        public Task<decimal> NextLockerIdAsync(string brCode) =>
+            BranchSequence.NextAsync(from l in CSISContext.Lockers select l.Id, brCode);
 
         public Task AddLockerAsync(Lockers locker) => AddAsync(locker);
 
