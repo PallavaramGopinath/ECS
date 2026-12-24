@@ -57,14 +57,15 @@ Task<int> OpenDay() => Db(db => db.Business_Day.Where(b => b.BrCode == Br && b.C
     .ExecuteUpdateAsync(u => u.SetProperty(b => b.Calendar_Status, "B")));
 await OpenDay();
 
-Task<bool> Stage(decimal mem, int acc, decimal ledger, double receipt, double payment, int cash, object data, string? bank = null, string? cheque = null) =>
+Task<bool> Stage(decimal mem, int acc, decimal ledger, double receipt, double payment, int cash, object data, string? bank = null, string? cheque = null, string? narration = null) =>
     With((IStagingDetailsHandler h) => h.AddStagingDetails(new DtoStaging_Details
     {
         Member_Id = mem, Related_Account_Id = acc, Ledger_Id = ledger, Receipt_Amount = receipt, Payment_Amount = payment, Module_Name = "check",
         Cash_Or_Adjustment = cash, Related_Account_Data = JsonSerializer.Serialize(data), Created_By = maker.UserId, Created_Date = day,
         Staging_Status = "I", BrCode = Br, Cheque_No = cheque, Cheque_Date = cheque == null ? null : day, Issue_Bank_Name = bank,
         CashReceipt_Amount = cash == 1 ? receipt : 0, AdjustmentReceipt_Amount = cash == 2 ? receipt : 0,
-        CashPayment_Amount = cash == 1 ? payment : 0, AdjustmentPayment_Amount = cash == 2 ? payment : 0, Transaction_Type = "Member Transaction"
+        CashPayment_Amount = cash == 1 ? payment : 0, AdjustmentPayment_Amount = cash == 2 ? payment : 0, Transaction_Type = "Member Transaction",
+        Narration = narration
     }, maker));
 Task<List<AccountTransactionVM>> Lines(decimal mem) => With((IStagingDetailsHandler h) => h.GetAccountTransactions(day, mem, "I", Br));
 Task<bool> Narrate(AccountTransactionVM line, string text) => With(async (IStagingDetailsHandler h) =>
@@ -79,6 +80,10 @@ async Task<List<Infin8.Coapp.Models.Fin_Voucher_Trn>> Approve(decimal staging)
     Check(voucher.Voc_Id > 0, "approved", voucher.Message);
     return await Db(db => db.Fin_Voucher_Trn.AsNoTracking().Where(t => t.Voc_Id == voucher.Voc_Id).OrderBy(t => t.Voc_Trn_Id).ToListAsync());
 }
+
+var tooLong = false;
+try { await Stage(1, 21, 1, 1, 0, 1, new { }, narration: new string('x', 101)); } catch (EcsRecoveryException) { tooLong = true; }
+Check(tooLong, "a narration over 100 characters is refused at Initiate");
 
 // 1. A recovery over two loans: the Maker's text on every line, each with its own loan number.
 var twoLoans = await Db(db => (from l in db.Loan_Master join m in db.mem_master on l.Mem_Id equals m.mem_id
@@ -104,9 +109,9 @@ foreach (var mem in twoLoans)
             PIColl = split[l.Loan_Id].PIColl, IntColl = split[l.Loan_Id].IntColl, PrlColl = split[l.Loan_Id].PrlColl,
             Soc_Roi = l.CurrentRoi, SocPI_Rate = l.CurrentPi, ClosesLoan = split[l.Loan_Id].ClosesLoan
         }).ToList()
-    });
+    }, narration: " Part recovery of\n loans by cash ");
     var line = (await Lines(mem)).Single();
-    await Narrate(line, "Part recovery of loans by cash");
+    Check(line.Line_Narration == "Part recovery of loans by cash", "the narration entered before Initiate is staged", line.Line_Narration);
     var posted = await Approve(line.Staging_Id);
     foreach (var p in posted) Console.WriteLine($"     {p.Led_Id} {p.Voc_Rpt} {p.Voc_Narr}");
     Check(loans.All(l => posted.Any(p => p.Voc_Narr!.StartsWith("Part recovery of loans by cash, ") && p.Voc_Narr.EndsWith(l.Loan_No!.Trim()))), "each loan's lines carry the text and its own number");
@@ -163,9 +168,10 @@ foreach (var mem in candidates)
     }
     var staging = await With((MemberDepositPaymentHandler h) => h.StageAsync(mem,
         new MemberDepositPaymentRequest(view.Revision, MemberDepositPaymentVM.AdjustmentMode, 0, null, null), Br, maker.UserId));
-    await Stage(mem, 11, BankLedger, (double)view.Net, 0, 2, new DtoOtherRelatedData { Member_Id = mem }, "TAMPERED", "990011");
+    await Stage(mem, 11, BankLedger, (double)view.Net, 0, 2, new DtoOtherRelatedData { Member_Id = mem }, "TAMPERED", "990011", "Entered before adding");
     var lines = await Lines(mem);
     var bank = lines.Single(l => l.AccountId == 11);
+    Check(bank.Line_Narration == "Entered before adding", "cancellation: the narration entered before Add Account is staged", bank.Line_Narration);
     var ledger = (await With((ITransactionsHandler h) => h.GetBankLedgerItems(Br))).Single(l => l.Value == BankLedger.ToString()).Text!.Trim();
     Check(bank.IssueBankName == ledger, "cancellation: the bank receipt holds the society's bank", bank.IssueBankName);
     Check(lines.Single(l => l.AccountId == 27).Default_Narration == null, "cancellation: the settlement line has no single narration");

@@ -6,6 +6,7 @@
 @using System.Net
 @using Infin8.Coapp.Models
 @using Infin8.Coapp.UI.Client.Components.ModalDialog
+@using Infin8.Coapp.UI.Client.Components.Member
 @using System.Text.Json
 @using System.Text.Json.Serialization
 @using Infin8.Coapp.Utility
@@ -166,6 +167,13 @@
                                     </div>
                                 </div>
                             }
+                            @if (transaction.Member_Id > 0 && transaction.Account_Id > 0 && transaction.Account_Id != MemberDepositPaymentVM.AccountId)
+                            {
+                                @* A cancellation (acc 27) settles many ledgers, each with its own narration. *@
+                                <div class="col-md-4">
+                                    <MemberEntryNarrationBox Entry="entryNarration" />
+                                </div>
+                            }
                         </div>
                     </div>
                 </div>
@@ -175,7 +183,9 @@
         <!-- Dynamic Component --->
         @if (isComponentLoaded)
         {
-            <DynamicComponent Type="currentComponent" Parameters="parameters" />
+            <CascadingValue Value="entryNarration" IsFixed="true">
+                <DynamicComponent Type="currentComponent" Parameters="parameters" />
+            </CascadingValue>
         }
 
         <!-- Bank Account Information -->
@@ -463,6 +473,7 @@
     private bool isEcsMemberTransactions;
     private bool showMemberSearch;
     private Task<bool> narrationSave = Task.FromResult(true);
+    private readonly MemberEntryNarration entryNarration = new();
 
     // A bank receipt is paid from the society's own account; a bank payment deposits a cheque from outside (spec 45 §3).
     private bool IsSocietyBank => isEcsMemberTransactions && transaction.Account_Id == 11 && transaction.Receipt_Payment == 1;
@@ -632,6 +643,7 @@
     private async Task LoadMember(MemberDetailsVM mem)
     {
         transaction.Member_Id = mem.Mem_Id;
+        entryNarration.SetMember(mem);
         transaction.Member_No = mem.MemberNo;
         transaction.Member_Name = mem.MemberName;
         transaction.Member_Type = mem.MemberType;
@@ -773,6 +785,7 @@
 
     private async Task handlerShowAccountModal()
     {
+        entryNarration.Reset();   // each entry starts from the default
         await Task.Yield(); // <-- add this line
         string errorMsg = string.Empty;
         isComponentLoaded = false;
@@ -1296,8 +1309,8 @@
             AdjustmentReceipt_Amount = transaction.Cash_Adjustment == 2 ? receipt : 0,
             CashPayment_Amount = transaction.Cash_Adjustment == 1 ? payment : 0,
             AdjustmentPayment_Amount = transaction.Cash_Adjustment == 2 ? payment : 0,
-            Transaction_Type = "Member Transaction"
-
+            Transaction_Type = "Member Transaction",
+            Narration = entryNarration.Edited
         };
         var adjustment = AdjustmentCancellation;
         var path = adjustment == null ? "api/Staging/AddStaging" : $"api/member-deposit-payment/adjustment/{adjustment.Staging_Id}";

@@ -1,7 +1,7 @@
 using System.Text;
 using Infin8.Coapp.Models;
 
-namespace Infin8.Coapp.BusinessLogic;
+namespace Infin8.Coapp.Utility;
 
 public sealed record MemberVoucherNarration(string? MemberNo, string? PerNo, string? Name)
 {
@@ -47,7 +47,7 @@ public sealed record MemberVoucherNarration(string? MemberNo, string? PerNo, str
         return false;
     }
 
-    internal static string FitVoucherText(string text, int maxCharacters)
+    public static string FitVoucherText(string text, int maxCharacters)
     {
         // PostgreSQL counts Unicode characters while .NET indexes UTF-16 code units.
         var length = 0;

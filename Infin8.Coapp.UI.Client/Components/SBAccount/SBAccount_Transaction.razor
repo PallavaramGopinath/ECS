@@ -109,6 +109,7 @@
 
 @code {
     #region parameter
+    [CascadingParameter] public Infin8.Coapp.UI.Client.Components.Member.MemberEntryNarration? EntryNarration { get; set; }
     [Parameter] public int AccountId { get; set; }
     [Parameter] public int CashOrAdjustment { get; set; }
     [Parameter] public int ReceiptOrPayment { get; set; }
@@ -248,7 +249,8 @@
             CashPayment_Amount = cashPayment,
             AdjustmentReceipt_Amount = adjReceipt,
             AdjustmentPayment_Amount = adjPayment,
-            Transaction_Type = "Member Transaction"
+            Transaction_Type = "Member Transaction",
+            Narration = EntryNarration?.Edited
         };
         var response = await _httpClient.PostAsJsonAsync<DtoStaging_Details>($"api/Staging/AddStaging", stagingDetails);
         await TransactionState.NotifyIntiate(true);
