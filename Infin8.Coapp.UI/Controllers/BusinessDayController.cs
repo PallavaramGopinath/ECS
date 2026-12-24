@@ -108,12 +108,16 @@ namespace Infin8.Coapp.API.Controllers
                 ? "error in day end process" : dayProcess.Message });
         }
 
+        [Authorize(Roles = "Admin")]
         [HttpPut]
         [Route("UpdateDayBegin/{currentDate}/{brCode}")]
         public async Task<ActionResult<int>> UpdateDayBegin(DateTime currentDate, string brCode)
         {
+            // The login decides the branch; a URL naming another one is refused.
+            var user = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode) || user.BrCode != brCode) return Forbid();
             int result = 0;
-            result = await _calendarHandler.UpdateCalendarStatus(currentDate, brCode, "B");
+            result = await _calendarHandler.UpdateCalendarStatus(currentDate, user.BrCode, "B");
             return Ok(result);
         }
 
@@ -138,18 +142,23 @@ namespace Infin8.Coapp.API.Controllers
             }
         }
 
+        [Authorize(Roles = "Admin")]
         [HttpGet]
         [Route("day-begin/{brCode}")]
         public async Task<ActionResult<DateTime>> GetDayBeginDate(string brCode)
         {
-            DateTime currentDate = DateTime.Now;
-            var result = await _calendarHandler.DayBeginProcess(brCode);
-            currentDate= result.Date;
-            return Ok(currentDate);
-            //else
-            //{
-            //    return StatusCode(500, new { errorMessage = "error in fetcing current working date" });
-            //}
+            // The login decides the branch; a URL naming another one is refused.
+            var user = this.GetUserInfoDto();
+            if (string.IsNullOrWhiteSpace(user.BrCode) || user.BrCode != brCode) return Forbid();
+            try
+            {
+                var result = await _calendarHandler.DayBeginProcess(user.BrCode);
+                return Ok(result.Date);
+            }
+            catch (InvalidOperationException ex) when (ex.InnerException==null && !ex.Message.Contains("password",StringComparison.OrdinalIgnoreCase))
+            {
+                return Conflict(new { errorMessage=ex.Message });
+            }
         }
     }
 }

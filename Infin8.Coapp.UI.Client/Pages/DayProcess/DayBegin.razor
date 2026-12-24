@@ -8,10 +8,29 @@
 @using Infin8.Coapp.Utility
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using System.Text.Json.Serialization
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
 @attribute [Authorize(Roles = "Admin")]
 
+
+@if (_isProcessed)
+{
+    <div class="alert alert-success m-3" role="alert">
+        <strong>Message!</strong> @statusMessage
+        @if (_needsLogin)
+        {
+            <a class="btn btn-primary ms-2" href="/login" data-enhance-nav="false">Return to login</a>
+        }
+    </div>
+}
+
+@if (_isError)
+{
+    <div class="alert alert-danger m-3" role="alert">
+        <strong>Error!</strong> @errorMessage
+    </div>
+}
 
 @if(model != null)
 {
@@ -36,16 +55,16 @@
         <div class="card-body">
             <div class="d-flex justify-content-between mt-4 mb-4">
 
-                <button type="button" class="btn btn-primary" @onclick="HandleValidSubmit">
+                <button type="button" class="btn btn-primary" @onclick="HandleValidSubmit" disabled="@(_isProcessing || _isProcessed || string.IsNullOrEmpty(model.BrCode))">
                     @if (_isProcessing)
                     {
                         <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                        <span class="ps-2">Day end processing...</span>
+                        <span class="ps-2">Day begin processing...</span>
                     }
                     else
                     {
                         <i class="oi oi-pencil me-2"></i>
-                        <span class="ps-2">Process day day</span>
+                        <span class="ps-2">Process day begin</span>
                     }
                 </button>
             </div>
@@ -58,6 +77,7 @@
     private bool _isProcessing = false;
     private bool _isError = false;
     private bool _isProcessed = false;
+    private bool _needsLogin = false;
     private string statusMessage = "";
     private string errorMessage = "";
     private DtoDayProcess model = new()
@@ -70,6 +90,12 @@
         BrCode = "",
         Message = string.Empty
     };
+
+    private class ErrorResponseDto
+    {
+        [JsonPropertyName("errorMessage")]
+        public string? ErrorMessage { get; set; }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -90,27 +116,67 @@
             catch (Exception ex)
             {
                 Console.WriteLine(ex.Message);
+                _isError = true;
+                errorMessage = "Unable to read your login details. Sign in again and reopen Day Begin.";
+                StateHasChanged();
             }
         }
     }
 
     private async Task HandleValidSubmit()
     {
+        if (_isProcessing || _isProcessed) return;
         _isProcessing = true;
-        var response = await _httpClient.GetFromJsonAsync<DateTime>($"api/BusinessDay/day-begin/{model.BrCode}");
-        // if (response)
-        // {
-            model.ProcessDate = response!;
+        _isError = false;
+        try
+        {
+            using var response = await _httpClient.GetAsync($"api/BusinessDay/day-begin/{model.BrCode}");
+            if (!response.IsSuccessStatusCode)
+            {
+                await ShowFailure(response);
+                return;
+            }
+            var openDate = await response.Content.ReadFromJsonAsync<DateTime>();
+            // The login token keeps the date it was issued with, so a different day needs a fresh login.
+            _needsLogin = openDate.Date != model.ProcessDate.Date;
+            model.ProcessDate = openDate;
+            statusMessage = $"Business day {openDate:dd-MM-yyyy} is open."
+                + (_needsLogin ? " Sign in again to work in this date." : "");
             _isProcessed = true;
-            statusMessage = "success";
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+            _isError = true;
+            errorMessage = "Unable to confirm the outcome. Check the connection and try Day Begin again.";
+        }
+        finally
+        {
             _isProcessing = false;
-            StateHasChanged();
-        // }
-        // else
-        // {
-        //     _isError = true;
-        //     errorMessage = $"Request failed with status code: {500}";
-        //     _isProcessing = false;
-        // }
+        }
+    }
+
+    private async Task ShowFailure(HttpResponseMessage response)
+    {
+        if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+        {
+            _isError = true;
+            errorMessage = "Day Begin needs an Admin login. Sign in again as an Admin and retry.";
+            return;
+        }
+        string? message = null;
+        try
+        {
+            message = (await response.Content.ReadFromJsonAsync<ErrorResponseDto>())?.ErrorMessage;
+        }
+        catch (Exception ex)
+        {
+            // An unhandled server error returns HTML or text, not our JSON.
+            Console.WriteLine(ex.Message);
+        }
+        _isError = true;
+        errorMessage = string.IsNullOrWhiteSpace(message)
+            ? $"Day Begin failed (status {(int)response.StatusCode}). Check the server log for the reason."
+            : message;
     }
 }
