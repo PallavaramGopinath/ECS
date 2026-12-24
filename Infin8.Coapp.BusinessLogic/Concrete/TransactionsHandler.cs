@@ -253,7 +253,7 @@ namespace Infin8.Coapp.BusinessLogic
                 result = false;
                 voucherData = new();
                 // Only ECS recovery messages are meant for the Checker; everything else keeps the generic text.
-                if (ex is EcsRecoveryException) voucherData.Message = ex.Message;
+                if (ex is EcsRecoveryException or BusinessDayException) voucherData.Message = ex.Message;
                 _unitOfWork.RollBack();
             }
             return voucherData;
@@ -2322,6 +2322,7 @@ namespace Infin8.Coapp.BusinessLogic
             {
                 result = false;
                 Console.Write(ex.Message + " " + ex.StackTrace);
+                if (ex is BusinessDayException) voucherData.Message = ex.Message;
                 _unitOfWork.RollBack();
             }
             return voucherData;
@@ -2332,7 +2333,7 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 _unitOfWork.BeginTransaction();
-                await _unitOfWork.FinalDemand.LockStagingAsync(stagingId,"M");
+                await _unitOfWork.FinalDemand.LockStagingAsync(stagingId,"M",withdraw:true);
                 /// update staging_master with checked by and checked date
                 result = await _unitOfWork.StagingMaster.CheckerStateStaging(stagingId, 0, Checked_By, "R");
                 result = await _unitOfWork.StagingDetails.CheckerStateStaging(stagingId, 0, Checked_By, "R");

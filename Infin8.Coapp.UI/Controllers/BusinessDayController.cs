@@ -1,5 +1,6 @@
 ﻿using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
+using Infin8.Coapp.Repository;
 using Infin8.Coapp.UI.Controllers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -108,19 +109,6 @@ namespace Infin8.Coapp.API.Controllers
                 ? "error in day end process" : dayProcess.Message });
         }
 
-        [Authorize(Roles = "Admin")]
-        [HttpPut]
-        [Route("UpdateDayBegin/{currentDate}/{brCode}")]
-        public async Task<ActionResult<int>> UpdateDayBegin(DateTime currentDate, string brCode)
-        {
-            // The login decides the branch; a URL naming another one is refused.
-            var user = this.GetUserInfoDto();
-            if (string.IsNullOrWhiteSpace(user.BrCode) || user.BrCode != brCode) return Forbid();
-            int result = 0;
-            result = await _calendarHandler.UpdateCalendarStatus(currentDate, user.BrCode, "B");
-            return Ok(result);
-        }
-
         [HttpGet]
         [Route("Getledgerbalance/{yrId:decimal}/{accountingDate}/{fromDate}/{toDate}/{created_By:decimal}/{brCode}")]
         public async Task<ActionResult<List<DtoAccountsBalance>>> GetStagingBalance(decimal yrId, string accountingDate, string fromDate, string toDate, decimal created_By, string brCode)
@@ -142,22 +130,30 @@ namespace Infin8.Coapp.API.Controllers
             }
         }
 
-        [Authorize(Roles = "Admin")]
-        [HttpGet]
-        [Route("day-begin/{brCode}")]
-        public async Task<ActionResult<DateTime>> GetDayBeginDate(string brCode)
+        /// <summary>Spec 46: whether the login's branch has an open day, read live.</summary>
+        [Authorize]
+        [HttpGet("state")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<BusinessDayStateVM>> State()
         {
-            // The login decides the branch; a URL naming another one is refused.
+            var branch = this.GetUserInfoDto().BrCode;
+            if (string.IsNullOrWhiteSpace(branch)) return Forbid();
+            return Ok(await _calendarHandler.GetDayStateAsync(branch));
+        }
+
+        [Authorize(Roles = "Admin")]
+        [HttpPost("day-begin")]
+        public async Task<ActionResult<DateTime>> DayBegin([FromBody] DayBeginRequest request)
+        {
             var user = this.GetUserInfoDto();
-            if (string.IsNullOrWhiteSpace(user.BrCode) || user.BrCode != brCode) return Forbid();
+            if (string.IsNullOrWhiteSpace(user.BrCode) || user.UserId <= 0) return Forbid();
             try
             {
-                var result = await _calendarHandler.DayBeginProcess(user.BrCode);
-                return Ok(result.Date);
+                return Ok((await _calendarHandler.DayBeginProcess(user.BrCode, request.Date, user.UserId)).Date);
             }
-            catch (InvalidOperationException ex) when (ex.InnerException==null && !ex.Message.Contains("password",StringComparison.OrdinalIgnoreCase))
+            catch (BusinessDayException ex)
             {
-                return Conflict(new { errorMessage=ex.Message });
+                return Conflict(new { errorMessage = ex.Message });
             }
         }
     }

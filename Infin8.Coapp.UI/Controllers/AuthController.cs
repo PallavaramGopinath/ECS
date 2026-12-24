@@ -1,6 +1,7 @@
 ﻿using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
+using Infin8.Coapp.UI.Authentication;
 using Infin8.Coapp.UI.Controllers;
 using Infin8.Coapp.Utility;
 using Microsoft.AspNetCore.Antiforgery;
@@ -28,6 +29,7 @@ namespace Infin8.Coapp.API.Controllers
         private readonly IAntiforgery _antiforgery;
         private readonly IGeneralHandler _generalHandler;
         private readonly IOnboardingHandler _onboardingHandler;
+        private readonly ICalendarHandler _calendarHandler;
         private readonly CSISContext _context;
         //private readonly IHttpContextAccessor _httpContextAccessor;
 
@@ -37,8 +39,9 @@ namespace Infin8.Coapp.API.Controllers
         /// <param name="authenticationHandler"></param>
         public AuthController(IAuthenticationHandler authenticationHandler,
             IUserHandler userHandler, IAntiforgery antiforgery, IGeneralHandler generalHandler,
-            IOnboardingHandler onboardingHandler, CSISContext context)
+            IOnboardingHandler onboardingHandler, ICalendarHandler calendarHandler, CSISContext context)
         {
+            _calendarHandler = calendarHandler;
             _authenticationHandler = authenticationHandler;
             _userHandler = userHandler;
             _antiforgery = antiforgery;
@@ -192,13 +195,21 @@ namespace Infin8.Coapp.API.Controllers
         /// </summary>
         [AllowAnonymous]
         [HttpPost("refresh")]
-        public async Task<IActionResult> Refresh()
+        public async Task<IActionResult> Refresh([FromQuery] bool newDay = false)
         {
             var refreshToken = Request.Cookies["refresh-token"];
             if (string.IsNullOrWhiteSpace(refreshToken))
                 return Unauthorized(new { Message = "Login again. No refresh token." });
             try
             {
+                // Spec 46 §5: only Day Begin and the waiting page, which reload the application, may take a new date.
+                var oldToken = Request.Cookies["auth-token"];
+                if (!newDay && BusinessDayGate.Branch(oldToken) is { Length: > 0 } branch
+                    && BusinessDayGate.DateChanged(oldToken, await _calendarHandler.GetDayStateAsync(branch)))
+                {
+                    Response.Headers[BusinessDayGate.Header] = BusinessDayGate.SignInAgain;
+                    return Conflict(new { Message = "The business day has changed. Sign in again to continue." });
+                }
                 var (accessToken, newRefreshToken) = await _authenticationHandler.RotateTokensAsync(refreshToken);
                 Response.Cookies.Append("auth-token", accessToken, CookieOptions());
                 Response.Cookies.Append("refresh-token", newRefreshToken, CookieOptions());

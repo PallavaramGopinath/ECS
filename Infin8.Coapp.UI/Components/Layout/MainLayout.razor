@@ -8,7 +8,8 @@
 
 <div class="page">
     @* Spec 37 §4.3: no menu while the society is still onboarding. The server gate (Program.cs) is what enforces it. *@
-    @if (!onboardingPending)
+    @* Spec 46 §3.1: nor while an ECS society has no open business day. BusinessDayGate enforces it. *@
+    @if (!onboardingPending && !dayClosed)
     {
         <NavMenu BrCode="@brCode" Role="@loginRole" />
     }
@@ -20,8 +21,8 @@
             <AuthorizeView>
                 <Authorized>
                     <div class="topbar-status">
-                        <div class="ts-item ts-date" title="Business day">
-                            <span class="ts-label">Business date</span>
+                        <div class="ts-item ts-date" title="@(dayClosed ? "Last closed day" : "Business day")">
+                            <span class="ts-label">@(dayClosed ? "Last closed day" : "Business date")</span>
                             <span class="ts-value"><span class="bi bi-calendar3" aria-hidden="true"></span>@currentDate.ToString("dd-MMM-yyyy")</span>
                         </div>
                         <span class="ts-sep" aria-hidden="true"></span>
@@ -91,6 +92,7 @@
     DateTime yearToDate = DateTime.Now;
     DateTime currentDate = DateTime.Now;
     bool onboardingPending;
+    bool dayClosed;
 
     protected override async Task OnInitializedAsync()
     {
@@ -119,6 +121,8 @@
                     societyName = society.Bank_Name.Trim();
                 var onboardingHandler = scope.ServiceProvider.GetRequiredService<Infin8.Coapp.BusinessLogic.IOnboardingHandler>();
                 onboardingPending = !await onboardingHandler.IsOnboardingCompleteAsync(brCode);
+                var calendarHandler = scope.ServiceProvider.GetRequiredService<Infin8.Coapp.BusinessLogic.ICalendarHandler>();
+                dayClosed = (await calendarHandler.GetDayStateAsync(brCode)).IsBlocked;
             }
             catch (Exception ex)
             {

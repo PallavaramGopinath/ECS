@@ -1,5 +1,6 @@
 ﻿using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
+using Infin8.Coapp.Utility.Enums;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Generic;
@@ -57,11 +58,21 @@ namespace Infin8.Coapp.Repository
                 .ThenBy(c => c.Calendar_Date)
                 .Select(c => new { c.Calendar_Date, c.Calendar_Status })
                 .FirstOrDefaultAsync();
+            // Spec 46: with no day begun, an ECS session stays on the last closed day. The gate in Program.cs lets it reach
+            // Day Begin and reports only. This also lets the Admin sign in after 31 March, before the next year exists.
+            if (calendar?.Calendar_Status != "B" &&
+                await CSISContext.Gen_Bank_Name.AnyAsync(b => b.BrCode == brCode && b.Bank_Type == (int)InstitutionType.ECS))
+                calendar = await CSISContext.Business_Day.AsNoTracking()
+                    .Where(c => c.BrCode == brCode && !c.Calendar_Delete && c.Calendar_Status == "E")
+                    .OrderByDescending(c => c.Calendar_Date)
+                    .Select(c => new { c.Calendar_Date, c.Calendar_Status })
+                    .FirstOrDefaultAsync() ?? calendar;
             if (calendar == null)
                 throw new InvalidOperationException($"No open or next business day exists for branch {brCode}.");
 
+            var closed = calendar.Calendar_Status == "E";
             var year = await CSISContext.Fin_Yr_Master.AsNoTracking()
-                .Where(x => x.BrCode == brCode && !x.Yr_closed &&
+                .Where(x => x.BrCode == brCode && (closed || !x.Yr_closed) &&
                     x.From_Date <= calendar.Calendar_Date && x.To_Date >= calendar.Calendar_Date)
                 .OrderByDescending(x => x.From_Date)
                 .FirstOrDefaultAsync();

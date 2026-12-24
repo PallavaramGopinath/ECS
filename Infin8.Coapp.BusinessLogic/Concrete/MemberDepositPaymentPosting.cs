@@ -36,7 +36,7 @@ public sealed partial class MemberDepositPaymentHandler
         {
             await Repository.LockAsync(branch);
             var member = await RequireMemberAsync(memberId, branch);
-            var day = await GetDayAsync(branch, allowDraft: request.Mode == MemberDepositPaymentVM.AdjustmentMode);
+            var day = await GetDayAsync(branch);
             var map = await work.MapGeneral.GetMapGeneralAsync(branch);
             var current = await CalculateAsync(member, day, map, 0);
             var payment = Validate(current, request);

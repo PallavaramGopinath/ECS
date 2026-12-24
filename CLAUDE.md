@@ -189,7 +189,8 @@ Two traps here:
   layer (`ControllerExtension.cs`, `CookieAuthStateProvider`, `GetUserInfoDtoFromASP`). Existing code
   assigns it anyway.
 - **`CurrentDate` is frozen in the token.** A Day Begin / Day End performed mid-session is not
-  reflected until re-login. Only the `DayProcess` screens query `api/BusinessDay/*` live.
+  reflected until re-login. Only the `DayProcess` screens query `api/BusinessDay/*` live. For an ECS branch the server
+  ends such a session (spec 46, below).
 
 ## ECS extension (in flight)
 
@@ -241,6 +242,24 @@ deploying: `staging_details` / `staging_history` map the new `narration` column,
   `Narration = EntryNarration?.Edited` with its staging line, or the Maker's text is lost.
 - `AccountTransactionVM.Narration` is the **ledger name** (`Module_Name`); the voucher narration is `Line_Narration` / `Default_Narration`.
 - **Checks:** `45-member-transaction-checks.cs` writes to its database; use a disposable `*_test` copy.
+
+### Day Begin (spec 46)
+
+Spec: `specs/ecs-extension/46-day-begin-process.md` (§8 = as built). An ECS society works only on a begun day (`business_day` `B`). Other
+societies are not gated.
+
+- **State:** `CalendarRepository.GetDayStateAsync` is the one source (Open / Closed / NoCalendar / Error). An `N` day is never open; don't
+  write "`B`, else the first `N`" in ECS code.
+- **Server gate:** `UI/Authentication/BusinessDayGate.cs`, called in `Program.cs` after the onboarding gate, live on every request. Closed:
+  Admin goes to `/day-begin`, others to `/day-closed`, and only report pages and the endpoints in its lists work. **A new report page or an
+  endpoint a report page calls must be on those lists**, or it is refused while the day is closed. Open, but the token has another date: sign in again.
+- A refused API call is 409 plus `X-Business-Day-Redirect`, which `TokenRefreshHandler` (WASM) follows. `api/Auth/refresh` refuses to move to a new
+  date unless called with `newDay=true`; only do that when the application is reloaded next.
+- While closed, the token's `CurrentDate` / `YrId` are those of the **last closed day**.
+- **Posting check:** `EcsDayEndRepository.LockWriterAsync` / `LockStagingAsync` refuse any date but the open day. `BusinessDayException`
+  text reaches the user; endpoints that post without staging rely on the gate alone.
+- `business_day_log` (from `46-day-begin-process.sql`) records who began and ended each day. It is unmapped and skipped when missing.
+- **Checks:** `46-day-begin-checks.cs` writes to its database and needs the app running on the same disposable `*_test` copy.
 
 ### ECS loan recovery (acc 58, "Loan Receipt")
 
