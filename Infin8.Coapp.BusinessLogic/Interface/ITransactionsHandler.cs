@@ -1,5 +1,6 @@
 ﻿using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
+using Infin8.Coapp.Utility;
 using Infin8.Coapp.Repository;
 using System;
 using System.Collections.Generic;

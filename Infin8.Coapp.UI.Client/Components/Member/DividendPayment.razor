@@ -99,6 +99,7 @@
 
 @code {
     #region parameters
+    [CascadingParameter] public Infin8.Coapp.UI.Client.Components.Member.MemberEntryNarration? EntryNarration { get; set; }
     [Parameter] public int AccountId { get; set; }
     [Parameter] public int CashOrAdjustment { get; set; }
     [Parameter] public decimal MemberId { get; set; }
@@ -238,7 +239,8 @@
             AdjustmentReceipt_Amount =0,
             CashPayment_Amount = CashOrAdjustment == 1 ? model.DividendPaid : 0,
             AdjustmentPayment_Amount = CashOrAdjustment == 2 ? model.DividendPaid : 0,
-            Transaction_Type = "Member Transaction"
+            Transaction_Type = "Member Transaction",
+            Narration = EntryNarration?.Edited
         };
         using var response = await _httpClient.PostAsJsonAsync("api/Staging/AddStaging", stagingDetails);
         if (!response.IsSuccessStatusCode)

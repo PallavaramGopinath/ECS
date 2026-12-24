@@ -3,7 +3,8 @@ using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
 using Infin8.Coapp.Utility;
-using static Infin8.Coapp.BusinessLogic.MemberVoucherNarration;
+using Infin8.Coapp.Utility;
+using static Infin8.Coapp.Utility.MemberVoucherNarration;
 
 namespace Infin8.Coapp.BusinessLogic;
 

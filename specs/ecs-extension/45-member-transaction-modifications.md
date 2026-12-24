@@ -129,7 +129,10 @@ Day Book, the Chitta Book and the voucher.
 
 ### Behaviour
 
-- The *Transaction Details* list gets a **Narration** column with a text box on each line. Every account appears in this
+- **Before Initiate / Add Account:** once an account is chosen, a **Narration** box appears beside *Select Account*, for every
+  account. It opens with the default narration, so the user can check and change it first. It is sent with the entry and
+  saved with it. Choosing another account starts again from the default. The box is not shown for Member Deposit Payment.
+- **After Initiate:** the *Transaction Details* list gets a **Narration** column with a text box on each line. Every account appears in this
   list, so one box covers both the ledger entries and the component screens (loan, RD, FD and others).
 - The box opens with the default narration: "Mem No 1234, Per.No 56789, R KUMAR". A bank line also shows its cheque number.
 - The user can change it. It is saved on leaving the box. Clearing the box brings the default back.
@@ -158,6 +161,15 @@ Loan No: SL/2041".
 - **The Member Deposit Payment line** (`acc_id` 27). It settles many ledgers, each with its own narration, so its box is
   read-only. Other entries added to that cancellation can be changed.
 - **Locker Allotment** (`acc_id` 55). It is entered on its own page and never reaches this list.
+
+### The box before Initiate
+
+- `MemberEntryNarrationBox` shows it. `Member_Transaction.razor` holds one `MemberEntryNarration` and cascades it to the account
+  component, which sends `Narration = EntryNarration?.Edited` with its `DtoStaging_Details`. An unchanged default is sent as null.
+- A new account component on this page must do the same, or the text typed in the box is lost.
+- The box is a component of its own, so that typing in it does not re-render the account component being filled in.
+- `MemberVoucherNarration` moved to `Utility`, so the page and the server build the default with the same code.
+- `StagingDetailsHandler.NarrationText` cleans and limits the text, at Initiate and on a later change.
 
 ### Database
 
@@ -231,6 +243,9 @@ All accepted as recommended, 23-12-2026.
 - Search, member type, Issue Bank, the narration refusals and unchanged vouchers were also tested through the running API.
 - The Member Transaction page was driven in the browser: search and select, member type, Issue Bank on both sides, and a narration
   edited just before Make Transaction. The Checker page's Narration column was checked through its API only, not on screen.
+- **Box before Initiate:** the checks above now send the narration with the entry (loan recovery, bank receipt in a cancellation).
+  The page was run in a test harness against a copy of `ECS`: default shown, text sent and listed, and the box shown for the
+  account components. It was not checked in a signed-in browser.
 - **Cancellation entries** post the bare cheque number as the reference ("…, 990011"), as they did before this change.
 - **Branch 11005 cannot cancel any of the 150 members tried.** The preview stops with "FAMILY WELFARE FUND: check the branch
   interest split and family welfare scheme ledger." This is set-up data, not part of this change.

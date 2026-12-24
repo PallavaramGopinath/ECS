@@ -237,6 +237,8 @@ deploying: `staging_details` / `staging_history` map the new `narration` column,
   `related_account_data`: normal approval reads the JSON, a member cancellation reads the column.
 - **Narration.** `staging_details.narration` null = default. `MemberVoucherNarration.Format(reference, edited)` is the one rule: the
   Maker's text plus the line's reference. The cash line and the acc 27 line keep their own. Saved by `PUT api/Staging/Narration`.
+- **Box before Initiate.** The page cascades one `MemberEntryNarration`; every account component on it must send
+  `Narration = EntryNarration?.Edited` with its staging line, or the Maker's text is lost.
 - `AccountTransactionVM.Narration` is the **ledger name** (`Module_Name`); the voucher narration is `Line_Narration` / `Default_Narration`.
 - **Checks:** `45-member-transaction-checks.cs` writes to its database; use a disposable `*_test` copy.
 

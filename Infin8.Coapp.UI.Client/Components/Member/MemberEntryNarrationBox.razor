@@ -1,0 +1,12 @@
+@using Infin8.Coapp.Dto
+@* A component of its own, so that editing the narration does not re-render the account component being filled in. *@
+<div class="form-group">
+    <label for="entry-narration">Narration</label>
+    <input id="entry-narration" class="form-control shadow-none" maxlength="@StagingNarrationVM.MaxLength"
+           aria-describedby="entry-narration-help" @bind="Entry.Text" />
+    <small id="entry-narration-help" class="text-muted">The loan, RD, FD, SB or cheque number is added when the voucher is approved.</small>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public MemberEntryNarration Entry { get; set; } = default!;
+}

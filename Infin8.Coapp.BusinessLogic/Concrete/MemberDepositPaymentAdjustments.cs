@@ -2,7 +2,8 @@ using System.Text.Json;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Repository;
-using static Infin8.Coapp.BusinessLogic.MemberVoucherNarration;
+using Infin8.Coapp.Utility;
+using static Infin8.Coapp.Utility.MemberVoucherNarration;
 
 namespace Infin8.Coapp.BusinessLogic;
 
@@ -48,7 +49,8 @@ public sealed partial class MemberDepositPaymentHandler
                     Payment_Amount = addition.Payment_Amount, AdjustmentPayment_Amount = addition.Payment_Amount,
                     Cheque_No = accountId == 11 ? addition.Cheque_No?.Trim() : null,
                     Cheque_Date = accountId == 11 ? addition.Cheque_Date?.Date : null,
-                    Issue_Bank_Name = accountId == 11 ? addition.Issue_Bank_Name?.Trim() : null
+                    Issue_Bank_Name = accountId == 11 ? addition.Issue_Bank_Name?.Trim() : null,
+                    Narration = StagingDetailsHandler.NarrationText(addition.Narration)
                 };
                 row.Module_Name = FitVoucherText((await ValidateAdjustmentAsync(row, staged.Settlement, branch)).Name, 50);
                 var member = await RequireMemberAsync(master.Member_Id, branch);

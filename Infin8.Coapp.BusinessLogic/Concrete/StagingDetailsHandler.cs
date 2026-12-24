@@ -120,6 +120,7 @@ namespace Infin8.Coapp.BusinessLogic
                     AdjustmentReceipt_Amount = dtostagingDetails.AdjustmentReceipt_Amount,
                     AdjustmentPayment_Amount = dtostagingDetails.AdjustmentPayment_Amount,
                     Security_Type = dtostagingDetails.Security_Type,
+                    Narration = dtostagingDetails.Transaction_Type?.Trim() == MemberTransaction ? NarrationText(dtostagingDetails.Narration) : null,
                 };
 
             stagingId=await _unitOfWork.FinalDemand.DraftAsync(dtostagingDetails.BrCode!,dtostagingDetails.Created_By,
@@ -242,12 +243,19 @@ namespace Infin8.Coapp.BusinessLogic
             return lines;
         }
 
+        /// <summary>The Maker's narration on one line of text, or null when blank, which means the default.</summary>
+        internal static string? NarrationText(string? narration)
+        {
+            var text = string.Join(' ', (narration ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (text.EnumerateRunes().Count() > StagingNarrationVM.MaxLength)
+                throw new EcsRecoveryException($"Enter a narration of at most {StagingNarrationVM.MaxLength} characters.");
+            return text.Length == 0 ? null : text;
+        }
+
         public async Task SaveNarrationAsync(StagingNarrationVM line, UserInfoDto user)
         {
             if (string.IsNullOrWhiteSpace(user.BrCode)) throw new EcsRecoveryException("Invalid branch.");
-            var text = string.Join(' ', (line.Narration ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            if (text.EnumerateRunes().Count() > StagingNarrationVM.MaxLength)
-                throw new EcsRecoveryException($"Enter a narration of at most {StagingNarrationVM.MaxLength} characters.");
+            var text = NarrationText(line.Narration);
             _unitOfWork.BeginTransaction();
             try
             {
@@ -260,7 +268,7 @@ namespace Infin8.Coapp.BusinessLogic
                     throw new EcsRecoveryException("Only the user who initiated this transaction can change its narration.");
                 if (row.Related_Account_Id == MemberDepositPaymentVM.AccountId)
                     throw new EcsRecoveryException("The cancellation line has its own narration for each ledger.");
-                row.Narration = text.Length == 0 ? null : text;
+                row.Narration = text;
                 await _unitOfWork.CompleteAsync();
                 _unitOfWork.CommitTransaction();
             }
