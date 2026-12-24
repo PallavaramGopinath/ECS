@@ -83,6 +83,17 @@ namespace Infin8.Coapp.Repository
             return items;
         }
 
+        // The permanent address with its own PIN; the present address when no permanent one is recorded.
+        private static string MemberAddress(string? per1, string? per2, string? per3, string? perPin,
+            string? pre1, string? pre2, string? pre3, string? prePin)
+        {
+            var permanent = Join(per1, per2, per3);
+            return permanent != "" ? Join(permanent, perPin) : Join(pre1, pre2, pre3, prePin);
+
+            static string Join(params string?[] parts) =>
+                string.Join(", ", parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim().TrimEnd(',')));
+        }
+
         public async Task<MemberDetailsVM> GetMemberDetailsByMemIdAsync(decimal memId, string? brCode = null)
         {
             MemberDetailsVM memberDetails = new();
@@ -110,10 +121,8 @@ namespace Infin8.Coapp.Repository
                                       DOJ = f.doj,
                                       BasicPay = f.basicpay,
                                       AdmissionDate = f.admissiondate,
-                                      Address = (f.peradd1 ?? "") +
-                                                (!string.IsNullOrEmpty(f.peradd2) ? ", " + f.peradd2 : "") +
-                                                (!string.IsNullOrEmpty(f.peradd3) ? ", " + f.peradd3 : "") +
-                                                (!string.IsNullOrEmpty(f.prepin) ? ", " + f.prepin : "")
+                                      Address = MemberAddress(f.peradd1, f.peradd2, f.peradd3, f.perpin,
+                                                f.preadd1, f.preadd2, f.preadd3, f.prepin)
                                   }).FirstOrDefaultAsync();
                 if(memDetails != null) memberDetails = memDetails;
             }
@@ -151,10 +160,8 @@ namespace Infin8.Coapp.Repository
                                       BasicPay = f.basicpay,
                                       AdmissionDate = f.admissiondate,
                                       BrCode = f.brcode,
-                                      Address = (f.peradd1 ?? "") +
-                                                (!string.IsNullOrEmpty(f.peradd2) ? ", " + f.peradd2 : "") +
-                                                (!string.IsNullOrEmpty(f.peradd3) ? ", " + f.peradd3 : "") +
-                                                (!string.IsNullOrEmpty(f.prepin) ? ", " + f.prepin : "")
+                                      Address = MemberAddress(f.peradd1, f.peradd2, f.peradd3, f.perpin,
+                                                f.preadd1, f.preadd2, f.preadd3, f.prepin)
                                   }).FirstOrDefaultAsync();
                 if (memDetails != null) memberDetails = memDetails;
             }
