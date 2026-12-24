@@ -18,7 +18,9 @@ namespace Infin8.Coapp.Repository
         Task<int> UpdateCalendarStatus(DateTime currentDate,string brCode,string newStatus);
         Task<bool> DayEndProcess(string brCode);
         Task<bool> CanBeginDay(string brCode);
-        Task<DateTime> DayBeginProcess(string brCode);
+        Task<Infin8.Coapp.Dto.BusinessDayStateVM> GetDayStateAsync(string brCode);
+        Task<DateTime> DayBeginProcess(string brCode, DateTime confirmed, decimal userId);
+        Task LogDayAsync(string brCode, DateTime day, char action, decimal userId);
         Task<List<decimal>> GetFixedDepositIdForInterestCalculation(string tdSchemeType, DateTime toDate, string brCode);
     }
 }

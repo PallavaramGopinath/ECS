@@ -432,6 +432,16 @@ app.Use(async (http, next) =>
             else http.Response.Redirect("/onboarding");
             return;
         }
+        // Spec 46: an ECS society transacts only on a begun day. Read live, so Day End stops every session at once.
+        if (!OnboardingGateAllows(http.Request.Path) && !BusinessDayGate.AlwaysAllows(http.Request.Path))
+        {
+            var day = await http.RequestServices.GetRequiredService<ICalendarHandler>().GetDayStateAsync(user.BrCode ?? "");
+            if (BusinessDayGate.RedirectFor(http.Request, http.User, day) is { } target)
+            {
+                await BusinessDayGate.RefuseAsync(http, target);
+                return;
+            }
+        }
     }
     await next();
 });

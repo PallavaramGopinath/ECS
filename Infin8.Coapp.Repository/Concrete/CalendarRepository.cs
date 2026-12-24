@@ -1,6 +1,7 @@
 ﻿using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.Utility;
+using Infin8.Coapp.Utility.Enums;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
@@ -434,59 +435,87 @@ namespace Infin8.Coapp.Repository
             }
             return result;
         }
-        public async Task<DateTime> DayBeginProcess(string brCode)
+        /// <summary>Spec 46 §3.2. Only a begun day (B) is open; a day not begun (N) never is.</summary>
+        public async Task<BusinessDayStateVM> GetDayStateAsync(string brCode)
         {
-            //bool result = false;
-            DateTime beginDate = default;
-            try
+            var bankType = await CSISContext.Gen_Bank_Name.AsNoTracking()
+                .Where(b => b.BrCode == brCode).Select(b => (int?)b.Bank_Type).FirstOrDefaultAsync();
+            var state = new BusinessDayStateVM { Enforced = (bankType ?? 0).ToInstitutionType() == InstitutionType.ECS };
+            var days = CSISContext.Business_Day.AsNoTracking().Where(d => d.BrCode == brCode && !d.Calendar_Delete);
+
+            var open = await days.Where(d => d.Calendar_Status == "B").OrderBy(d => d.Calendar_Date)
+                .Select(d => d.Calendar_Date).Take(2).ToListAsync();
+            if (open.Count > 0)
             {
-                var openDate = await CSISContext.Business_Day
-                    .Where(x => x.BrCode == brCode && x.Calendar_Status == "B" && !x.Calendar_Delete)
-                    .OrderBy(x => x.Calendar_Date)
-                    .Select(x => (DateTime?)x.Calendar_Date)
-                    .FirstOrDefaultAsync();
-                if (openDate.HasValue) return openDate.Value;
-                var beginStatus = await CanBeginDay(brCode);
-                if (!beginStatus)
-                {
-                    //return beginDate;
-                }
-                else
-                {
-                    beginDate = await (from bd in CSISContext.Business_Day
-                                       where bd.Calendar_Status == ((char)Status.NotProcessed).ToString()
-                                       && bd.BrCode == brCode
-                                       && bd.Calendar_Id == (
-                                           from bd2 in CSISContext.Business_Day
-                                           where bd2.Calendar_Status == ((char)Status.NotProcessed).ToString() && bd2.BrCode == brCode
-                                           select bd2.Calendar_Id
-                                       ).Min()
-                                       select bd.Calendar_Date).FirstOrDefaultAsync();
-                    var calendar = await (from bd in CSISContext.Business_Day
-                                          where bd.Calendar_Status == ((char)Status.NotProcessed).ToString()
-                                          && bd.BrCode == brCode
-                                          && bd.Calendar_Id == (
-                                              from bd2 in CSISContext.Business_Day
-                                              where bd2.Calendar_Status == ((char)Status.NotProcessed).ToString() && bd2.BrCode == brCode
-                                              select bd2.Calendar_Id
-                                          ).Min()
-                                          select bd).FirstOrDefaultAsync();
-                    if (calendar != null)
-                    {
-                        calendar.Calendar_Status = ((char)Status.DayBegin).ToString();
-                        await CSISContext.SaveChangesAsync();
-                        beginDate = calendar.Calendar_Date;
-                    }
-                }
+                state.State = open.Count > 1 && state.Enforced ? DayState.Error : DayState.Open;
+                state.OpenDate = open[0];
+                return state;
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-                throw;
-            }
-            return beginDate != default ? beginDate
-                : throw new InvalidOperationException($"No day is available to begin for branch {brCode}.");
+
+            var closed = await days.Where(d => d.Calendar_Status == "E").MaxAsync(d => (DateTime?)d.Calendar_Date);
+            // R5: the day after the last closed one. Other societies keep the earliest unprocessed day, as login does.
+            var after = state.Enforced && closed.HasValue ? closed.Value : DateTime.MinValue;
+            var next = await days.Where(d => d.Calendar_Status == "N" && d.Calendar_Date > after)
+                .MinAsync(d => (DateTime?)d.Calendar_Date);
+            state.LastClosed = closed;
+            state.NextDate = next;
+            state.State = next == null ? DayState.NoCalendar : DayState.Closed;
+            if (next == null) return state;
+
+            if (closed.HasValue)
+                state.Holidays = await days.Where(d => d.Calendar_Status == "H" && d.Calendar_Date > closed && d.Calendar_Date < next)
+                    .OrderBy(d => d.Calendar_Date).Select(d => d.Calendar_Date).ToListAsync();
+            var year = await OpenYearAsync(brCode, next.Value);
+            state.YearFrom = year?.From_Date;
+            state.YearTo = year?.To_Date;
+            return state;
         }
+
+        private Task<Fin_Yr_Master?> OpenYearAsync(string brCode, DateTime day) =>
+            CSISContext.Fin_Yr_Master.AsNoTracking().FirstOrDefaultAsync(y => y.BrCode == brCode && !y.Yr_closed &&
+                y.From_Date <= day && y.To_Date >= day);
+
+        /// <summary>
+        /// Opens the next working day (N to B). When a day is already open it is returned unchanged, so two Admins
+        /// clicking together both see the same day.
+        /// </summary>
+        public async Task<DateTime> DayBeginProcess(string brCode, DateTime confirmed, decimal userId)
+        {
+            await using var transaction = await CSISContext.Database.BeginTransactionAsync();
+            await new MemberDepositPaymentRepository(CSISContext).LockAsync(brCode);
+            var state = await GetDayStateAsync(brCode);
+            if (state.State == DayState.Error)
+                throw new BusinessDayException("More than one business day is open for this branch. Contact support.");
+            if (state.OpenDate is { } open) return open;
+            if (state.NextDate is not { } day)
+                throw new BusinessDayException("The calendar has no further working day. Create the next financial year first.");
+            if (day.Date != confirmed.Date)
+                throw new BusinessDayException($"The next business day is {day:dd-MM-yyyy}. Reload the page and confirm it.");
+            if (await OpenYearAsync(brCode, day) == null)
+                throw new BusinessDayException($"No open financial year covers {day:dd-MM-yyyy}. Create the financial year first.");
+
+            var changed = await CSISContext.Business_Day
+                .Where(d => d.BrCode == brCode && !d.Calendar_Delete && d.Calendar_Date == day && d.Calendar_Status == "N")
+                .ExecuteUpdateAsync(u => u.SetProperty(d => d.Calendar_Status, "B"));
+            if (changed != 1)
+                throw new BusinessDayException($"The calendar has {changed} entries for {day:dd-MM-yyyy}. Contact support.");
+            await LogDayAsync(brCode, day, 'B', userId);
+            await transaction.CommitAsync();
+            return day;
+        }
+
+        /// <summary>Records who began (B) or ended (E) a day. Skipped where 46-day-begin-process.sql has not been run.</summary>
+        public async Task LogDayAsync(string brCode, DateTime day, char action, decimal userId)
+        {
+            var installed = await CSISContext.Database
+                .SqlQueryRaw<bool>("select to_regclass('business_day_log') is not null as \"Value\"").SingleAsync();
+            if (!installed) return;
+            var date = DateOnly.FromDateTime(day);
+            var code = action.ToString();
+            await CSISContext.Database.ExecuteSqlInterpolatedAsync(
+                $"insert into business_day_log (brcode, calendar_date, action, usr_id) values ({brCode}, {date}, {code}, {userId})");
+        }
+
         public  async Task<List<decimal>> GetFixedDepositIdForInterestCalculation(string tdSchemeType, DateTime toDate, string brCode)
         {
             List<decimal> tdIdList = new();

@@ -18,7 +18,8 @@ namespace Infin8.Coapp.BusinessLogic
         Task<DayEndResult?> CompletedAsync(string branch, DateOnly day);
         Task<bool> DayEndProcess(DtoDayProcess dayProcess);
         Task<bool> CanBeginDay(string brCode);
-        Task<DateTime> DayBeginProcess(string brCode);
+        Task<BusinessDayStateVM> GetDayStateAsync(string brCode);
+        Task<DateTime> DayBeginProcess(string brCode, DateTime confirmed, decimal userId);
         Task<List<decimal>> GetFixedDepositIdForInterestCalculation(string tdSchemeType, DateTime toDate,  string brCode);
     }
 }

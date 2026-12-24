@@ -1,6 +1,7 @@
 namespace Infin8.Coapp.UI.Client.Providers
 {
     using System.Net;
+    using Microsoft.AspNetCore.Components;
 
     /// <summary>
     /// Renews the short-lived auth-token cookie when an API call returns 401, then retries the call once.
@@ -9,6 +10,12 @@ namespace Infin8.Coapp.UI.Client.Providers
     /// </summary>
     public class TokenRefreshHandler : DelegatingHandler
     {
+        // Spec 46: set by the server when the business day is closed or has changed; the value is the page to open.
+        private const string DayRedirectHeader = "X-Business-Day-Redirect";
+        private readonly NavigationManager navigation;
+
+        public TokenRefreshHandler(NavigationManager navigation) => this.navigation = navigation;
+
         private const string RefreshPath = "api/Auth/refresh";
 
         // One refresh at a time: the refresh token is rotated, so parallel refreshes would invalidate each other.
@@ -26,6 +33,7 @@ namespace Infin8.Coapp.UI.Client.Providers
 
             var sentAtUtc = DateTime.UtcNow;
             var response = await base.SendAsync(request, cancellationToken);
+            FollowDayRedirect(response);
             if (response.StatusCode != HttpStatusCode.Unauthorized)
                 return response;
 
@@ -34,6 +42,7 @@ namespace Infin8.Coapp.UI.Client.Providers
             // Retry once even if this tab's refresh failed: another tab may have just renewed the cookies.
             var retry = await CloneAsync(request);
             var retryResponse = await base.SendAsync(retry, cancellationToken);
+            FollowDayRedirect(retryResponse);
             if (retryResponse.StatusCode == HttpStatusCode.Unauthorized)
             {
                 retryResponse.Dispose();
@@ -56,6 +65,7 @@ namespace Infin8.Coapp.UI.Client.Providers
                 var refreshUri = new Uri(new Uri(requestUri.GetLeftPart(UriPartial.Authority) + "/"), RefreshPath);
                 using var refresh = new HttpRequestMessage(HttpMethod.Post, refreshUri);
                 using var result = await base.SendAsync(refresh, cancellationToken);
+                FollowDayRedirect(result);
                 if (result.IsSuccessStatusCode) lastRefreshUtc = DateTime.UtcNow;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -66,6 +76,12 @@ namespace Infin8.Coapp.UI.Client.Providers
             {
                 RefreshLock.Release();
             }
+        }
+
+        private void FollowDayRedirect(HttpResponseMessage response)
+        {
+            if (response.Headers.TryGetValues(DayRedirectHeader, out var target))
+                navigation.NavigateTo(target.First(), forceLoad: true);
         }
 
         private static bool IsAuthEndpoint(Uri? uri)

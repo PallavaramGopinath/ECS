@@ -260,6 +260,7 @@ namespace Infin8.Coapp.BusinessLogic
                     if (loanTotals==null || completion.ReceivableOrdinary!=loanTotals.Ordinary ||
                         completion.ReceivablePenal!=loanTotals.Penal)
                         throw new InvalidOperationException("Loan totals differ from the persisted interest breakdown.");
+                    await _unitOfWork.Calendars.LogDayAsync(branch,day,'E',dayProcess.Created_By);
                     stage="commit";
                     _unitOfWork.CommitTransaction();
                     dayProcess.Completion=completion;
@@ -291,6 +292,7 @@ namespace Infin8.Coapp.BusinessLogic
                     goto ErrorDayEndProcess;
                 }
                 #endregion
+                    await _unitOfWork.Calendars.LogDayAsync(branch,day,'E',dayProcess.Created_By);
                     _unitOfWork.CommitTransaction();
                     result = true;
                 return result;
@@ -320,10 +322,10 @@ namespace Infin8.Coapp.BusinessLogic
             return await _unitOfWork.Calendars.CanBeginDay(brCode);
         }
 
-        public async Task<DateTime> DayBeginProcess(string brCode)
-        {
-            return await _unitOfWork.Calendars.DayBeginProcess(brCode);
-        }
+        public Task<BusinessDayStateVM> GetDayStateAsync(string brCode) => _unitOfWork.Calendars.GetDayStateAsync(brCode);
+
+        public Task<DateTime> DayBeginProcess(string brCode, DateTime confirmed, decimal userId) =>
+            _unitOfWork.Calendars.DayBeginProcess(brCode, confirmed, userId);
 
         public async Task<List<decimal>> GetFixedDepositIdForInterestCalculation(string tdSchemeType, DateTime toDate, string brCode)
         {
