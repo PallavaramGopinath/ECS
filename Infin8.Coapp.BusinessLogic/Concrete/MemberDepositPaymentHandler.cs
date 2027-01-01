@@ -16,17 +16,9 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
     {
         await RequireEcsAsync(branch);
         var member = await RequireMemberAsync(memberId, branch);
-        var day = await Repository.GetBusinessDayAsync(branch);
-        var awaitingDayBegin = day == null;
-        var invalidYear = day is { Yr_Id: <= 0 };
-        if (day is not { Yr_Id: > 0 })
-            day = await GetPreviewDayAsync(branch);
+        var day = await GetDayAsync(branch);
         var map = await work.MapGeneral.GetMapGeneralAsync(branch);
-        var settlement = await CalculateAsync(member, day, map, 0);
-        settlement.AwaitingDayBegin = awaitingDayBegin;
-        if (invalidYear)
-            settlement.Blockers.Insert(0, "Check the financial year on the open business day before cancellation.");
-        return settlement;
+        return await CalculateAsync(member, day, map, 0);
     }
 
     private async Task RequireEcsAsync(string branch)
@@ -46,31 +38,12 @@ public sealed partial class MemberDepositPaymentHandler(IUnitOfWork work, IEcsRd
         return member;
     }
 
-    private async Task<Business_Day> GetDayAsync(string branch, bool allowDraft = false)
+    private async Task<Business_Day> GetDayAsync(string branch)
     {
         var day = await Repository.GetBusinessDayAsync(branch);
-        if (day == null && allowDraft)
-            return await GetPreviewDayAsync(branch);
         if (day is not { Yr_Id: > 0 })
-            throw new EcsRecoveryException("Run Day Begin with a valid financial year before posting this cancellation.");
+            throw new EcsRecoveryException("Run Day Begin with a valid financial year before working on this cancellation.");
         return day;
-    }
-
-    private async Task<Business_Day> GetPreviewDayAsync(string branch)
-    {
-        // Member Transactions can show the next working day before Day Begin.
-        DayBeginInfo calendar;
-        try
-        {
-            calendar = await work.FinYearMaster.GetDayBeginInfo(branch);
-        }
-        catch (InvalidOperationException)
-        {
-            throw new EcsRecoveryException("Check the branch calendar and financial year before previewing settlement.");
-        }
-        if (calendar.YearId <= 0)
-            throw new EcsRecoveryException("Check the financial year for the branch business day.");
-        return new Business_Day { Calendar_Date = calendar.CurrentDate, Yr_Id = calendar.YearId };
     }
 
     private async Task<MemberDepositPaymentVM> CalculateAsync(mem_master member, Business_Day day,

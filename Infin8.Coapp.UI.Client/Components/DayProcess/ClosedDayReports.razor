@@ -1,0 +1,23 @@
+@* Spec 46 D2: read-only reports stay available while no business day is open. BusinessDayGate allows these routes. *@
+
+<div class="card mt-4">
+    <div class="card-header">Reports as on @LastClosed.ToString("dd-MM-yyyy")</div>
+    <div class="card-body d-flex flex-wrap gap-2">
+        @foreach (var (href, text) in Links)
+        {
+            <a class="btn btn-outline-secondary btn-sm" href="@href" data-enhance-nav="false">@text</a>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public DateTime LastClosed { get; set; }
+
+    private static readonly (string Href, string Text)[] Links =
+    [
+        ("/report-accounts", "Accounts"), ("/report-audit", "Final accounts & audit"), ("/report-member", "Members"),
+        ("/reports-loan", "Loans"), ("/report-termdeposit", "Term deposits"), ("/reports-demand", "ECS demand"),
+        ("/report-gb", "Dividend"), ("/report-staff", "Employees"), ("/reports-personal-register", "Personal register"),
+        ("/account-transaction-explorer", "Transaction explorer")
+    ];
+}

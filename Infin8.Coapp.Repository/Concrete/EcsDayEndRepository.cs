@@ -1,4 +1,5 @@
 using Infin8.Coapp.Models;
+using Infin8.Coapp.Utility.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Infin8.Coapp.Repository;
@@ -101,20 +102,35 @@ public sealed partial class EcsFinalDemandRepository
         if (db.Database.CurrentTransaction==null) throw new InvalidOperationException("A branch transaction is required.");
         var payments=new MemberDepositPaymentRepository(db);
         await payments.LockAsync(branch);
-        if (!await db.Ecs41Cutover.AnyAsync(c=>c.BrCode==branch && c.Enabled)) return;
-        var open=await payments.GetBusinessDayAsync(branch);
-        if (open==null || open.Calendar_Date!=date.Date || year.HasValue && open.Yr_Id!=year)
-            throw new InvalidOperationException("Business day changed. Reopen the transaction.");
+        if (!await IsGatedAsync(branch)) return;
+        var open=await OpenDayAsync(branch);
+        if (open.Calendar_Date!=date.Date || year.HasValue && open.Yr_Id!=year)
+            throw new BusinessDayException($"This transaction is dated {date:dd-MM-yyyy} but the open business day is {open.Calendar_Date:dd-MM-yyyy}. Sign in again and re-enter it.");
     }
 
-    public async Task LockStagingAsync(decimal id,string status,string? branch=null,decimal? year=null)
+    // Spec 46: every ECS branch posts only to its begun day, with or without the daily-interest cutover.
+    private async Task<bool> IsGatedAsync(string branch) =>
+        await db.Gen_Bank_Name.AnyAsync(b=>b.BrCode==branch && b.Bank_Type==(int)InstitutionType.ECS) ||
+        await db.Ecs41Cutover.AnyAsync(c=>c.BrCode==branch && c.Enabled);
+
+    private async Task<Business_Day> OpenDayAsync(string branch) =>
+        await new MemberDepositPaymentRepository(db).GetBusinessDayAsync(branch)
+            ?? throw new BusinessDayException("The business day is not open. Day Begin must be done first.");
+
+    // withdraw: a delete or a rejection, which must stay possible for a line left over from an earlier day.
+    public async Task LockStagingAsync(decimal id,string status,string? branch=null,decimal? year=null,bool withdraw=false)
     {
         // Older entry points supply only an ID. Resolve the lock key, then reread all facts.
         branch??=await db.Staging_Master.AsNoTracking().Where(m=>m.Staging_Id==id).Select(m=>m.BrCode).SingleAsync();
         if (string.IsNullOrEmpty(branch)) throw new InvalidOperationException("Missing staging branch.");
         await new MemberDepositPaymentRepository(db).LockAsync(branch);
-        if (!await db.Ecs41Cutover.AnyAsync(c=>c.BrCode==branch && c.Enabled)) return;
         var m=await db.Staging_Master.AsNoTracking().SingleOrDefaultAsync(x=>x.BrCode==branch && x.Staging_Id==id);
+        if (!await db.Ecs41Cutover.AnyAsync(c=>c.BrCode==branch && c.Enabled))
+        {
+            if (withdraw && await IsGatedAsync(branch)) await OpenDayAsync(branch);
+            else if (m!=null) await LockWriterAsync(branch,m.Created_Date,year);
+            return;
+        }
         if (m==null || m.Staging_Status!=status)
             throw new InvalidOperationException($"Staging {id} is no longer at this stage.");
         await LockWriterAsync(branch,m.Created_Date,year);

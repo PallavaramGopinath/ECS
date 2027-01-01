@@ -33,7 +33,6 @@ public sealed class MemberDepositPaymentVM
     public List<decimal> TermDepositIds { get; init; } = [];
     public List<string> Blockers { get; init; } = [];
     public List<MemberSettlementBank> Banks { get; set; } = [];
-    public bool AwaitingDayBegin { get; set; }
     public bool CashAvailable { get; set; }
     public string Revision { get; set; } = "";
     public decimal Payable => Lines.Where(line => !line.Recoverable).Sum(line => line.Amount);

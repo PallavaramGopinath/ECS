@@ -1,4 +1,5 @@
-﻿using Infin8.Coapp.BusinessLogic;
+using Infin8.Coapp.Repository;
+using Infin8.Coapp.BusinessLogic;
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.UI.Client.Providers;
@@ -48,7 +49,7 @@ namespace Infin8.Coapp.UI.Controllers
                 var result = await _stagingDetailsHandler.AddStagingDetails(stagingDetails, this.GetUserInfoDto());
                 return result ? Ok() : BadRequest();
             }
-            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+            catch (Exception error) when (error is EcsRecoveryException or BusinessDayException) { return BadRequest(error.Message); }
         }
 
         [HttpPut("Narration")]
@@ -60,7 +61,7 @@ namespace Infin8.Coapp.UI.Controllers
                 await _stagingDetailsHandler.SaveNarrationAsync(line, this.GetUserInfoDto());
                 return Ok();
             }
-            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+            catch (Exception error) when (error is EcsRecoveryException or BusinessDayException) { return BadRequest(error.Message); }
             catch (InvalidOperationException) { return BadRequest("This transaction can no longer be changed. Reload the member."); }
         }
 
@@ -70,9 +71,11 @@ namespace Infin8.Coapp.UI.Controllers
         {
             if (stagingDetails.Any(line => line.Related_Account_Id == MemberDepositPaymentVM.AccountId))
                 return BadRequest("Initiate the cancellation from Member Deposit Payment.");
-            var result = await _stagingDetailsHandler.AddStagingForAccountTransaction(stagingDetails);
-            if (result) return Ok();
-            else return BadRequest();
+            try
+            {
+                return await _stagingDetailsHandler.AddStagingForAccountTransaction(stagingDetails) ? Ok() : BadRequest();
+            }
+            catch (Exception error) when (error is EcsRecoveryException or BusinessDayException) { return BadRequest(error.Message); }
         }
 
         [HttpGet]
@@ -189,7 +192,7 @@ namespace Infin8.Coapp.UI.Controllers
                         relatedAccountId, ledgerId, null);
                     return Ok(true);
                 }
-                catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+                catch (Exception error) when (error is EcsRecoveryException or BusinessDayException) { return BadRequest(error.Message); }
             }
             var result = await _stagingDetailsHandler.DeleteStagingDetailsByStagingId(stagingId, relatedAccountId, ledgerId, brCode);
             return Ok(result);
@@ -227,7 +230,7 @@ namespace Infin8.Coapp.UI.Controllers
                 return await _stagingDetailsHandler.MakeStagingDetails(stagingId, branch)
                     ? Ok(true) : BadRequest("This transaction is no longer available for submission.");
             }
-            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+            catch (Exception error) when (error is EcsRecoveryException or BusinessDayException) { return BadRequest(error.Message); }
         }
 
         [HttpPost]
@@ -244,7 +247,7 @@ namespace Infin8.Coapp.UI.Controllers
                     return Ok(await _memberDepositPayment.ApproveAsync(stagingId, userInfoDto.BrCode,
                         userInfoDto.UserId, User.IsInRole("Admin")));
                 }
-                catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+                catch (Exception error) when (error is EcsRecoveryException or BusinessDayException) { return BadRequest(error.Message); }
             }
 
             var staging = await _stagingMasterHandler.GetStagingMasterById(stagingId);
@@ -304,7 +307,7 @@ namespace Infin8.Coapp.UI.Controllers
             var admin = User.IsInRole("Admin");
             if (string.IsNullOrWhiteSpace(user.BrCode) || (!admin && !User.IsInRole(role))) return Forbid();
             try { return Ok(await _memberDepositPayment.MoveAsync(stagingId, user.BrCode, user.UserId, admin, from, to)); }
-            catch (EcsRecoveryException error) { return BadRequest(error.Message); }
+            catch (Exception error) when (error is EcsRecoveryException or BusinessDayException) { return BadRequest(error.Message); }
         }
 
         [HttpGet]

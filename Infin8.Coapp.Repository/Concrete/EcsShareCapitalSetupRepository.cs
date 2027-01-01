@@ -49,11 +49,11 @@ public class EcsShareCapitalSetupRepository : Repository<Ecs_ShareCapital_Setup>
          where l.Led_Id == ledgerId && l.BrCode == brCode && !l.Led_Delete
          select l.Led_Name).SingleOrDefaultAsync();
 
-    /// <summary>The begun day (B), else the next day not begun (N): the same day login puts in the token.</summary>
+    /// <summary>The begun day (B), or null. A day not begun (N) is never open (spec 46).</summary>
     public Task<DateTime?> GetBusinessDateAsync(string brCode) =>
         (from d in CSISContext.Business_Day
-         where d.BrCode == brCode && (d.Calendar_Status == "B" || d.Calendar_Status == "N") && !d.Calendar_Delete
-         orderby d.Calendar_Status == "B" ? 0 : 1, d.Calendar_Date
+         where d.BrCode == brCode && d.Calendar_Status == "B" && !d.Calendar_Delete
+         orderby d.Calendar_Date
          select (DateTime?)d.Calendar_Date).FirstOrDefaultAsync();
 
     public async Task LockForSaveAsync()

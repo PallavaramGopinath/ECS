@@ -1,182 +1,160 @@
-﻿@page "/day-begin"
-
+@page "/day-begin"
+@using System.Net
+@using System.Text.Json
 @using Infin8.Coapp.Dto
-@using Infin8.Coapp.Models
-@inject HttpClient _httpClient
-@inject IJSRuntime JSRuntime
-@rendermode InteractiveWebAssembly
-@using Infin8.Coapp.Utility
+@using Infin8.Coapp.UI.Client.Components.DayProcess
 @using Microsoft.AspNetCore.Authorization
-@using Microsoft.AspNetCore.Components.Authorization
-@using System.Text.Json.Serialization
-@inject AuthenticationStateProvider AuthenticationStateProvider
-
 @attribute [Authorize(Roles = "Admin")]
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@inject HttpClient Http
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
 
+@* Spec 46 §3.1: the Admin confirms and opens the next working day. In an ECS society this is the only way to the menu. *@
 
-@if (_isProcessed)
-{
-    <div class="alert alert-success m-3" role="alert">
-        <strong>Message!</strong> @statusMessage
-        @if (_needsLogin)
+<PageTitle>Day Begin</PageTitle>
+
+<div class="container py-4" style="max-width: 760px;">
+    <h2 class="text-primary mb-3">Day Begin</h2>
+    @if (error != null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+    @if (day == null)
+    {
+        @if (error == null)
         {
-            <a class="btn btn-primary ms-2" href="/login" data-enhance-nav="false">Return to login</a>
+            <p class="text-body-secondary">Checking the business day…</p>
         }
-    </div>
-}
-
-@if (_isError)
-{
-    <div class="alert alert-danger m-3" role="alert">
-        <strong>Error!</strong> @errorMessage
-    </div>
-}
-
-@if(model != null)
-{
-    <div class="container-fluid">
-        <div class="row">
-            <div class="col-12">
-                <div class="d-flex justify-content-center align-items-centere mb-4">
-                    <h2 class="text-primary mb-0">
-                        <i class="oi oi-cog"></i>
-                        Day begin process
-                    </h2>
-                </div>
+        else
+        {
+            <button type="button" class="btn btn-primary" @onclick="LoadAsync">Try again</button>
+        }
+    }
+    else if (day.State == DayState.Error)
+    {
+        <div class="alert alert-danger" role="alert">More than one business day is open for this branch. Contact support before continuing.</div>
+    }
+    else if (day.State == DayState.Open)
+    {
+        <div class="alert alert-success" role="status">Business day @day.OpenDate?.ToString("dddd, dd-MM-yyyy") is open.</div>
+        <button type="button" class="btn btn-primary" disabled="@busy" @onclick="EnterAsync">Go to dashboard</button>
+    }
+    else if (day.State == DayState.NoCalendar)
+    {
+        <div class="alert alert-warning" role="status">
+            The calendar has no working day after @day.LastClosed?.ToString("dd-MM-yyyy"). Create the next financial year, then begin the day.
+        </div>
+        <a class="btn btn-primary" href="/create-financial-year" data-enhance-nav="false">Create New Financial Year</a>
+        <a class="btn btn-outline-secondary ms-2" href="/calendar" data-enhance-nav="false">Calendar</a>
+    }
+    else
+    {
+        <div class="card">
+            <div class="card-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-4">Last closed day</dt>
+                    <dd class="col-sm-8">@(day.LastClosed?.ToString("dddd, dd-MM-yyyy") ?? "None")</dd>
+                    <dt class="col-sm-4">Day to begin</dt>
+                    <dd class="col-sm-8 fs-5 fw-semibold">@day.NextDate?.ToString("dddd, dd-MM-yyyy")</dd>
+                    @if (day.Holidays.Count > 0)
+                    {
+                        <dt class="col-sm-4">Holidays skipped</dt>
+                        <dd class="col-sm-8">@string.Join("; ", day.Holidays.Select(h => h.ToString("ddd dd-MM-yyyy")))</dd>
+                    }
+                    <dt class="col-sm-4">Financial year</dt>
+                    <dd class="col-sm-8">
+                        @(day.YearFrom == null ? "No open financial year covers this date"
+                            : $"{day.YearFrom:dd-MM-yyyy} to {day.YearTo:dd-MM-yyyy}")
+                    </dd>
+                </dl>
+                @if (day.NextDate?.Date != DateTime.Today)
+                {
+                    <div class="alert alert-warning mt-3 mb-0" role="status">
+                        This is not today's date (@DateTime.Today.ToString("dd-MM-yyyy")). Check it before you continue.
+                    </div>
+                }
             </div>
-        </div>
-    </div>
-
-    <!-- Day begin process-->
-    <div class="card">
-        <div class="card-header">
-            <h5>@model.ProcessDate.ToString("dd-MM-yyyy")</h5>
-        </div>
-        <div class="card-body">
-            <div class="d-flex justify-content-between mt-4 mb-4">
-
-                <button type="button" class="btn btn-primary" @onclick="HandleValidSubmit" disabled="@(_isProcessing || _isProcessed || string.IsNullOrEmpty(model.BrCode))">
-                    @if (_isProcessing)
+            <div class="card-footer">
+                <button type="button" class="btn btn-primary" disabled="@(busy || day.YearFrom == null)" @onclick="BeginAsync">
+                    @if (busy)
                     {
                         <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                        <span class="ps-2">Day begin processing...</span>
                     }
-                    else
-                    {
-                        <i class="oi oi-pencil me-2"></i>
-                        <span class="ps-2">Process day begin</span>
-                    }
+                    Begin day
                 </button>
             </div>
         </div>
-    </div>
-}
-
+    }
+    @if (day is { IsBlocked: true, LastClosed: { } last } && day.State != DayState.Error)
+    {
+        <ClosedDayReports LastClosed="last" />
+    }
+</div>
 
 @code {
-    private bool _isProcessing = false;
-    private bool _isError = false;
-    private bool _isProcessed = false;
-    private bool _needsLogin = false;
-    private string statusMessage = "";
-    private string errorMessage = "";
-    private DtoDayProcess model = new()
-    {
-        // ProcessDate = new DateTime(2025, 09, 7),
-        FromDate = DateTime.UtcNow ,
-        ToDate = DateTime.UtcNow,
-        Created_By = 0,
-        YrId = 0,
-        BrCode = "",
-        Message = string.Empty
-    };
+    private BusinessDayStateVM? day;
+    private string? error;
+    private bool busy;
 
-    private class ErrorResponseDto
-    {
-        [JsonPropertyName("errorMessage")]
-        public string? ErrorMessage { get; set; }
-    }
+    protected override Task OnInitializedAsync() => LoadAsync();
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    private async Task LoadAsync()
     {
-        if (firstRender)
+        error = null;
+        try
         {
-            try
-            {
-                var userInfoDto = await Utilities.GetUserInfoDtoFromASP(AuthenticationStateProvider);
-
-                model.ProcessDate = userInfoDto.CurrentDate;
-                model.FromDate = userInfoDto.YrBeginningDate;
-                model.ToDate = userInfoDto.YrEndDate;
-                model.Created_By = userInfoDto.UserId;
-                model.YrId = userInfoDto.YrId;
-                model.BrCode = userInfoDto.BrCode;
-                StateHasChanged();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine(ex.Message);
-                _isError = true;
-                errorMessage = "Unable to read your login details. Sign in again and reopen Day Begin.";
-                StateHasChanged();
-            }
+            day = await Http.GetFromJsonAsync<BusinessDayStateVM>("api/BusinessDay/state");
+        }
+        catch (HttpRequestException)
+        {
+            error = "Unable to check the business day. Check the connection and try again.";
         }
     }
 
-    private async Task HandleValidSubmit()
+    private async Task BeginAsync()
     {
-        if (_isProcessing || _isProcessed) return;
-        _isProcessing = true;
-        _isError = false;
+        if (busy || day?.NextDate is not { } date) return;
+        busy = true;
+        error = null;
         try
         {
-            using var response = await _httpClient.GetAsync($"api/BusinessDay/day-begin/{model.BrCode}");
-            if (!response.IsSuccessStatusCode)
+            if (!await JSRuntime.InvokeAsync<bool>("confirm", $"Begin business day {date:dddd, dd-MM-yyyy}?")) return;
+            using var response = await Http.PostAsJsonAsync("api/BusinessDay/day-begin", new DayBeginRequest { Date = date });
+            if (response.IsSuccessStatusCode)
             {
-                await ShowFailure(response);
+                await EnterAsync();
                 return;
             }
-            var openDate = await response.Content.ReadFromJsonAsync<DateTime>();
-            // The login token keeps the date it was issued with, so a different day needs a fresh login.
-            _needsLogin = openDate.Date != model.ProcessDate.Date;
-            model.ProcessDate = openDate;
-            statusMessage = $"Business day {openDate:dd-MM-yyyy} is open."
-                + (_needsLogin ? " Sign in again to work in this date." : "");
-            _isProcessed = true;
+            var message = await ReadErrorAsync(response);
+            await LoadAsync();
+            error = message;
         }
-        catch (Exception ex)
+        catch (HttpRequestException)
         {
-            Console.WriteLine(ex.Message);
-            _isError = true;
-            errorMessage = "Unable to confirm the outcome. Check the connection and try Day Begin again.";
+            error = "Unable to confirm the outcome. Reload the page to see whether the day is open.";
         }
-        finally
-        {
-            _isProcessing = false;
-        }
+        finally { busy = false; }
     }
 
-    private async Task ShowFailure(HttpResponseMessage response)
+    // Take the new business date, then reload everything so that nothing keeps the old one.
+    private async Task EnterAsync()
     {
-        if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
-        {
-            _isError = true;
-            errorMessage = "Day Begin needs an Admin login. Sign in again as an Admin and retry.";
-            return;
-        }
-        string? message = null;
+        using var _ = await Http.PostAsync("api/Auth/refresh?newDay=true", null);
+        Navigation.NavigateTo("/", forceLoad: true);
+    }
+
+    private static async Task<string> ReadErrorAsync(HttpResponseMessage response)
+    {
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            return "Day Begin needs an Admin login. Sign in again as an Admin and retry.";
         try
         {
-            message = (await response.Content.ReadFromJsonAsync<ErrorResponseDto>())?.ErrorMessage;
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (body.RootElement.TryGetProperty("errorMessage", out var text) && !string.IsNullOrWhiteSpace(text.GetString()))
+                return text.GetString()!;
         }
-        catch (Exception ex)
-        {
-            // An unhandled server error returns HTML or text, not our JSON.
-            Console.WriteLine(ex.Message);
-        }
-        _isError = true;
-        errorMessage = string.IsNullOrWhiteSpace(message)
-            ? $"Day Begin failed (status {(int)response.StatusCode}). Check the server log for the reason."
-            : message;
+        catch (JsonException) { }
+        return $"Day Begin failed (status {(int)response.StatusCode}). Check the server log for the reason.";
     }
 }

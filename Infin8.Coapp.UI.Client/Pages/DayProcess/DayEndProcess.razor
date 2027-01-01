@@ -29,7 +29,7 @@
                     Stopped @saved.Excluded.ToString("N2") · Projected @saved.Projected.ToString("N2") ·
                     For recovery @saved.Salary.ToString("N2")</p>
             }
-            <a class="btn btn-primary ms-2" href="/login" data-enhance-nav="false">Return to login</a>
+            <a class="btn btn-primary ms-2" href="/logout" data-enhance-nav="false">Return to login</a>
         }
     </div>
 }
@@ -310,7 +310,8 @@
             }
             if (response.Headers.TryGetValues("X-Deposit-Warning", out var warnings))
                 await JSRuntime.InvokeVoidAsync("alert", Uri.UnescapeDataString(warnings.First()));
-            Navigation.NavigateTo("/login",true);
+            // Clears the session, which still carries the closed day.
+            Navigation.NavigateTo("/logout",true);
         }
         catch
         {

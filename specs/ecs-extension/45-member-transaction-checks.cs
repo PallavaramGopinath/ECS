@@ -48,14 +48,18 @@ async Task<T> With<H, T>(Func<H, Task<T>> call) where H : notnull
 }
 Task<T> Db<T>(Func<CSISContext, Task<T>> call) => With(call);
 
+// A closed branch gives the last closed day (spec 46), so begin the next one first.
+async Task OpenDay()
+{
+    var state = await With((ICalendarHandler h) => h.GetDayStateAsync(Br));
+    if (state.State == DayState.Closed) await With((ICalendarHandler h) => h.DayBeginProcess(Br, state.NextDate!.Value, 110050000001));
+}
+await OpenDay();
 var info = await With((IUnitOfWork u) => u.FinYearMaster.GetDayBeginInfo(Br));
 var day = info.CurrentDate.Date;
 var maker = new UserInfoDto { BrCode = Br, UserId = 110050000003, YrId = info.YearId, CurrentDate = day };
 maker.Roles.Add("Maker");
 const decimal Checker = 110050000002;
-Task<int> OpenDay() => Db(db => db.Business_Day.Where(b => b.BrCode == Br && b.Calendar_Date == day && !b.Calendar_Delete && b.Calendar_Status == "N")
-    .ExecuteUpdateAsync(u => u.SetProperty(b => b.Calendar_Status, "B")));
-await OpenDay();
 
 Task<bool> Stage(decimal mem, int acc, decimal ledger, double receipt, double payment, int cash, object data, string? bank = null, string? cheque = null, string? narration = null) =>
     With((IStagingDetailsHandler h) => h.AddStagingDetails(new DtoStaging_Details
@@ -149,11 +153,12 @@ Check(opened, "opened an RD");
 
 // 3. A member cancellation with an added bank receipt, in branch 1429: 11005 lacks the family welfare set-up a cancellation needs.
 var (mainBranch, mainDay, mainUser) = (Br, day, maker);
-info = await With((IUnitOfWork u) => u.FinYearMaster.GetDayBeginInfo("1429"));
-Br = "1429"; BankLedger = 14290000156; day = info.CurrentDate.Date;
+Br = "1429";
+await OpenDay();
+info = await With((IUnitOfWork u) => u.FinYearMaster.GetDayBeginInfo(Br));
+BankLedger = 14290000156; day = info.CurrentDate.Date;
 maker = new UserInfoDto { BrCode = Br, UserId = 14290000001, YrId = info.YearId, CurrentDate = day };
 maker.Roles.Add("Admin");
-await OpenDay();
 var candidates = await Db(db => db.mem_master.Where(m => m.brcode == Br && m.memberstatus == 1 && !m.isaccountclosed && !m.memberdelete && !m.ismemexpired)
     .OrderByDescending(m => m.mem_id).Select(m => m.mem_id).Take(150).ToListAsync());
 var cancelled = false;
@@ -161,9 +166,9 @@ var why = new List<string>();
 foreach (var mem in candidates)
 {
     var view = await With((MemberDepositPaymentHandler h) => h.PreviewAsync(mem, Br));
-    if (view.Blockers.Count > 0 || view.AwaitingDayBegin || view.Net <= 0)
+    if (view.Blockers.Count > 0 || view.Net <= 0)
     {
-        why.Add(view.AwaitingDayBegin ? "awaiting day begin" : view.Blockers.FirstOrDefault() ?? "nothing payable");
+        why.Add(view.Blockers.FirstOrDefault() ?? "nothing payable");
         continue;
     }
     var staging = await With((MemberDepositPaymentHandler h) => h.StageAsync(mem,

@@ -39,14 +39,6 @@
         else if (settlement != null)
         {
             <p><strong>@settlement.Member</strong> · Business day @settlement.Date.ToString("dd MMM yyyy", India)</p>
-            @if (settlement.AwaitingDayBegin && StagingId == 0)
-            {
-                <p class="alert alert-info" role="status">
-                    @(CashOrAdjustment == 2
-                        ? "You can prepare this adjustment now. Run Day Begin before Checker approval."
-                        : "Run Day Begin and refresh the settlement before a direct payout.")
-                </p>
-            }
             @if (settlement.Blockers.Count > 0)
             {
                 <div class="alert alert-warning" role="status">
@@ -116,7 +108,7 @@
             {
                 <p class="alert alert-warning">Configure a cash or bank ledger for the direct payout.</p>
             }
-            else if (settlement.Net > 0 && settlement.Blockers.Count == 0 && !settlement.AwaitingDayBegin)
+            else if (settlement.Net > 0 && settlement.Blockers.Count == 0)
             {
                 <div class="row g-3 mb-3">
                     <div class="col-md-3">
@@ -189,8 +181,7 @@
     private string? reference;
     private DateTime? referenceDate;
     private bool MissingPayoutLedger => CashOrAdjustment != 2 && settlement is { Net: > 0, CashAvailable: false, Banks.Count: 0 };
-    private bool CanInitiate => !busy && !MissingPayoutLedger && StagingId == 0 && settlement is { Net: >= 0, Blockers.Count: 0 }
-        && (!settlement.AwaitingDayBegin || mode == MemberDepositPaymentVM.AdjustmentMode);
+    private bool CanInitiate => !busy && !MissingPayoutLedger && StagingId == 0 && settlement is { Net: >= 0, Blockers.Count: 0 };
 
     protected override Task OnParametersSetAsync() => Load();
 

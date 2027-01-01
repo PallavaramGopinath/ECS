@@ -1,0 +1,82 @@
+@page "/day-closed"
+@using Infin8.Coapp.Dto
+@using Infin8.Coapp.UI.Client.Components.DayProcess
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize]
+@rendermode @(new InteractiveWebAssemblyRenderMode(prerender: false))
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+@* Spec 46 §3.1: where the server sends a Maker or Checker while no business day is open. *@
+
+<PageTitle>Business day not open</PageTitle>
+
+<div class="container py-4" style="max-width: 760px;">
+    <h2 class="text-primary mb-3">Business day not open</h2>
+    @if (error != null)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+    else if (day == null)
+    {
+        <p class="text-body-secondary">Checking the business day…</p>
+    }
+    else
+    {
+        <div class="alert alert-warning" role="status">
+            @(day.State switch
+            {
+                DayState.Error => "More than one business day is open for this branch. Contact support before continuing.",
+                DayState.NoCalendar => "The calendar has no further working day. Ask your Admin to create the next financial year.",
+                _ => "The business day has not begun. Ask your Admin to run Day Begin."
+            })
+        </div>
+        <dl class="row">
+            @if (day.LastClosed is { } closed)
+            {
+                <dt class="col-sm-4">Last closed day</dt>
+                <dd class="col-sm-8">@closed.ToString("dddd, dd-MM-yyyy")</dd>
+            }
+            @if (day.NextDate is { } next)
+            {
+                <dt class="col-sm-4">Next business day</dt>
+                <dd class="col-sm-8">@next.ToString("dddd, dd-MM-yyyy")</dd>
+            }
+        </dl>
+    }
+    <button type="button" class="btn btn-primary" disabled="@busy" @onclick="CheckAsync">Check again</button>
+    <a class="btn btn-outline-secondary ms-2" href="/logout" data-enhance-nav="false">Logout</a>
+    @if (day?.LastClosed is { } last && day.State != DayState.Error)
+    {
+        <ClosedDayReports LastClosed="last" />
+    }
+</div>
+
+@code {
+    private BusinessDayStateVM? day;
+    private string? error;
+    private bool busy;
+
+    protected override Task OnInitializedAsync() => CheckAsync();
+
+    private async Task CheckAsync()
+    {
+        busy = true;
+        error = null;
+        try
+        {
+            day = await Http.GetFromJsonAsync<BusinessDayStateVM>("api/BusinessDay/state");
+            if (day?.IsBlocked == false)
+            {
+                // Take the new business date, then reload everything so that nothing keeps the old one.
+                using var _ = await Http.PostAsync("api/Auth/refresh?newDay=true", null);
+                Navigation.NavigateTo("/", forceLoad: true);
+            }
+        }
+        catch (HttpRequestException)
+        {
+            error = "Unable to check the business day. Check the connection and try again.";
+        }
+        finally { busy = false; }
+    }
+}

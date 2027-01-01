@@ -31,6 +31,11 @@
             <h1>Sign in</h1>
             <p class="login-sub">Use your society user account.</p>
 
+            @if (DayChanged)
+            {
+                <div class="alert alert-info" role="status">The business day has changed. Sign in again to continue.</div>
+            }
+
             @if (!isLoading)
             {
                 @if (!string.IsNullOrEmpty(errorMessage))
@@ -119,6 +124,10 @@
 @code {
     [SupplyParameterFromQuery(Name = "returnUrl")]
     public string? ReturnUrl { get; set; }
+
+    /// <summary>Spec 46: the server ended a session dated on another business day.</summary>
+    [SupplyParameterFromQuery(Name = "dayChanged")]
+    public bool DayChanged { get; set; }
 
     private string imagePath = "/uploads/app-images/Login4.png";
     private string password = "";

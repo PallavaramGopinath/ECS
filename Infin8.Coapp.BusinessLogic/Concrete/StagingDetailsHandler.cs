@@ -192,7 +192,7 @@ namespace Infin8.Coapp.BusinessLogic
             try
             {
                 _unitOfWork.BeginTransaction();
-                await _unitOfWork.FinalDemand.LockStagingAsync(stagingId,"I",brCode);
+                await _unitOfWork.FinalDemand.LockStagingAsync(stagingId,"I",brCode,withdraw:true);
                 result = await _unitOfWork.StagingDetails.DeleteStagingDetailsByStagingId(stagingId, relateAccountId,ledgerId, brCode );
                 int count = await VerifyStagingIdExistinsInStagingDetails(stagingId);
                 if (count == 0) 

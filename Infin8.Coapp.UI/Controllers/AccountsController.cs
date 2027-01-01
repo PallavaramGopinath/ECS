@@ -2,6 +2,7 @@
 using Infin8.Coapp.Dto;
 using Infin8.Coapp.Models;
 using Infin8.Coapp.UI.Controllers;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using static Microsoft.EntityFrameworkCore.DbLoggerCategory;
@@ -145,9 +146,11 @@ namespace API.Controllers
         }
 
         [HttpGet]
+        [Authorize(Roles = "Admin")]
         [Route("create-year/{yrId:decimal}/{fromDate}/{toDate}/{created_By:decimal}/{brCode}")]
         public async Task<ActionResult<bool>> CreateYear(decimal yrId, string fromDate, string toDate, decimal created_By, string brCode)
         {
+            if (this.GetUserInfoDto().BrCode != brCode) return Forbid();
             DateTime.TryParse(fromDate, out DateTime fromDateFormated);
             DateTime.TryParse(toDate,out DateTime toDateFormated);
             var result = await _accountsHandler.CreateNewFinancialYear(yrId , fromDateFormated,toDateFormated,created_By,brCode );

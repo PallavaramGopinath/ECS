@@ -44,7 +44,7 @@
         <div class="card-body">
             <div class="d-flex justify-content-between mt-4 mb-4">
 
-                <button type="button" class="btn btn-primary" @onclick="HandleValidSubmit">
+                <button type="button" class="btn btn-primary" disabled="@(_isProcessing || _isProcessed)" @onclick="HandleValidSubmit">
                     @if (_isProcessing)
                     {
                         <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
@@ -65,7 +65,8 @@
 @if (_isProcessed)
 {
     <div class="alert alert-success alert-dismissible fade show m-3" role="alert">
-        <strong>Error!</strong> @statusMessage
+        <strong>Message!</strong> @statusMessage
+        <a class="btn btn-primary btn-sm ms-2" href="/day-begin" data-enhance-nav="false">Go to Day Begin</a>
         <button type="button" class="close" @onclick="() => _isProcessed = false">
             <span>&times;</span>
         </button>
@@ -126,10 +127,18 @@
     private async Task HandleValidSubmit()
     {
         _isProcessing = true;
-        string fromDateToString = model.FromDate.ToString("yyyy-MM-dd");
-        string toDateToString = model.ToDate.ToString("yyyy-MM-dd");
-        var response = await _httpClient.GetFromJsonAsync<bool>($"api/Accounts/create-year/{model.YrId}/{fromDateToString}/{toDateToString}/{model.Created_By}/{model.BrCode}");
-        if (response==true)
+        // The page shows the new year; the API takes the year being followed and adds one itself.
+        string fromDateToString = model.FromDate.AddYears(-1).ToString("yyyy-MM-dd");
+        string toDateToString = model.ToDate.AddYears(-1).ToString("yyyy-MM-dd");
+        _isError = false;
+        var created = false;
+        try
+        {
+            using var response = await _httpClient.GetAsync($"api/Accounts/create-year/{model.YrId}/{fromDateToString}/{toDateToString}/{model.Created_By}/{model.BrCode}");
+            created = response.IsSuccessStatusCode;
+        }
+        catch (HttpRequestException ex) { Console.WriteLine(ex.Message); }
+        if (created)
         {
             _isProcessed = true;
             statusMessage = "Financial year created";
@@ -139,7 +148,7 @@
         else
         {
             _isError = true;
-            errorMessage = $"Request failed with status code";
+            errorMessage = "The financial year was not created. Every day must be closed first.";
             _isProcessing = false;
             StateHasChanged();
         }
