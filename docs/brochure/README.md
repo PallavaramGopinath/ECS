@@ -1,10 +1,10 @@
-# ECS brochure (A5, 24 pages)
+# ECS brochure (A5, 28 pages)
 
 A print-ready product brochure for the ECS edition, built from plain HTML and CSS.
 
 | File | What it is |
 |---|---|
-| `index.html` | All 24 pages, one `<section class="page">` each. Edit the text here. |
+| `index.html` | All 28 pages, one `<section class="page">` each. Edit the text here. |
 | `brochure.css` | Page size, safe area, colours (one accent per section), type. |
 | `fonts/` | Plus Jakarta Sans, static TrueType (see `fonts/README.md`). |
 | `img/shot-*.jpg` | Screenshots placed in the pages (JPEG q92, no chroma subsampling). |
@@ -35,10 +35,10 @@ The export stops with a list of failures if any check fails:
 - text overflows or is clipped;
 - an image is under 300 dpi;
 - a font did not load or is not embedded;
-- the PDF does not have 24 pages (a stapled booklet needs a multiple of 4).
+- the PDF does not have 28 pages (a stapled booklet needs a multiple of 4).
 
 Any remaining `.ph` placeholder and the "confirm" marks are listed under "placeholders still to fill", but they do
-not stop the export. The logo and contacts are filled in, so only the confirm marks are listed now.
+not stop the export. The logo and contacts are filled in and all wording is confirmed, so none are listed now.
 
 The PDFs are RGB. Ask the press to convert to CMYK, or convert with Acrobat or Ghostscript before sending.
 
@@ -73,9 +73,14 @@ All data in the screenshots is fictitious:
   recomputed.
 - E-mail addresses (some user names are e-mails) are masked.
 - A few shots keep the sample amounts as entered (`--keep-amounts`) so their sums stay right: the RD loan
-  receipt, the voucher print (matched to the Checker Dashboard shot), the two Fixed Deposit shots, and the four
-  Jewel Loan and Locker shots (pages 15–18), where the weight × rate arithmetic must stay right.
-- Most shots come from the MODEL society (branch 1429). The Fixed Deposit shots (pages 6 and 13) come from DEMO
+  receipt, the voucher print (matched to the Checker Dashboard shot), the two Fixed Deposit shots, the four
+  Jewel Loan and Locker shots (pages 17–20), where the weight × rate arithmetic must stay right, and the Savings
+  Bank and Member Account Portfolio shots (pages 8, 9 and 26), whose figures are the sample entries listed below.
+- The Society Dashboard shot (page 25) shows the society's own totals, so every rupee figure on it was scaled in the
+  page by one random factor (not recorded) before the shot. The tool's own scaling misses figures such as
+  "₹49.62 L" and whole-rupee amounts. Income on the surplus tile was then set so that income − expenditure =
+  surplus. The charts are left out: their round axis labels cannot be scaled.
+- Most shots come from the MODEL society (branch 1429). The Fixed Deposit shots (pages 6 and 15) come from DEMO
   (11005): FD screens fail in 1429 because its scheme ids overflow `DtoTermDepositCommon.Tdscheme_Id` (an `int`).
 
 Sample data added to `ecs_brochure` (MODEL, 1429) for the Jewel Loan and Locker shots. None of it exists in a live
@@ -88,13 +93,32 @@ database:
   (the app's MAX+1 allocator fails on an empty table);
 - locker sizes `locker_size_master` 14290000001–3 (Small, Medium, Large), lockers 101–103, 201–203, 301–302,
   `locker_settings` id 3, and term-deposit scheme 60001 "Locker Deposit" for 1429 (allotment approval needs it);
-- locker 201 allotted to member 51506 and approved.
+- locker 201 allotted to member 51506 and approved;
+- for the Savings Bank pages, all for member 51505 and approved: SB account 58990 opened with ₹5,000 (CR/40), a
+  ₹2,500 deposit (CR/41), a ₹1,500 withdrawal (VR/509), and a second jewel loan of ₹50,000 paid into the account
+  (acc 54, AR/441 · VR/510), which credits ₹49,850 after the appraisal fee and charges.
 
 DEMO (11005) also got a rate row `loan_roi_template` 110050000016 for its jewel scheme 3.
 
 Two shots are touched up beyond amounts: the locker allotment's interest rate was typed in (the app drops it from
 the size, see `LockerController.GetAvailableLockers`), and the rent receipt's locker box, labelled "Select loan
 product" in the app, was relabelled "Select Locker".
+
+Two shots were corrected after capture, because the narrow capture window wrapped their buttons. A re-capture would
+bring the old look back, so repeat these changes (or capture at a wider window):
+
+- **Fixed deposit opening (page 6):** "Get Rate of Interest" and "Get Maturity Details" are one-line buttons, each on
+  its own row beside the fields it fills. The two rows were rendered from the app's own markup and CSS; on a wide
+  screen the app shows all five items in one row. 56 px of blank margin came off the top to make room.
+- **Checker Dashboard (page 10):** Approve, Reject and Review stand in one row with equal gaps, and the other columns
+  of that row are closer together. Only the original pixels were moved.
+
+Layout-only changes before a shot:
+
+- On the SB withdrawal shot, the Select Account box was widened so the account name is not cut off.
+- On the portfolio and register shots, the member's personal details (PAN, Aadhaar, mobile, bank) and the
+  "View ledger" links are hidden, as on their printed copies.
+- The portfolio shot is cropped above its empty term-deposit section.
 
 `ecs_brochure` is kept for later re-captures. Its `anon` working schema, which holds the original names the script
 checks against, has been dropped. If you run `anonymise.sql` again, finish with `DROP SCHEMA anon CASCADE;`.
